@@ -16,6 +16,7 @@ import {
   resolveEntry,
   type ImportEntry,
 } from "../data/importWatchlist";
+import { hasAndroidTVBridge } from "../lib/androidTV";
 import { searchServerMedia } from "../lib/serverApi";
 import { isServerMode } from "../lib/serverMode";
 import { getStore } from "../storage";
@@ -260,15 +261,18 @@ export function WatchlistImportDialog({
                     : "No titles detected yet"}
                 </span>
                 <div className="wli-actions">
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => fileRef.current?.click()}
-                    disabled={progress != null}
-                  >
-                    <Icon name="upload" size={15} />
-                    Upload CSV
-                  </button>
+                  {/* The TV app has no file picker. */}
+                  {!hasAndroidTVBridge() && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => fileRef.current?.click()}
+                      disabled={progress != null}
+                    >
+                      <Icon name="upload" size={15} />
+                      Upload CSV
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-prominent"

@@ -19,6 +19,12 @@
   animation: update-banner-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* It starts invisible, and animations stand still in a window not in front. */
+:root[data-suspended] .update-banner,
+:root[data-unfocused] .update-banner {
+  animation: none;
+}
+
 /* It sits on posters and text, so it cannot be see-through. */
 .update-banner.glass-raised {
   background: var(--bg-1);

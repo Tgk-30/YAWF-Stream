@@ -13,6 +13,7 @@ import { MediaCard } from "../components/MediaCard";
 import { VirtualMediaGrid } from "../components/MediaGrid";
 import { Rail } from "../components/Rail";
 import { EmptyState } from "../components/EmptyState";
+import { useIsKidProfile } from "../lib/ServerSessionContext";
 import { Icon } from "../components/Icon";
 import { getStore } from "../storage";
 import { MediaPreview as MediaPreviewNS } from "../models/media";
@@ -28,6 +29,7 @@ import "./LibraryScreens.css";
 const ALL = "__all__";
 
 export function Library() {
+  const isKid = useIsKidProfile();
   const { watchlist, openDetail, openBrowse, navigate, settings } = useAppStore();
   const [folders, setFolders] = useState<LibraryFolderRecord[]>([]);
   const [entries, setEntries] = useState<LibraryEntryRecord[]>([]);
@@ -417,9 +419,12 @@ export function Library() {
               >
                 Browse trending
               </button>
-              <button type="button" className="btn" onClick={() => navigate("search")}>
-                Search catalog
-              </button>
+              {/* Search is off on a kids profile. */}
+              {!isKid && (
+                <button type="button" className="btn" onClick={() => navigate("search")}>
+                  Search catalog
+                </button>
+              )}
             </>
           }
         />

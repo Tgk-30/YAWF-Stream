@@ -3608,3 +3608,82 @@ Design observations rather than defects; each works as built.
   starts on "Play now"; Back closes the card. A paired phone now shows a finished film
   as paused.
 - **Verified:** six new tests, and on the TV emulator with two episodes.
+
+## 295. On the TV, "Reload app" was wider than its button (fixed)
+
+- **Where:** `web/src/components/TVMode.css`, Settings > Help & updates.
+- **What happened:** the TV sets a minimum width for buttons. That also lets a full row
+  squeeze them, so the label ran over both ends of the button. "Get a free TMDB key" and
+  its neighbours sat at the top of a tall focus frame.
+- **Fix:** the large buttons keep the width of their label; the links are centred. In the
+  Server settings "Use Local Mode" is now the same size as "Reconnect" beside it.
+- **Verified:** a style test, and on the TV emulator.
+
+## 296. On the TV, passing an address field opened the keyboard (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`, Settings > Sources.
+- **What happened:** fields should wait for OK. The TV's browser ignores that wish for
+  address, e-mail and phone fields, so the remote was caught in the keyboard.
+- **Fix:** these fields are locked until OK, as number fields already were.
+- **Verified:** three new tests, and on the TV emulator, including typing after OK.
+
+## 297. On the TV, three buttons did nothing (fixed)
+
+- **Where:** `WatchlistImportDialog.tsx`, `ProfileMenu.tsx`, `Settings.tsx`.
+- **What happened:** "Upload CSV", "Choose profile data" and "Add photo" ask for a file,
+  and the TV app has no way to choose one.
+- **Fix:** they are not shown there. Settings says to use a phone or computer instead.
+- **Verified:** three new tests, and on the TV emulator.
+
+## 298. In guided setup, the provider menus had no arrow (fixed)
+
+- **Where:** `web/src/components/FirstRunWizard.css`.
+- **What happened:** "Real-Debrid" and "Anthropic" looked like fixed text, so nothing
+  showed that other services could be chosen.
+- **Fix:** the arrow is back.
+- **Verified:** a test that checks every menu's style, and in the pages.
+
+## 299. On the TV, a full calendar day could not be read to its end (fixed)
+
+- **Where:** `web/src/screens/Calendar.tsx`.
+- **What happened:** a day names two releases and then "+1 more". Its full list lies below
+  the month, but Down always went on to the next week and month.
+- **Fix:** OK (or Enter) on a day goes to that day's list. Up returns to the calendar.
+- **Verified:** a new test, and on the TV emulator.
+
+## 300. A child viewer was offered a search that is switched off (fixed)
+
+- **Where:** `Discover.tsx`, `History.tsx`, `Library.tsx`, `Watchlist.tsx`.
+- **What happened:** on empty screens "Search catalog" jumped to Discover instead, and
+  "Import list" could not have found anything.
+- **Fix:** both are gone for a child viewer.
+- **Verified:** four new tests, and on the TV emulator.
+
+## 301. The profile menu could open without anything to see (fixed)
+
+- **Where:** `ProfileMenu.css`, `UpdateBanner.css`, `BrowserUpdateBanner.css`.
+- **What happened:** the app stops animations while its window is not in front. The menu
+  and the two update notices start invisible and fade in, so they stayed invisible.
+- **Fix:** they appear at once there.
+- **Verified:** seen in the Mac app and repeated in Safari's engine; a test now checks
+  every such entrance.
+
+## 302. On the TV, the keyboard hid what its tick had done (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** after a wrong password the keyboard stayed over "Incorrect password",
+  and after a search it stayed over the results.
+- **Fix:** the tick closes the keyboard; the remote stays on the field. In a search field
+  the key now shows a magnifier. After the password it signs in instead of moving on to
+  the authenticator code, which few accounts have; whoever needs one is asked for it.
+- **Verified:** a new test, and on the TV emulator: search, wrong password, right password.
+
+## 303. On the TV, the remote started or stopped in three odd places (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** after "Sign out" the first press skipped the name and went to the
+  password. If signing in took over a second, the first press went to a film in the
+  middle of the page. Up from the top row reached the hidden "Skip to content" link.
+- **Fix:** the first press goes to the first field, or to the menu once signed in; the
+  link is left out for the remote.
+- **Verified:** three new tests (each fails without its change), and on the TV emulator.

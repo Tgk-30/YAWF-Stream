@@ -11,6 +11,7 @@ import { MediaCard } from "../components/MediaCard";
 import { VirtualMediaGrid } from "../components/MediaGrid";
 import { Rail } from "../components/Rail";
 import { EmptyState } from "../components/EmptyState";
+import { useIsKidProfile } from "../lib/ServerSessionContext";
 import { WatchStatsCard } from "../components/WatchStatsCard";
 import { latestResumeByMedia, watchProgressMap } from "../storage/models";
 import { episodeLabel, parseEpisodeId } from "../data/episodes";
@@ -20,6 +21,7 @@ import { useWatchedIds } from "../data/useWatchedIds";
 import "../components/MediaGrid.css";
 
 export function History() {
+  const isKid = useIsKidProfile();
   const { history, continueWatching, openDetail, openBrowse, navigate, settings } =
     useAppStore();
 
@@ -90,9 +92,12 @@ export function History() {
               >
                 Browse trending
               </button>
-              <button type="button" className="btn" onClick={() => navigate("search")}>
-                Search catalog
-              </button>
+              {/* Search is off on a kids profile. */}
+              {!isKid && (
+                <button type="button" className="btn" onClick={() => navigate("search")}>
+                  Search catalog
+                </button>
+              )}
             </>
           }
         />

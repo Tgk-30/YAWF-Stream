@@ -25,6 +25,7 @@ export const GlobalSearch = memo(function GlobalSearch() {
       <Icon name="search" size={14} className="t-secondary" />
       <input
         type="text"
+        enterKeyHint="search"
         placeholder="Search movies & shows"
         value={text}
         onChange={(e) => setText(e.target.value)}

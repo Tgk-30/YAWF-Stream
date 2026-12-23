@@ -705,6 +705,8 @@ function AuthForm({
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               autoComplete={includeDisplayName ? "new-password" : "current-password"}
+              // Few accounts have a code; without this the key only moves there.
+              enterKeyHint={includeDisplayName ? undefined : "go"}
               required
               minLength={includeDisplayName ? 8 : 1}
             />

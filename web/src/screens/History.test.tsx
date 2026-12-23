@@ -27,6 +27,9 @@ let mockContinueWatching: WatchHistoryRecord[] = [];
 let mockSettings: { showWatchStats: boolean } = { showWatchStats: false };
 let mockStats: WatchStats | null = null;
 
+let kidsProfile = false;
+vi.mock("../lib/ServerSessionContext", () => ({ useIsKidProfile: () => kidsProfile }));
+
 vi.mock("../store/AppStore", () => ({
   useAppStore: () => ({
     history: mockHistory,
@@ -123,6 +126,7 @@ function record(
 }
 
 beforeEach(() => {
+  kidsProfile = false;
   openDetail.mockClear();
   openBrowse.mockClear();
   navigate.mockClear();
@@ -181,6 +185,13 @@ describe("History - empty", () => {
     render(<History />);
     expect(screen.getByText("Pick up where you left off")).toBeInTheDocument();
     expect(screen.queryByText("Resume positions stay local")).not.toBeInTheDocument();
+  });
+
+  it("does not offer a child viewer the search their profile lacks", async () => {
+    kidsProfile = true;
+    render(<History />);
+    expect(screen.getByRole("button", { name: /browse trending/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /search catalog/i })).not.toBeInTheDocument();
   });
 
   it("renders the empty-state with Browse + Search CTAs when nothing watched", async () => {

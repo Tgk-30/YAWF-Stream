@@ -82,6 +82,10 @@
 @media (prefers-reduced-motion: reduce) {
   .profile-menu-pop { animation: none; }
 }
+/* Animations stand still in a window that is not in front (theme.css), and
+   this one starts invisible. */
+:root[data-suspended] .profile-menu-pop,
+:root[data-unfocused] .profile-menu-pop { animation: none; }
 
 .profile-menu-head {
   display: flex;

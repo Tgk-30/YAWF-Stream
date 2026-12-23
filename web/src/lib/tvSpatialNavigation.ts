@@ -152,6 +152,8 @@ function focusCandidates(scope: HTMLElement | Document): HTMLElement[] {
     (candidate) =>
       candidate.getAttribute("aria-hidden") !== "true" &&
       candidate.closest("[inert]") == null &&
+      // "Skip to content" is for the Tab key. Up from the top row reached it.
+      !candidate.matches(".skip-to-content") &&
       visible(candidate),
   );
 }
@@ -215,14 +217,15 @@ export function handleTVBack(): boolean {
 const TEXT_ENTRY =
   'textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not([type="image"])';
 const heldKeyboard = new WeakMap<HTMLElement, { inputMode: string | null; readOnly?: boolean }>();
-// The WebView opens its number pad for a number field even with inputmode
-// "none", but not for a read-only field, so number fields are held that way.
-const isNumberField = (element: HTMLElement): element is HTMLInputElement => element.matches('input[type="number"]');
+// For these types the WebView opens a keyboard even with inputmode "none", but
+// not for a read-only field, so they are held that way too.
+const ignoresInputMode = (element: HTMLElement): element is HTMLInputElement =>
+  element.matches('input[type="number"], input[type="url"], input[type="email"], input[type="tel"]');
 
 function holdKeyboard(element: HTMLElement) {
   if (heldKeyboard.has(element) || !element.matches(TEXT_ENTRY)) return;
   const inputMode = element.getAttribute("inputmode");
-  if (isNumberField(element)) {
+  if (ignoresInputMode(element)) {
     heldKeyboard.set(element, { inputMode, readOnly: element.readOnly });
     element.readOnly = true;
   } else {
@@ -235,10 +238,26 @@ function releaseKeyboard(element: HTMLElement): boolean {
   const own = heldKeyboard.get(element);
   if (own == null) return false;
   heldKeyboard.delete(element);
-  if (own.readOnly != null && isNumberField(element)) element.readOnly = own.readOnly;
+  if (own.readOnly != null && ignoresInputMode(element)) element.readOnly = own.readOnly;
   if (own.inputMode == null) element.removeAttribute("inputmode");
   else element.setAttribute("inputmode", own.inputMode);
   return true;
+}
+
+/** The keyboard's tick is Enter. The keyboard would stay on top of what that
+ *  did: search results, or the line saying the password was wrong. Leaving the
+ *  field and returning closes it, and the remote still stands on the field. */
+function closeKeyboardAfterEnter() {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLInputElement) || !field.matches(TEXT_ENTRY) || heldKeyboard.has(field)) return;
+  setTimeout(() => {
+    if (document.activeElement !== field || heldKeyboard.has(field)) return;
+    field.blur();
+    // Android only closes it if the page has no field in focus for a moment.
+    setTimeout(() => {
+      if (document.activeElement === document.body && field.isConnected) field.focus({ preventScroll: true });
+    }, 120);
+  }, 0);
 }
 
 /** The TV app's Select. true: a held field is focused; it is typeable
@@ -438,6 +457,8 @@ export function installTVSpatialNavigation(): () => void {
     if (document.activeElement === lastOutside && lastOutside != null) lastOutsideBox = lastOutside.getBoundingClientRect();
     // Escape, Enter or Space can close a dialog (Back sends Escape).
     if (event.key === "Escape" || event.key === "Enter" || event.key === " ") restoreLostFocus();
+    // Android still calls the last word unfinished here (isComposing).
+    if (event.key === "Enter") closeKeyboardAfterEnter();
     const direction =
       event.key === "ArrowLeft"
         ? "left"
@@ -454,8 +475,13 @@ export function installTVSpatialNavigation(): () => void {
     // A slider keeps Left and Right, so the remote can adjust it; Up and
     // Down still leave it.
     if ((direction === "left" || direction === "right") && current.matches('input[type="range"], [role="slider"]')) return;
-    if (firstPress && current === document.body && navigationScope() === document) {
-      const start = currentNavItem();
+    if (current === document.body && navigationScope() === document) {
+      const menu = currentNavItem();
+      // The sign-in page has no menu. Start on its first field, not on the
+      // one in the middle of the screen, which is the password.
+      // A slow server can take longer to sign in than restoreLostFocus waits.
+      const signedIn = lastOutside != null && !lastOutside.isConnected && lastOutside.closest("form") != null;
+      const start = menu == null ? focusCandidates(document)[0] : firstPress || signedIn ? menu : null;
       if (start != null && visible(start)) {
         event.preventDefault();
         event.stopPropagation();

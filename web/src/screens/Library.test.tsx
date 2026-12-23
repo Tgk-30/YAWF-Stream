@@ -41,6 +41,9 @@ const removeFromLibraryFn = vi.fn<(...a: unknown[]) => Promise<void>>(async () =
 let mockServerMode = false;
 const listRequested = vi.fn(async () => ({ items: [] as { preview: MediaPreview }[] }));
 
+let kidsProfile = false;
+vi.mock("../lib/ServerSessionContext", () => ({ useIsKidProfile: () => kidsProfile }));
+
 vi.mock("../store/AppStore", () => ({
   useAppStore: () => ({
     watchlist: mockWatchlist,
@@ -140,6 +143,7 @@ function entry(id: string, folderId: string | null, p: MediaPreview): LibraryEnt
 }
 
 beforeEach(() => {
+  kidsProfile = false;
   openDetail.mockClear();
   openBrowse.mockClear();
   navigate.mockClear();
@@ -173,6 +177,13 @@ describe("Library - loading + empty", () => {
     await waitFor(() => {
       expect(screen.queryByText("Loading your library…")).not.toBeInTheDocument();
     });
+  });
+
+  it("does not offer a child viewer the search their profile lacks", async () => {
+    kidsProfile = true;
+    render(<Library />);
+    expect(await screen.findByRole("button", { name: /browse trending/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /search catalog/i })).not.toBeInTheDocument();
   });
 
   it("renders the empty state with Browse + Search CTAs when nothing saved", async () => {

@@ -30,8 +30,10 @@ html[data-tv-mode="true"] :where(button, a, input, select) {
 }
 
 /* As wide as it is tall, or a button holding only an icon or a short word
-   (a watched tick, the calendar's arrows) becomes a narrow upright pill. */
-html[data-tv-mode="true"] :where(button),
+   (a watched tick, the calendar's arrows) becomes a narrow upright pill. Not
+   the large buttons: a set minimum lets a full row squeeze them until their
+   label runs over both ends, and their padding is wide enough already. */
+html[data-tv-mode="true"] :where(button:not(.btn)),
 html[data-tv-mode="true"] .search-filters .chip {
   min-width: 3.25rem;
 }
@@ -40,6 +42,12 @@ html[data-tv-mode="true"] .search-filters .chip {
 html[data-tv-mode="true"] .settings-secret-btn {
   min-width: 36px;
   min-height: 36px;
+}
+
+/* "Get a key" under a field is a block link, as tall as any other target. */
+html[data-tv-mode="true"] .settings-field-help {
+  display: flex;
+  align-items: center;
 }
 
 html[data-tv-mode="true"] .settings-source-actions {

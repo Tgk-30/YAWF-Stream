@@ -346,6 +346,19 @@ describe("Settings tab gating (Server Mode)", () => {
     expect(screen.queryByLabelText("Trakt connection")).not.toBeInTheDocument();
   });
 
+  it("points the Android TV app to another device for profile data, since it has no file picker", async () => {
+    window.YawfAndroidTV = { play: vi.fn(), stop: vi.fn() };
+    try {
+      renderSettings();
+      await userEvent.click(await screen.findByRole("button", { name: "Privacy" }));
+      expect(screen.getByRole("button", { name: "Export current profile" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Choose profile data" })).not.toBeInTheDocument();
+      expect(screen.getByText(/open your server on a phone or computer/)).toBeInTheDocument();
+    } finally {
+      delete window.YawfAndroidTV;
+    }
+  });
+
   it("imports a portable profile in merge mode from Privacy settings", async () => {
     const bundle = {
       product: "YAWF Stream",

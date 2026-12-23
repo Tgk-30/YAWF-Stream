@@ -454,9 +454,10 @@ html[data-tv-mode="true"] .server-setup-card .first-run-skip {
   width: 100%;
   border-radius: var(--r-sm);
   border: 0.75px solid var(--glass-border);
-  background: var(--glass-tint-control, rgba(255, 255, 255, 0.06));
+  /* Not the short form: it would erase the arrow Select.css draws. */
+  background-color: var(--glass-tint-control, rgba(255, 255, 255, 0.06));
   color: var(--text-primary);
-  padding: 0 calc(14px * var(--density-scale));
+  padding: 0 calc(28px * var(--density-scale)) 0 calc(14px * var(--density-scale));
   min-height: 42px;
   font: inherit;
   outline: none;

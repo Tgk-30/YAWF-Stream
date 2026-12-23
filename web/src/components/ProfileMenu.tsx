@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store/AppStore";
+import { hasAndroidTVBridge } from "../lib/androidTV";
 import { isServerMode } from "../lib/serverMode";
 import { signOutOfServer } from "../lib/serverApi";
 import { useServerProfiles, useServerSession } from "../lib/ServerSessionContext";
@@ -199,15 +200,18 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
             )}
 
             <div className="profile-menu-actions">
-              <button
-                type="button"
-                className="profile-menu-action"
-                disabled={busy}
-                onClick={() => fileRef.current?.click()}
-              >
-                <Icon name="upload" size={16} />
-                {isImageAvatar(avatar) ? "Change photo" : "Add photo"}
-              </button>
+              {/* The TV app has no file picker. */}
+              {!hasAndroidTVBridge() && (
+                <button
+                  type="button"
+                  className="profile-menu-action"
+                  disabled={busy}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  <Icon name="upload" size={16} />
+                  {isImageAvatar(avatar) ? "Change photo" : "Add photo"}
+                </button>
+              )}
               {avatar && (
                 <button
                   type="button"
@@ -226,7 +230,7 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
 
             <div className="profile-menu-presets">
               <span className="profile-menu-presets-label t-secondary">
-                Or pick one
+                {hasAndroidTVBridge() ? "Pick one" : "Or pick one"}
               </span>
               <div className="profile-menu-presets-grid">
                 {PRESET_AVATARS.map((preset) => (

@@ -14,6 +14,7 @@ import { Icon } from "../components/Icon";
 import { watchProgressMap } from "../storage/models";
 import type { WatchlistFolderRecord } from "../storage/models";
 import { getStore } from "../storage";
+import { useIsKidProfile } from "../lib/ServerSessionContext";
 import { isServerMode } from "../lib/serverMode";
 import { useWatchedIds } from "../data/useWatchedIds";
 import {
@@ -62,6 +63,7 @@ export function shouldShowTraktWatchlistSync(
 }
 
 export function Watchlist() {
+  const isKid = useIsKidProfile();
   // Folders are a Local-Mode feature: every folder write on RemoteStore throws
   // ("not available in Server Mode yet") and listWatchlistFolders returns [].
   // Offering the controls there only ever produced a developer-facing error and
@@ -333,7 +335,7 @@ export function Watchlist() {
               </button>
             </div>
           )}
-          {watchlist.length > 0 && (
+          {watchlist.length > 0 && !isKid && (
             <button
               type="button"
               className="btn lib-import-btn"
@@ -392,13 +394,18 @@ export function Watchlist() {
               >
                 Browse trending
               </button>
-              <button type="button" className="btn" onClick={() => navigate("search")}>
-                Search catalog
-              </button>
-              <button type="button" className="btn" onClick={() => setImporting(true)}>
-                <Icon name="upload" size={15} />
-                Import list
-              </button>
+              {/* A kids profile has no search, which importing needs too. */}
+              {!isKid && (
+                <>
+                  <button type="button" className="btn" onClick={() => navigate("search")}>
+                    Search catalog
+                  </button>
+                  <button type="button" className="btn" onClick={() => setImporting(true)}>
+                    <Icon name="upload" size={15} />
+                    Import list
+                  </button>
+                </>
+              )}
             </>
           }
         />

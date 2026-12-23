@@ -2241,13 +2241,15 @@ function PrivacyTab({ draft, patch }: TabProps) {
               >
                 Export current profile
               </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => serverImportInput.current?.click()}
-              >
-                Choose profile data
-              </button>
+              {!hasAndroidTVBridge() && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => serverImportInput.current?.click()}
+                >
+                  Choose profile data
+                </button>
+              )}
               <input
                 ref={serverImportInput}
                 type="file"
@@ -2256,6 +2258,12 @@ function PrivacyTab({ draft, patch }: TabProps) {
                 onChange={(event) => void prepareServerImport(event)}
               />
             </div>
+            {hasAndroidTVBridge() && (
+              <p className="settings-hint">
+                To bring profile data in, open your server on a phone or computer. The TV app
+                can't choose files.
+              </p>
+            )}
             {migrationBackup != null && migrationBackup.profiles.length > 1 && (
               <label className="settings-field">
                 <span>Local profile to migrate</span>
@@ -3437,7 +3445,7 @@ function ServerConnectionPanel() {
         {activeURL != null && (
           <button
             type="button"
-            className="chip"
+            className="btn"
             onClick={disconnect}
             disabled={!canLeave}
             title={

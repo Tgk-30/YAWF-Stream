@@ -358,6 +358,7 @@ export function Search() {
           <input
             ref={inputRef}
             type="text"
+            enterKeyHint="search"
             placeholder="Search movies & shows"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

@@ -58,6 +58,9 @@ let mockContinueWatching: WatchHistoryRecord[] = [];
 let watchlistImportOnClose: (() => void) | null = null;
 const settings = { traktClientId: "trakt-client", traktClientSecret: "trakt-secret" };
 
+let kidsProfile = false;
+vi.mock("../lib/ServerSessionContext", () => ({ useIsKidProfile: () => kidsProfile }));
+
 vi.mock("../store/AppStore", () => ({
   useAppStore: () => ({
     watchlist: mockWatchlist,
@@ -173,6 +176,7 @@ function resolution(): CachedResolutionRecord {
 }
 
 beforeEach(() => {
+  kidsProfile = false;
   openDetail.mockClear();
   openBrowse.mockClear();
   navigate.mockClear();
@@ -218,6 +222,14 @@ afterEach(() => {
 });
 
 describe("Watchlist - empty", () => {
+  it("does not offer a child viewer the search their profile lacks", async () => {
+    kidsProfile = true;
+    render(<Watchlist />);
+    expect(screen.getByRole("button", { name: /browse trending/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /search catalog/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /import/i })).not.toBeInTheDocument();
+  });
+
   it("renders the empty-state with Browse + Search CTAs", async () => {
     render(<Watchlist />);
     expect(screen.getByText("Your watchlist is empty")).toBeInTheDocument();

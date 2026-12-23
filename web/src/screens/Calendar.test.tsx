@@ -295,6 +295,26 @@ describe("Calendar cadence", () => {
     expect(openDetail).toHaveBeenCalledWith(show);
   });
 
+  it("goes from a day to its full list with Enter, since the day names only two releases", async () => {
+    const day = localDate();
+    calendarState = baseState({
+      entries: [entry(preview("a", "Andor"), day), entry(preview("b", "Severance"), day), entry(preview("c", "Slow Horses"), day)],
+    });
+    const user = userEvent.setup();
+    render(<Calendar />);
+    const cell = screen.getByRole("gridcell", { name: /today/ });
+    expect(within(cell).getByText("+1 more")).toBeInTheDocument();
+    cell.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByTitle("Open Andor")).toHaveFocus();
+    expect(screen.getByTitle("Open Slow Horses")).toBeInTheDocument();
+
+    // An empty day has no list to go to.
+    cell.focus();
+    await user.keyboard("{ArrowRight}{Enter}");
+    expect(document.activeElement).toHaveAttribute("role", "gridcell");
+  });
+
   it("navigates backward and forward between months", async () => {
     calendarState = baseState({ entries: [entry(preview("show-2", "Foundation"), localDate())] });
     render(<Calendar />);

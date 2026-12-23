@@ -38,6 +38,11 @@ describe("TV header clearance", () => {
     expect(profile).toContain("right: auto;");
   });
 
+  it("sets no minimum width on large buttons, which would let a full row squeeze their label", () => {
+    expect(tvCss).toContain('html[data-tv-mode="true"] :where(button:not(.btn)),');
+    expect(tvCss).not.toMatch(/:where\(button\)\s*[,{]/);
+  });
+
   it("removes duplicate reserves and keeps the TV avatar circular", () => {
     expect(rule('html[data-tv-mode="true"] .discover > .discover-body:first-child')).toContain("padding-top: 0;");
     const avatar = rule('html[data-tv-mode="true"] .app-content > .profile-menu .profile-menu-avatar');

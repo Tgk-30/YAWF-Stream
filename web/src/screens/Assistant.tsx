@@ -116,6 +116,7 @@ export function Assistant() {
         <Icon name="wand-search" size={18} className="t-accent" />
         <input
           type="text"
+          enterKeyHint="go"
           placeholder="e.g. slow-burn psychological thrillers"
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}

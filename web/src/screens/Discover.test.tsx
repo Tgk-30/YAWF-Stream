@@ -43,6 +43,9 @@ vi.mock("../data/discover", () => ({
   useDiscover: () => ({ railsLoading: false, ...mockDiscover }),
 }));
 
+let kidsProfile = false;
+vi.mock("../lib/ServerSessionContext", () => ({ useIsKidProfile: () => kidsProfile }));
+
 vi.mock("../store/AppStore", () => ({
   useAppStore: () => ({
     services: mockServices,
@@ -159,6 +162,7 @@ function historyRecord(
 }
 
 beforeEach(() => {
+  kidsProfile = false;
   mockDiscover = { data: null, loading: true };
   mockContinueWatching = [];
   mockServices = { tmdb: null, ai: null };
@@ -194,6 +198,14 @@ describe("Discover skeleton", () => {
 });
 
 describe("Discover loaded", () => {
+  it("does not offer a child viewer the search their profile lacks", async () => {
+    kidsProfile = true;
+    mockDiscover = { data: emptyData(), loading: false, railsLoading: false, source: "live", error: null };
+    render(<Discover />);
+    expect(screen.getByText("No discovery titles are available right now.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Search catalog" })).not.toBeInTheDocument();
+  });
+
   it("explains a settled empty catalog and opens Search", async () => {
     mockDiscover = {
       data: emptyData(),

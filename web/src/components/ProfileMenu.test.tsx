@@ -84,6 +84,18 @@ describe("ProfileMenu preset avatars", () => {
     expect(screen.getByRole("button", { name: "Add photo" })).toBeTruthy();
   });
 
+  it("offers no photo upload in the Android TV app, which has no file picker", () => {
+    window.YawfAndroidTV = { play: vi.fn(), stop: vi.fn() };
+    try {
+      render(<ProfileMenu />);
+      fireEvent.click(screen.getByRole("button", { name: "Your profile" }));
+      expect(screen.queryByRole("button", { name: "Add photo" })).toBeNull();
+      expect(screen.getByRole("button", { name: PRESET_AVATARS[0].label })).toBeInTheDocument();
+    } finally {
+      delete window.YawfAndroidTV;
+    }
+  });
+
   it("renders all 8 presets in the popover", async () => {
     render(<ProfileMenu />);
     await openPopover();

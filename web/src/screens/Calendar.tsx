@@ -2,6 +2,7 @@
 // release dates, rendered as a navigable month cadence with a readable agenda.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { EmptyState } from "../components/EmptyState";
 import { Icon } from "../components/Icon";
 import { ImgWithFallback } from "../components/ImgWithFallback";
@@ -220,6 +221,7 @@ export function Calendar() {
   const [view, setView] = useState<CalendarView>(savedCalendarView);
   const [selectedDate, setSelectedDate] = useState(() => localISODate(new Date()));
   const dayRefs = useRef(new Map<string, HTMLDivElement>());
+  const dayPanelRef = useRef<HTMLElement>(null);
   const pendingFocusDate = useRef<string | null>(null);
   const filteredEntries = useMemo(
     () => state.entries.filter((entry) => filter === "all" || entry.kind === filter),
@@ -546,7 +548,10 @@ export function Calendar() {
                           // release; selecting the day would cancel its click.
                           if (event.target !== event.currentTarget) return;
                           event.preventDefault();
-                          setSelectedDate(day.date);
+                          flushSync(() => setSelectedDate(day.date));
+                          // The day names two releases at most, and Down goes
+                          // on to the next week. Its list holds all of them.
+                          dayPanelRef.current?.querySelector("button")?.focus();
                           return;
                         }
                         if (moveCalendarFocus(day.date, event.key, event.shiftKey)) {
@@ -582,7 +587,7 @@ export function Calendar() {
                 </div>
               </section>
 
-              <aside className="cal-day-panel glass-rest" aria-live="polite">
+              <aside ref={dayPanelRef} className="cal-day-panel glass-rest" aria-live="polite">
                 <div className="cal-day-panel-head">
                   <span>{selectedDate === today ? "Today" : "Selected day"}</span>
                   <h2>{formatDay(selectedDate)}</h2>

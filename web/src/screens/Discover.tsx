@@ -16,6 +16,7 @@ import { ContinueWatchingRail } from "../components/ContinueWatchingRail";
 import { Rail } from "../components/Rail";
 import { EmptyState } from "../components/EmptyState";
 import { useAttentionParked } from "../lib/attention";
+import { useIsKidProfile } from "../lib/ServerSessionContext";
 import "./Discover.css";
 
 interface DiscoverProps {
@@ -23,6 +24,7 @@ interface DiscoverProps {
 }
 
 export function Discover({ onSelect }: DiscoverProps) {
+  const isKid = useIsKidProfile();
   const {
     services,
     navigate,
@@ -156,11 +158,13 @@ export function Discover({ onSelect }: DiscoverProps) {
         <EmptyState
           icon="discover"
           title="Nothing to discover yet"
-          subtitle="No discovery titles are available right now. Search the catalog to find something to watch."
+          subtitle={`No discovery titles are available right now.${isKid ? "" : " Search the catalog to find something to watch."}`}
           actions={
-            <button type="button" className="btn btn-prominent" onClick={() => navigate("search")}>
-              Search catalog
-            </button>
+            !isKid && (
+              <button type="button" className="btn btn-prominent" onClick={() => navigate("search")}>
+                Search catalog
+              </button>
+            )
           }
         />
       )}

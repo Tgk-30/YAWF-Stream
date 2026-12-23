@@ -194,13 +194,13 @@ describe("TV spatial navigation", () => {
     expect(field.getAttribute("inputmode")).toBe("none");
   });
 
-  it("keeps a number field read-only until Select, since its number pad ignores inputmode", () => {
+  it.each(["number", "url", "email", "tel"])("keeps a %s field read-only until Select, since its keyboard ignores inputmode", (type) => {
     const above = button("Kid mode", 220, 100);
     const field = document.createElement("input");
-    field.type = "number";
+    field.type = type;
     document.body.append(place(field, 220, 200, 200, 44));
     const fixed = document.createElement("input");
-    fixed.type = "number";
+    fixed.type = type;
     fixed.readOnly = true;
     document.body.append(place(fixed, 220, 300, 200, 44));
     above.focus();
@@ -218,6 +218,33 @@ describe("TV spatial navigation", () => {
     expect(field.readOnly).toBe(true);
     field.blur();
     expect(field.readOnly).toBe(false);
+  });
+
+  it("closes the keyboard after its tick, so what it did can be seen", async () => {
+    // A wrong password's message lies under the keyboard, and so do results.
+    const above = button("Cancel", 220, 100);
+    const field = document.createElement("input");
+    field.type = "password";
+    document.body.append(place(field, 220, 200, 200, 44));
+    above.focus();
+    pressOnFocus("ArrowDown");
+    expect(handleTVEdit()).toBe(true);
+    expect(field.hasAttribute("inputmode")).toBe(false);
+
+    // Android's keyboard leaves the last word "composing" when the tick comes.
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true }));
+    await new Promise((done) => setTimeout(done, 5));
+    expect(document.activeElement).toBe(document.body);
+    await new Promise((done) => setTimeout(done, 200));
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("inputmode")).toBe("none");
+    expect(handleTVEdit()).toBe(true);
+
+    // The page may move on itself, as a finished form does.
+    pressOnFocus("Enter");
+    above.focus();
+    await new Promise((done) => setTimeout(done, 200));
+    expect(document.activeElement).toBe(above);
   });
 
   it("holds the keyboard on a field the page focuses itself", () => {
@@ -651,6 +678,51 @@ describe("TV spatial navigation", () => {
     await new Promise((resolve) => setTimeout(resolve, 120));
 
     expect(document.activeElement).toBe(nextRemove);
+  });
+
+  it("starts on the menu when signing in took longer than it waits", () => {
+    const form = document.createElement("form");
+    document.body.append(form);
+    const signIn = button("Sign in", 420, 300, form);
+    signIn.focus();
+    pressOnFocus("ArrowRight");
+    form.remove();
+    const nav = document.createElement("nav");
+    document.body.append(nav);
+    const discover = button("Discover", 20, 60, nav);
+    discover.setAttribute("aria-current", "page");
+    button("Poster", 420, 300);
+    expect(document.activeElement).toBe(document.body);
+
+    pressOnFocus("ArrowDown");
+    expect(document.activeElement).toBe(discover);
+  });
+
+  it("never stops on the skip link above the page", () => {
+    const skip = document.createElement("a");
+    skip.className = "skip-to-content";
+    skip.href = "#main";
+    document.body.append(place(skip, 16, 0, 140, 40));
+    const profile = button("Your profile", 880, 60);
+    profile.focus();
+    pressOnFocus("ArrowUp");
+    expect(document.activeElement).toBe(profile);
+  });
+
+  it("starts the sign-in page on its first field after signing out", () => {
+    // Signing out replaces the page and leaves nothing in focus. The field in
+    // the middle of the screen is the password.
+    press("Enter");
+    const field = (top: number) => {
+      const input = document.createElement("input");
+      document.body.append(place(input, 280, top, 400, 52));
+      return input;
+    };
+    const username = field(140);
+    field(250);
+    expect(document.activeElement).toBe(document.body);
+    pressOnFocus("ArrowDown");
+    expect(document.activeElement).toBe(username);
   });
 
   it("starts on the menu after signing in, not on what lies where the form was", async () => {
