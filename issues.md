@@ -3687,3 +3687,23 @@ Design observations rather than defects; each works as built.
 - **Fix:** the first press goes to the first field, or to the menu once signed in; the
   link is left out for the remote.
 - **Verified:** three new tests (each fails without its change), and on the TV emulator.
+
+## 304. "Up next" was hard to read over a bright scene (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.css`.
+- **What happened:** the card was see-through, unlike the player's other panels. Over a
+  white picture its text had a contrast of about 2.5 to 1 and the countdown even less;
+  4.5 to 1 is the usual minimum. The small preview above the time bar had the same flaw.
+- **Fix:** both have the dark ground of the other panels.
+- **Verified:** a style test, and seen in the player over the test picture.
+
+## 305. Player buttons were pale over a bright scene (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.css`, `web/src/components/EmbeddedPlayer.css`.
+- **What happened:** on phones "Details", "Close", "More" and "Fullscreen" were
+  see-through, while the buttons beside them are dark. In the desktop apps every round
+  button was. Over white their labels and icons had a contrast of 2 or 3 to 1. For "More"
+  and "Fullscreen" the dark ground was already written down, but another rule won.
+- **Fix:** every button of both players has a dark ground of its own.
+- **Verified:** two style tests, on a sideways phone screen, and in the Mac app, both over
+  the test picture's white bar.

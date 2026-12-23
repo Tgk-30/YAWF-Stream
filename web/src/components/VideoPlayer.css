@@ -984,6 +984,12 @@
   padding: var(--sp-lg);
   border-radius: var(--r-lg);
 }
+/* Both can lie over a white scene, so they need a dark ground of their own. */
+.player-upnext.glass-raised,
+.scrub-tooltip.glass-raised {
+  background: rgba(10, 12, 20, 0.94);
+  backdrop-filter: none;
+}
 .player-upnext-title {
   font-size: 0.71875rem;
   font-weight: 700;
@@ -1364,10 +1370,13 @@
   transform: none;
 }
 
+/* A dark ground of their own, or the labels fade over a white scene. */
+.player.is-touch-player .player-close,
+.player.is-touch-player .player-info-button,
 .player-touch-transport .chip,
 .player-touch-actions .chip,
-.player-touch-display,
-.player-touch-more {
+.player-touch-osd .player-touch-display,
+.player-touch-osd .player-touch-more {
   border: 1px solid rgba(255, 255, 255, 0.15);
   background: linear-gradient(145deg, rgba(18, 21, 33, 0.88), rgba(7, 9, 17, 0.76));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.34);
