@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const defaultXcode = "/Applications/Xcode-beta.app/Contents/Developer";
 const scratch = process.env.SWIFT_TEST_SCRATCH?.trim() ||
-  "/private/tmp/debridstreamer-swiftpm-scratch";
+  "/private/tmp/yawf-stream-swiftpm-scratch";
 const debugProducts = join(scratch, "out", "Products", "Debug");
 const packageFrameworks = join(debugProducts, "PackageFrameworks");
 const vlcFramework = join(debugProducts, "VLCKit.framework");

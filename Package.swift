@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "DebridStreamer",
+    name: "YAWFStream",
     platforms: [
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "DebridStreamer", targets: ["DebridStreamer"])
+        .executable(name: "YAWFStream", targets: ["YAWFStream"])
     ],
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift", from: "7.0.0"),
@@ -18,12 +18,12 @@ let package = Package(
             path: "Vendor/VLCKit.xcframework"
         ),
         .executableTarget(
-            name: "DebridStreamer",
+            name: "YAWFStream",
             dependencies: [
                 .product(name: "GRDB", package: "GRDB.swift"),
                 "VLCKit",
             ],
-            path: "Sources/DebridStreamer",
+            path: "Sources/YAWFStream",
             resources: [
                 .process("Resources")
             ],
@@ -35,13 +35,13 @@ let package = Package(
             ]
         ),
         .testTarget(
-            name: "DebridStreamerTests",
+            name: "YAWFStreamTests",
             dependencies: [
-                "DebridStreamer",
+                "YAWFStream",
                 "VLCKit",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
-            path: "Tests/DebridStreamerTests",
+            path: "Tests/YAWFStreamTests",
             linkerSettings: [
                 .unsafeFlags([
                     "-Xlinker", "-rpath",
