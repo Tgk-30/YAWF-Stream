@@ -1,4 +1,4 @@
-# Builds the DebridStreamer self-host server as a Debian/Ubuntu package and
+# Builds the YAWF Stream self-host server as a Debian/Ubuntu package and
 # attaches it to the release. Runs on the same `v*-web` release tag as the
 # desktop build; also uploadable as a workflow-dispatch artifact for testing.
 #
@@ -315,7 +315,7 @@ jobs:
             --output "$RUNNER_TEMP/systemd-shim.js" \
             "http://127.0.0.1:$port/server-mode.js"
           grep -Eqi '^cache-control: no-store' "$RUNNER_TEMP/systemd-shim.headers"
-          grep -Fq 'globalThis.__DEBRIDSTREAMER_SERVER_URL__ = globalThis.location.origin;' "$RUNNER_TEMP/systemd-shim.js"
+          grep -Fq 'globalThis.__YAWF_SERVER_URL__ = globalThis.location.origin;' "$RUNNER_TEMP/systemd-shim.js"
 
           PORT="$port" node --input-type=module <<'NODE'
           import assert from "node:assert/strict";

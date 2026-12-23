@@ -1,6 +1,6 @@
 # Docker Server Setup
 
-Use Docker when DebridStreamer should run on a NAS, home server, Raspberry Pi,
+Use Docker when YAWF Stream should run on a NAS, home server, Raspberry Pi,
 VPS, or other always-on device.
 
 ## Image
@@ -16,8 +16,8 @@ ghcr.io/tgk-30/yawf-stream:latest
 
 Tags are created from `main` and Git tags by `.github/workflows/docker-image.yml`.
 
-To pin the Server Mode UI and API to this server release, use
-`ghcr.io/tgk-30/yawf-stream:2.3.8`. The server release updates the Docker `latest`
+To pin the Server Mode UI and API to one server release, use its version, such as
+`ghcr.io/tgk-30/yawf-stream:2.3.115`. The server release updates the Docker `latest`
 tag independently of the multi-platform desktop release.
 
 ## Quick Start
@@ -117,7 +117,7 @@ When Cloudflare Access protects the site, add a bypass policy only for
 cookies. This path still requires YAWF Stream's short-lived, stream-scoped
 capability and remains subject to profile and session revocation.
 
-Use DebridStreamer profiles even when Cloudflare Access or Tailscale protects
+Use YAWF Stream profiles even when Cloudflare Access or Tailscale protects
 the outer network. Those layers are additional protection, not a replacement for
 per-profile history, credentials, and session boundaries.
 

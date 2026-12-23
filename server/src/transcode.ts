@@ -6,6 +6,7 @@
 // an HLS-producing process per stream session.
 
 import { spawn, type ChildProcess } from "node:child_process";
+import { parseWebVttCueBlocks, type WebVttCueBlock } from "./transcodeHls.js";
 
 export type TranscodeVideoEncoder =
   | "libx264"
@@ -59,6 +60,21 @@ export interface TranscoderStreamProbeOptions {
   onSpawn?: (child: ChildProcess) => void;
 }
 
+export interface SubtitleOverlapOptions {
+  /** Registry-owned cancellation. The promise still waits for the child to close. */
+  signal?: AbortSignal;
+}
+
+/** How far before a seek point to look for a subtitle that is still showing.
+ *  FFmpeg has to read every interleaved video and audio packet in this window,
+ *  and every resume of a file with a subtitle track pays for it, so it stays
+ *  short: a dialogue cue on screen at the resume point began only seconds
+ *  before it. A longer caption that began earlier is still missed. */
+export const SUBTITLE_LOOKBEHIND_SECONDS = 10;
+/** The scan delays the stream's start, so it gives up quickly on a slow source. */
+export const SUBTITLE_LOOKBEHIND_TIMEOUT_MS = 1_500;
+export const SUBTITLE_LOOKBEHIND_MAX_BYTES = 256 * 1024;
+
 export type TranscoderStartupInspection =
   | { state: "ready"; capabilities: TranscoderCapabilities }
   | { state: "retryable-timeout" }
@@ -79,6 +95,13 @@ export interface Transcoder {
     upstreamUrl: string,
     options?: TranscoderStreamProbeOptions,
   ): Promise<TranscoderStreamProbe | null>;
+  /** Read the first subtitle track just before a seek point, on the source
+   *  clock. Resolves an empty list when unavailable, slow or cancelled. */
+  readSubtitleOverlap?(
+    upstreamUrl: string,
+    startSeconds: number,
+    options?: SubtitleOverlapOptions,
+  ): Promise<readonly WebVttCueBlock[]>;
   /** Spawn an ffmpeg process for the given argv (which encodes the HLS output
    *  paths). Returns the child handle so the registry can manage its lifecycle. */
   spawnHls(args: string[]): ChildProcess;
@@ -342,6 +365,67 @@ export const realTranscoder: Transcoder = {
         if (probe == null) finish(null);
         else terminate();
       }
+    });
+  },
+  readSubtitleOverlap(upstreamUrl, startSeconds, options = {}) {
+    if (options.signal?.aborted === true || !Number.isFinite(startSeconds) || startSeconds <= 0) {
+      return Promise.resolve([]);
+    }
+    const from = Math.max(0, startSeconds - SUBTITLE_LOOKBEHIND_SECONDS);
+    return new Promise((resolve) => {
+      let child: ChildProcess | null = null;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let stopped = false;
+      let settled = false;
+      let bytes = 0;
+      const chunks: Buffer[] = [];
+      const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        try {
+          child?.kill("SIGKILL");
+        } catch {
+          // The close event still settles the scan.
+        }
+      };
+      const finish = (cues: readonly WebVttCueBlock[]) => {
+        if (settled) return;
+        settled = true;
+        if (timer != null) clearTimeout(timer);
+        options.signal?.removeEventListener("abort", stop);
+        resolve(cues);
+      };
+      try {
+        // -copyts keeps the source clock, the same one the HLS encoder writes.
+        child = spawn("ffmpeg", [
+          "-nostdin", "-hide_banner", "-loglevel", "error",
+          "-rw_timeout", String(SUBTITLE_LOOKBEHIND_TIMEOUT_MS * 1000),
+          "-copyts", "-noaccurate_seek", "-ss", String(from), "-to", String(startSeconds + 1),
+          "-i", upstreamUrl,
+          "-map", "0:s:0", "-vn", "-an", "-dn", "-c:s", "webvtt", "-f", "webvtt", "pipe:1",
+        ], { stdio: ["ignore", "pipe", "ignore"] });
+      } catch {
+        finish([]);
+        return;
+      }
+      child.stdout?.on("data", (chunk: Buffer) => {
+        if (stopped) return;
+        bytes += chunk.length;
+        if (bytes > SUBTITLE_LOOKBEHIND_MAX_BYTES) stop();
+        else chunks.push(chunk);
+      });
+      child.once("error", stop);
+      child.once("close", (code) => {
+        if (stopped || code !== 0 || options.signal?.aborted === true) {
+          finish([]);
+          return;
+        }
+        finish(parseWebVttCueBlocks(Buffer.concat(chunks).toString("utf8")));
+      });
+      timer = setTimeout(stop, SUBTITLE_LOOKBEHIND_TIMEOUT_MS);
+      timer.unref?.();
+      options.signal?.addEventListener("abort", stop, { once: true });
+      if (options.signal?.aborted === true) stop();
     });
   },
   spawnHls(args) {

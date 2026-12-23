@@ -370,7 +370,7 @@ describe("AppDatabase", () => {
 });
 
 function temporaryDatabasePath(tempDirs: string[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "debridstreamer-db-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "yawf-stream-db-test-"));
   tempDirs.push(dir);
   return join(dir, "database.sqlite");
 }

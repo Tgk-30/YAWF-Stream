@@ -94,17 +94,29 @@ function selectProvider(db, config, profileId) {
   };
 }
 
+/** What to tell the person when the AI provider fails, from its HTTP status. */
+export function aiFailureMessage(status) {
+  if (status === 401 || status === 403) {
+    return "The AI provider didn't accept this server's key. Its owner can check it in Settings, under Server.";
+  }
+  if (status === 402 || status === 429) {
+    return "The AI provider says this server has reached its limit. Try again later.";
+  }
+  return "The AI provider didn't answer. Try again in a minute.";
+}
+
 async function runRecommend(db, config, profileId, body) {
   const selected = selectProvider(db, config, profileId);
   if (selected == null) throw missingKeyError();
   let result;
   try {
     result = await selected.provider.recommend(body.prompt, [], body.count);
-  } catch {
-    // Map any provider/network failure to a 502. The global error handler hides
-    // >=500 detail, so the upstream's raw message never leaks to the client.
-    throw Object.assign(new Error("The AI provider request failed."), {
+  } catch (error) {
+    // Map any provider/network failure to a 502 with a sentence of our own, so
+    // the upstream's raw message never leaks to the client.
+    throw Object.assign(new Error(aiFailureMessage(error?.status)), {
       statusCode: 502,
+      userMessage: true,
     });
   }
   return { providerKind: selected.kind, result };

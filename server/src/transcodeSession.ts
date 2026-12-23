@@ -10,12 +10,17 @@
 // ffmpeg present) - so it has zero cost in the default (off) configuration.
 
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { ChildProcess } from "node:child_process";
 import type { AppDatabase } from "./db.js";
 import type { ServerConfig } from "./types.js";
-import { TRANSCODE_SEGMENT_SECONDS, TRANSCODE_SUBTITLE_PLAYLIST_PATTERN } from "./transcodeHls.js";
+import {
+  parseWebVttCueBlocks,
+  TRANSCODE_SEGMENT_SECONDS,
+  TRANSCODE_SUBTITLE_PLAYLIST_PATTERN,
+  type WebVttCueBlock,
+} from "./transcodeHls.js";
 import type {
   Transcoder,
   TranscoderAudioTrack,
@@ -29,6 +34,10 @@ import {
 import { readInitialMpegTsVideoPresentationTimestamp } from "./transcodeTsClock.js";
 
 export const MANIFEST_NAME = "stream.m3u8";
+/** How many earlier WebVTT fragments a served fragment checks for cues that
+ *  are still showing. Dialogue cues last seconds; a much longer caption that
+ *  began over a minute earlier in the same stream is not repeated. */
+const SUBTITLE_CARRY_LOOKBACK_FRAGMENTS = 10;
 const IDLE_MS = 120_000;
 const REAP_INTERVAL_MS = 30_000;
 const KILL_GRACE_MS = 3000;
@@ -177,6 +186,15 @@ function optimizedScaleFlags(height: number): string {
   return height <= 480 ? ":flags=fast_bilinear" : "";
 }
 
+/** The whole-second input seek FFmpeg receives (0 means none). */
+function normalizedStartSeconds(options: HlsTranscodeOptions): number {
+  return options.startSeconds != null &&
+    Number.isFinite(options.startSeconds) &&
+    options.startSeconds > 0
+    ? Math.min(86_400, Math.floor(options.startSeconds))
+    : 0;
+}
+
 /** Build seek-aware HLS without duplicate source-sized Auto encodes. Unknown
  * source dimensions retain the full ladder; fixed qualities stay unchanged.
  * The source is never upscaled. */
@@ -187,12 +205,7 @@ function buildHlsArgs(
   ladder = autoRenditions(options.sourceVideoHeight),
 ): string[] {
   const quality = options.quality ?? qualityForProfile(options.profile ?? "adaptive");
-  const startSeconds =
-    options.startSeconds != null &&
-    Number.isFinite(options.startSeconds) &&
-    options.startSeconds > 0
-      ? Math.min(86_400, Math.floor(options.startSeconds))
-      : 0;
+  const startSeconds = normalizedStartSeconds(options);
   const hdrPolicy = options.hdrPolicy ?? "auto";
   const encoder = options.videoEncoder ?? "libx264";
   const includeAudio = options.includeAudio !== false;
@@ -387,6 +400,8 @@ interface Job {
   lifecycleGeneration: number;
   startSeconds: number;
   subtitleVideoMpegTsTimestamp: number | null;
+  /** Cues still showing at the start point (see createJob). */
+  carriedSubtitleCues: readonly WebVttCueBlock[];
 }
 
 interface PendingJob {
@@ -416,7 +431,7 @@ export class TranscodeRegistry {
   private lifecycle: "open" | "closing" | "closed" = "open";
   private stopPromise: Promise<void> | null = null;
   private readonly jobs = new Map<string, Job>();
-  private readonly generationReleases = new Map<string, { generation: string; job?: Job; result?: "released" | "conflict" | "unconfirmed"; promise: Promise<"released" | "conflict" | "unconfirmed"> }>();
+  private readonly generationReleases = new Map<string, { generation: string; closed: boolean; job?: Job; result?: "released" | "conflict" | "unconfirmed"; promise: Promise<"released" | "conflict" | "unconfirmed"> }>();
   private readonly childSessions = new WeakMap<ChildProcess, string>();
   /** Ready replacements remain inert until a client reads their rendition. */
   private readonly prepared = new Map<string, Job>();
@@ -585,7 +600,7 @@ export class TranscodeRegistry {
   private probeStreams(
     sessionId: string,
     upstreamUrl: string,
-    options: TranscodeSourceInfoOptions = {},
+    options: TranscodeSourceInfoOptions & { reservation?: PendingJob } = {},
   ): Promise<TranscoderStreamProbe | null> {
     if (this.lifecycle !== "open" || options.signal?.aborted === true) {
       return Promise.resolve(null);
@@ -607,8 +622,12 @@ export class TranscodeRegistry {
     // ffprobe is an external process too. Count it against the same global
     // admission budget as active and warming ffmpeg jobs so opening audio menus
     // across many sessions cannot bypass maxTranscodes.
+    // A job's own probe runs inside the slot that job already reserved, so it
+    // does not count that reservation against itself. Otherwise a server
+    // limited to one transcode could never read the stream table and would
+    // drop embedded subtitles from every optimized stream.
     if (
-      this.activeWorkCount() >= this.config.maxTranscodes ||
+      this.activeWorkCount(options.reservation) >= this.config.maxTranscodes ||
       (this.streamProbes.size >= MAX_PROBE_CACHE_ENTRIES && !retryingFailed)
     ) {
       // Keep an eligible failed entry in place unless its replacement reserves
@@ -806,8 +825,10 @@ export class TranscodeRegistry {
 
   /** Recovery relinquishes exactly one current generation, not its session's
    * other prepared/pending/retired work. A tombstone prevents late GETs from
-   * resurrecting a released producer while a fresh session is resolving. */
-  releaseGeneration(sessionId: string, generation: string): Promise<"released" | "conflict" | "unconfirmed"> {
+   * resurrecting a released producer while a fresh session is resolving.
+   * `closed` means the viewer closed the film: nothing replaces it, and the
+   * same session may start a new encoder later. */
+  releaseGeneration(sessionId: string, generation: string, closed = false): Promise<"released" | "conflict" | "unconfirmed"> {
     if (this.lifecycle !== "open") return Promise.resolve("conflict");
     const prior = this.generationReleases.get(sessionId);
     const job = this.jobs.get(sessionId);
@@ -821,7 +842,7 @@ export class TranscodeRegistry {
           prior.job.children.some(child => this.liveChildren.has(child))) return prior.promise;
       // A later real exit can make an uncertain cleanup confirmable. Reuse
       // only this captured job, never a new current/prepared/pending producer.
-      return this.finishGenerationRelease(sessionId, prior.generation, prior.job);
+      return this.finishGenerationRelease(sessionId, prior.generation, prior.job, prior.closed);
     }
     if (job == null && [...this.liveChildren].some(child => this.childSessions.get(child) === sessionId)) {
       return Promise.resolve("conflict");
@@ -831,13 +852,13 @@ export class TranscodeRegistry {
       this.jobs.delete(sessionId);
     }
     this.generations.set(sessionId, (this.generations.get(sessionId) ?? 0) + 1);
-    return this.finishGenerationRelease(sessionId, generation, job);
+    return this.finishGenerationRelease(sessionId, generation, job, closed);
   }
 
-  private finishGenerationRelease(sessionId: string, generation: string, job?: Job): Promise<"released" | "conflict" | "unconfirmed"> {
+  private finishGenerationRelease(sessionId: string, generation: string, job: Job | undefined, closed: boolean): Promise<"released" | "conflict" | "unconfirmed"> {
     let settle!: (value: "released" | "conflict" | "unconfirmed") => void;
     const promise = new Promise<"released" | "conflict" | "unconfirmed">((resolve) => { settle = resolve; });
-    const entry: { generation: string; job?: Job; result?: "released" | "conflict" | "unconfirmed"; promise: typeof promise } = { generation, job, promise };
+    const entry: { generation: string; closed: boolean; job?: Job; result?: "released" | "conflict" | "unconfirmed"; promise: typeof promise } = { generation, closed, job, promise };
     this.generationReleases.set(sessionId, entry);
     void (async () => {
       if (job != null) {
@@ -851,7 +872,11 @@ export class TranscodeRegistry {
       // An already-reaped session with no owned work is a safe no-op. Its
       // unknown directory pointer is deliberately not inferred or cleared.
       return "released" as const;
-    })().then(value => { entry.result = value; settle(value); }, () => { entry.result = "unconfirmed"; settle("unconfirmed"); });
+    })().then(value => {
+      entry.result = value;
+      if (closed && value === "released" && this.generationReleases.get(sessionId) === entry) this.generationReleases.delete(sessionId);
+      settle(value);
+    }, () => { entry.result = "unconfirmed"; settle("unconfirmed"); });
     return promise;
   }
 
@@ -1072,6 +1097,57 @@ export class TranscodeRegistry {
     return match?.subtitleVideoMpegTsTimestamp != null;
   }
 
+  /** Cues to add to a served WebVTT fragment: those that began before it,
+   *  in an earlier fragment or before the stream's start point, and are still
+   *  showing when it starts. FFmpeg writes a cue only into the fragment where
+   *  it begins, and a player that turns subtitles on mid-stream loads only the
+   *  fragment at the playhead, so a cue already on screen would never appear.
+   *  Players drop a cue they already have, as HLS expects for cues that span
+   *  fragments. */
+  async subtitleCarryForAsset(
+    sessionId: string,
+    asset: string,
+    generation?: string,
+  ): Promise<readonly string[]> {
+    const name = /^(1080p|720p|480p|360p)(\d{1,5})\.vtt$/.exec(asset);
+    if (name == null) return [];
+    const candidates = [
+      this.jobs.get(sessionId),
+      this.prepared.get(sessionId),
+      ...(this.retired.get(sessionId) ?? []),
+    ].filter((job): job is Job => job != null);
+    const job = generation == null
+      ? candidates[0]
+      : candidates.find((entry) => entry.assetGeneration === generation);
+    if (job == null) return [];
+    const prefix = name[1]!;
+    const index = Number(name[2]);
+    let fragmentStartMs = Math.floor(job.startSeconds) * 1000;
+    let earlier: WebVttCueBlock[] = [];
+    if (index > 0) {
+      let playlist: string;
+      try {
+        playlist = await readFile(join(job.dir, `${prefix}_subtitles.m3u8`), "utf8");
+      } catch {
+        return [];
+      }
+      const durations = [...playlist.matchAll(/^#EXTINF:(\d+(?:\.\d+)?)/gm)].map((match) => Number(match[1]));
+      if (durations.length < index) return [];
+      for (let i = 0; i < index; i += 1) fragmentStartMs += Math.round(durations[i]! * 1000);
+      const first = Math.max(0, index - SUBTITLE_CARRY_LOOKBACK_FRAGMENTS);
+      const files = await Promise.all(
+        Array.from({ length: index - first }, (_, offset) =>
+          readFile(join(job.dir, `${prefix}${first + offset}.vtt`), "utf8").catch(() => ""),
+        ),
+      );
+      earlier = files.flatMap((file) => parseWebVttCueBlocks(file));
+    }
+    const blocks = [...job.carriedSubtitleCues, ...earlier]
+      .filter((cue) => cue.start < fragmentStartMs && cue.end > fragmentStartMs)
+      .map((cue) => cue.block);
+    return [...new Set(blocks)];
+  }
+
   /** Ensure an HLS job exists for this session and return its output dir once the
    *  manifest + first segment are available. Reuses a live job; otherwise spawns
    *  one (subject to the concurrency cap). */
@@ -1085,6 +1161,10 @@ export class TranscodeRegistry {
     if (this.lifecycle !== "open") {
       throw Object.assign(new Error("The transcode registry is closed."), { statusCode: 410 });
     }
+    // Someone who closed a film can open it again straight away, so wait for the
+    // old encoder to go. Any other release is final for this session.
+    const releasing = this.generationReleases.get(sessionId);
+    if (releasing?.closed === true) await releasing.promise;
     if (this.generationReleases.has(sessionId)) {
       throw Object.assign(new Error("The transcode generation was released."), { statusCode: 410 });
     }
@@ -1233,7 +1313,7 @@ export class TranscodeRegistry {
     // switch at a saturated cap fails honestly while the current job remains
     // playable, rather than exceeding the operator's process limit.
     if (this.activeWorkCount(creation) >= this.config.maxTranscodes) {
-      throw Object.assign(new Error("The transcoder is busy. Try again shortly."), { statusCode: 503 });
+      throw Object.assign(new Error("The transcoder is busy. Try again shortly."), { statusCode: 503, userMessage: true });
     }
 
     await mkdir(this.config.dataDir, { recursive: true });
@@ -1257,7 +1337,10 @@ export class TranscodeRegistry {
       throw Object.assign(new Error("The transcode session was closed."), { statusCode: 410 });
     }
     let child: ChildProcess;
-    const streamProbe = await this.probeStreams(sessionId, upstreamUrl, { signal: creation.controller.signal });
+    const streamProbe = await this.probeStreams(sessionId, upstreamUrl, {
+      signal: creation.controller.signal,
+      reservation: creation,
+    });
     if (creation.cancelled) {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
       throw preparationCancelled();
@@ -1277,6 +1360,25 @@ export class TranscodeRegistry {
       includeSubtitle:
         options.preserveSubtitles === true && streamProbe?.subtitle === true,
     };
+    // A resume or seek starts FFmpeg part-way in, and its input seek drops a
+    // subtitle that began earlier and is still on screen. Look just before the
+    // start point first. This runs in this job's reserved slot, before the
+    // encoder, and gives up quietly on a slow or missing track.
+    const seekSeconds = normalizedStartSeconds(processOptions);
+    let carriedSubtitleCues: readonly WebVttCueBlock[] = [];
+    if (processOptions.includeSubtitle && seekSeconds > 0 && this.transcoder.readSubtitleOverlap != null) {
+      const seekMs = seekSeconds * 1000;
+      const cues = await this.transcoder
+        .readSubtitleOverlap(upstreamUrl, seekSeconds, { signal: creation.controller.signal })
+        .catch(() => []);
+      carriedSubtitleCues = cues.filter((cue) => cue.start < seekMs && cue.end > seekMs);
+      try {
+        assertCurrent();
+      } catch (error) {
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
+        throw error;
+      }
+    }
     try {
       child = this.transcoder.spawnHls(
         buildHlsArgs(upstreamUrl, dir, processOptions, ladder),
@@ -1301,6 +1403,7 @@ export class TranscodeRegistry {
       lifecycleGeneration: generation,
       startSeconds: options.startSeconds ?? 0,
       subtitleVideoMpegTsTimestamp: null,
+      carriedSubtitleCues,
     };
     for (const process of children) this.trackChild(process, sessionId);
     registerStaged(job);
@@ -1372,7 +1475,7 @@ export class TranscodeRegistry {
           await this.disposeJob(sessionId, job, false);
           throw Object.assign(
             new Error("The transcode process stopped before playback was ready."),
-            { statusCode: 502 },
+            { statusCode: 502, userMessage: true },
           );
         }
         job.lastAccess = Date.now();
@@ -1396,12 +1499,12 @@ export class TranscodeRegistry {
         await this.disposeJob(sessionId, job, false);
         throw Object.assign(
           new Error("The transcode process stopped before playback was ready."),
-          { statusCode: 502 },
+          { statusCode: 502, userMessage: true },
         );
       }
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     await this.disposeJob(sessionId, job, false);
-    throw Object.assign(new Error("The transcode did not start in time."), { statusCode: 504 });
+    throw Object.assign(new Error("The transcode did not start in time."), { statusCode: 504, userMessage: true });
   }
 }

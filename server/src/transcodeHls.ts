@@ -41,6 +41,13 @@ export function rewriteTranscodeManifest(
       /(URI=")((?:1080p|720p|480p|360p)_subtitles\.m3u8)(")/g,
       (_line, prefix: string, asset: string, quote: string) =>
         `${prefix}${asset}${suffix}${quote}`,
+    )
+    // FFmpeg names an embedded subtitle rendition "subtitle_0". Native players
+    // (the Android TV app's Media3 menu) show that name as is, so give it the
+    // label the web player already uses.
+    .replace(
+      /^(#EXT-X-MEDIA:(?=[^\n]*TYPE=SUBTITLES)[^\n]*?NAME=")subtitle_\d+(")/gm,
+      (_line, prefix: string, quote: string) => `${prefix}Embedded subtitles${quote}`,
     );
   if (
     rewritten.includes("#EXTINF:") &&
@@ -125,6 +132,48 @@ export function rewriteGeneratedWebVttForTimeline(
   const newline = signature[1] || "\n";
   const tail = webVtt.slice(signature[0].length);
   return `WEBVTT${newline}X-TIMESTAMP-MAP=LOCAL:00:00.000,MPEGTS:0${newline}${tail || newline}`;
+}
+
+export interface WebVttCueBlock {
+  /** Cue start and end on the source clock, in milliseconds. */
+  start: number;
+  end: number;
+  /** The cue exactly as written, including any identifier line. */
+  block: string;
+}
+
+/** The timed cues of a WebVTT document; header, NOTE, STYLE and REGION blocks
+ *  and malformed cues are skipped. */
+export function parseWebVttCueBlocks(webVtt: string): WebVttCueBlock[] {
+  const blocks = webVtt.replace(/\r\n?/g, "\n").split(/\n{2,}/);
+  if (!/^WEBVTT(?:[ \t\n]|$)/.test(blocks.shift() ?? "")) return [];
+  const timing = /^((?:\d{2,}:)?\d{2}:\d{2}\.\d{3})[ \t]+-->[ \t]+((?:\d{2,}:)?\d{2}:\d{2}\.\d{3})(?:[ \t].*)?$/;
+  const cues: WebVttCueBlock[] = [];
+  for (const raw of blocks) {
+    const block = raw.replace(/\n+$/, "");
+    const lines = block.split("\n");
+    if (lines[0] == null || /^(?:NOTE(?:[ \t]|$)|STYLE$|REGION$)/.test(lines[0])) continue;
+    const match = timing.exec(lines[lines[0].includes("-->") ? 0 : 1] ?? "");
+    if (match == null) continue;
+    const start = parseWebVttTimestamp(match[1]!);
+    const end = parseWebVttTimestamp(match[2]!);
+    if (start == null || end == null || end < start) continue;
+    cues.push({ start, end, block });
+  }
+  return cues;
+}
+
+/** Add cues that began before a seek point to the first subtitle fragment of
+ *  the stream that starts there. FFmpeg's input seek skips a subtitle packet
+ *  that started earlier, so a cue still on screen would otherwise never show.
+ *  A cue the fragment already carries is not repeated. */
+export function appendCarriedWebVttCues(
+  webVtt: string,
+  carried: readonly string[],
+): string {
+  const missing = carried.filter((block) => !webVtt.includes(block));
+  if (missing.length === 0) return webVtt;
+  return `${webVtt.replace(/\s+$/, "")}\n\n${missing.join("\n\n")}\n`;
 }
 
 /** Parse only the EVENT format produced by our fixed-rendition muxer. A

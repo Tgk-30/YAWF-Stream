@@ -9,6 +9,7 @@ import {
   readSync,
   renameSync,
   rmSync,
+  statSync,
   writeSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -114,6 +115,18 @@ function assertHealthyDatabase(path: string, connections?: Set<DatabaseSync>): v
   }
 }
 
+/** Checking a copy makes SQLite leave empty "-wal" and "-shm" files beside it.
+ * They hold nothing, and people wonder which file is the backup. */
+function removeEmptySidecars(path: string): void {
+  try {
+    if ((statSync(`${path}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0) return;
+    rmSync(`${path}-wal`, { force: true });
+    rmSync(`${path}-shm`, { force: true });
+  } catch {
+    // Tidying up must never fail a backup or restore that worked.
+  }
+}
+
 export async function createDatabaseBackup(
   databasePath: string,
   outputPath = defaultBackupPath(databasePath, "manual"),
@@ -127,7 +140,7 @@ async function createDatabaseBackupWithConnections(
   connections?: Set<DatabaseSync>,
 ): Promise<DatabaseBackupResult> {
   if (!existsSync(databasePath)) {
-    throw new Error(`Database file does not exist: ${databasePath}`);
+    throw missingDatabase(databasePath);
   }
   const resolvedDatabase = resolve(databasePath);
   const resolvedOutput = resolve(outputPath);
@@ -147,6 +160,7 @@ async function createDatabaseBackupWithConnections(
     const pages = await backup(source, resolvedOutput);
     chmodSync(resolvedOutput, 0o600);
     assertHealthyDatabase(resolvedOutput, connections);
+    removeEmptySidecars(resolvedOutput);
     return { outputPath: resolvedOutput, pages };
   } catch (error) {
     rmSync(resolvedOutput, { force: true });
@@ -185,7 +199,20 @@ async function restoreDatabaseBackupUnderLease(
   resolvedInput: string,
   connections: Set<DatabaseSync>,
 ): Promise<{ restoredFrom: string; safetyBackup: string | null }> {
+  // Only the main file is copied, so newer changes kept beside it would be lost
+  // without a word. A backup made by `recovery backup` never has any.
+  for (const suffix of ["-wal", "-journal"]) {
+    if ((statSync(`${resolvedInput}${suffix}`, { throwIfNoEntry: false })?.size ?? 0) > 0) {
+      throw new Error(
+        `This copy keeps its newest changes in a second file (${resolvedInput}${suffix}), and a restore would lose them. `
+        + `Nothing was changed. Turn it into a complete backup first: set DS_SERVER_DB_PATH=${resolvedInput}, `
+        + "run recovery backup --output FILE, then restore that file.",
+      );
+    }
+  }
+  const inputWasAlone = !existsSync(`${resolvedInput}-wal`) && !existsSync(`${resolvedInput}-shm`);
   assertHealthyDatabase(resolvedInput, connections);
+  if (inputWasAlone) removeEmptySidecars(resolvedInput);
 
   let safetyBackup: string | null = null;
   if (existsSync(resolvedDatabase)) {
@@ -201,6 +228,7 @@ async function restoreDatabaseBackupUnderLease(
     chmodSync(staged, 0o600);
     assertPrivateWindowsStorage([staged]);
     assertHealthyDatabase(staged, connections);
+    removeEmptySidecars(staged);
     rmSync(`${resolvedDatabase}-wal`, { force: true });
     rmSync(`${resolvedDatabase}-shm`, { force: true });
     if (existsSync(resolvedDatabase)) renameSync(resolvedDatabase, displaced);
@@ -209,6 +237,7 @@ async function restoreDatabaseBackupUnderLease(
     rmSync(displaced, { force: true });
   } catch (error) {
     rmSync(staged, { force: true });
+    removeEmptySidecars(staged);
     if (!existsSync(resolvedDatabase) && existsSync(displaced)) {
       renameSync(displaced, resolvedDatabase);
     }
@@ -246,12 +275,24 @@ function copyRestoreInput(input: string, staged: string): void {
   }
 }
 
-export function configuredDatabasePath(): string {
+/** Where the Debian and Ubuntu package keeps its database. */
+export const PACKAGED_DATABASE_PATH = "/var/lib/debridstreamer/debridstreamer.sqlite";
+
+/** The package sets its database path for the service only, so a recovery
+ * command typed in a terminal can't see it. Without this it looked in the
+ * current folder: backup and owner recovery found no database, and restore
+ * made a new one there while the server kept the old. */
+export function configuredDatabasePath(exists: (path: string) => boolean = existsSync): string {
   const explicit = process.env.DS_SERVER_DB_PATH?.trim();
   if (explicit) return explicit;
-  const dataDir = process.env.DS_SERVER_DATA_DIR?.trim() || join(process.cwd(), "data");
-  return join(dataDir, "debridstreamer.sqlite");
+  const dataDir = process.env.DS_SERVER_DATA_DIR?.trim();
+  if (dataDir) return join(dataDir, "debridstreamer.sqlite");
+  const local = join(process.cwd(), "data", "debridstreamer.sqlite");
+  return !exists(local) && exists(dirname(PACKAGED_DATABASE_PATH)) ? PACKAGED_DATABASE_PATH : local;
 }
+
+const missingDatabase = (path: string): Error =>
+  new Error(`Database file does not exist: ${path}. Set DS_SERVER_DB_PATH to your server's database file and try again.`);
 
 export async function resetOwnerPassword(
   databasePath: string,
@@ -261,7 +302,7 @@ export async function resetOwnerPassword(
     throw new Error("The new owner password must be at least 8 characters.");
   }
   if (!existsSync(databasePath)) {
-    throw new Error(`Database file does not exist: ${databasePath}`);
+    throw missingDatabase(databasePath);
   }
 
   const lease = acquireRecoveryLease(
@@ -415,9 +456,10 @@ export async function runRecoveryCli(args: string[]): Promise<number | null> {
       return 2;
     }
     try {
-      const result = await restoreDatabaseBackup(configuredDatabasePath(), input);
+      const databasePath = configuredDatabasePath();
+      const result = await restoreDatabaseBackup(databasePath, input);
       process.stdout.write(
-        `Verified database restored from ${result.restoredFrom}.` +
+        `Verified database restored from ${result.restoredFrom} to ${databasePath}.` +
           `${result.safetyBackup ? ` Safety backup: ${result.safetyBackup}.` : ""}\n`,
       );
       return 0;

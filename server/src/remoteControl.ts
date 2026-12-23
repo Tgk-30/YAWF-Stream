@@ -2,6 +2,9 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 
 export const REMOTE_PAIRING_TTL_MS = 15 * 60_000;
 export const REMOTE_SESSION_TTL_MS = 12 * 60 * 60_000;
+// A TV with a player open reports every 1.5 s, paused or not. A title with no
+// report for this long means the TV app closed or crashed without saying so.
+export const REMOTE_STATE_STALE_MS = 15_000;
 export const REMOTE_COMMAND_LIMIT = 100;
 
 export type RemoteCommandType =
@@ -82,6 +85,17 @@ function emptyState(now: number): RemotePlaybackState {
   };
 }
 
+/** What a phone should show: nothing playing once the TV has gone quiet. */
+function controllerState(state: RemotePlaybackState, now: number): RemotePlaybackState {
+  const updatedAt = Date.parse(state.updatedAt);
+  if (state.title == null || !(now - updatedAt > REMOTE_STATE_STALE_MS)) return state;
+  return {
+    ...emptyState(updatedAt),
+    volume: state.volume,
+    muted: state.muted,
+  };
+}
+
 export class RemoteControlRegistry {
   private readonly sessions = new Map<string, RemoteSession>();
 
@@ -157,7 +171,7 @@ export class RemoteControlRegistry {
       id: session.id,
       controllerToken,
       expiresAt: timestamp(session.expiresAt),
-      state: session.state,
+      state: controllerState(session.state, now),
     };
   }
 
@@ -204,7 +218,7 @@ export class RemoteControlRegistry {
     }
     return {
       expiresAt: timestamp(session.expiresAt),
-      state: session.state,
+      state: controllerState(session.state, this.now()),
     };
   }
 

@@ -380,12 +380,17 @@ export async function getServerGenres(db, config, profileId, input) {
 
 export const MAX_CALENDAR_SERIES = 30;
 const MAX_CALENDAR_SERIES_CONCURRENCY = 6;
+/** Same window as the Local Mode calendar (`CALENDAR_RECENT_DAYS` in
+ * web/src/data/calendar.ts): keep two weeks of recently aired episodes so the
+ * month view shows what aired earlier in the month, not only what is next. */
+export const CALENDAR_RECENT_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 async function getUpcomingEpisodes(series, service, now = Date.now()) {
   if (series.type !== "series") return [];
   const tmdbId = tmdbIdOf(series);
   if (tmdbId == null) return [];
-  const today = todayISODate(now);
+  const earliestDate = todayISODate(now - CALENDAR_RECENT_DAYS * DAY_MS);
   try {
     const seasons = await service.getSeasons(tmdbId);
     const candidates = seasons
@@ -397,7 +402,7 @@ async function getUpcomingEpisodes(series, service, now = Date.now()) {
         try {
           const episodes = await service.getEpisodes(tmdbId, season.seasonNumber);
           return episodes
-            .filter((episode) => episode.airDate != null && episode.airDate >= today)
+            .filter((episode) => episode.airDate != null && episode.airDate >= earliestDate)
             .map((episode) => ({
               series,
               seasonNumber: episode.seasonNumber,

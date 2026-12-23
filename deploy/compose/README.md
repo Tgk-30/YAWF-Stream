@@ -1,4 +1,8 @@
-# DebridStreamer Docker Compose
+# YAWF Stream Docker Compose
+
+The Compose service, volume and local image keep the `debridstreamer` name from
+before the product was renamed, so existing servers and the updater keep
+working. See [legacy names](../../docs/LEGACY_NAMES.md).
 
 For legacy database-lock migration, interrupted startup and rollback, see
 [server database ownership](../../docs/SERVER_DATABASE_LEASE.md). Never remove
@@ -169,7 +173,7 @@ DS_SERVER_COOKIE_SECURE=true
 DS_SERVER_TRUST_PROXY=true
 ```
 
-Cloudflare Access is an outer protection layer. DebridStreamer profiles and
+Cloudflare Access is an outer protection layer. YAWF Stream profiles and
 sessions still provide the in-app boundary.
 
 External players cannot present Cloudflare Access browser cookies. To keep VLC,

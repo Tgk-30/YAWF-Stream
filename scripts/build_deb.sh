@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a Debian/Ubuntu package for the DebridStreamer self-host server.
+# Build a Debian/Ubuntu package for the YAWF Stream self-host server.
 #
 #   scripts/build_deb.sh <version>
 #
@@ -40,14 +40,14 @@ cat > "${STAGE}/DEBIAN/control" <<EOF
 Package: ${PKG}
 Version: ${VERSION}
 Architecture: all
-Maintainer: DebridStreamer <noreply@users.noreply.github.com>
+Maintainer: YAWF Stream <noreply@users.noreply.github.com>
 Depends: nodejs (>= 24), ffmpeg
 Section: web
 Priority: optional
 Installed-Size: ${INSTALLED_KB}
 Homepage: https://github.com/Tgk-30/YAWF-Stream
-Description: DebridStreamer self-host server
- Self-hosted debrid streaming server: serves the built web app and JSON API on
+Description: YAWF Stream self-host server
+ Self-hosted media streaming server: serves the built web app and JSON API on
  one port (default 43110) with multi-profile households, storing state in
  SQLite. Ships as a Node bundle plus static assets; requires Node.js 24+.
 EOF
@@ -71,7 +71,7 @@ fi
 chmod 600 /etc/debridstreamer/debridstreamer.env || true
 systemctl daemon-reload || true
 systemctl enable debridstreamer >/dev/null 2>&1 || true
-echo "DebridStreamer installed. Review /etc/debridstreamer/debridstreamer.env, then:"
+echo "YAWF Stream installed. Review /etc/debridstreamer/debridstreamer.env, then:"
 echo "  sudo systemctl start debridstreamer   # http://<server-ip>:43110"
 EOF
 

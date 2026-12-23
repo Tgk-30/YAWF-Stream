@@ -59,6 +59,7 @@ import { assertSafeUpstream, fetchUpstreamSafely } from "./ssrf.js";
 import { ExternalStreamAssets, type ExternalStreamAsset } from "./externalStreamAssets.js";
 import { MAX_HLS_MANIFEST_BYTES, rewriteHlsManifest } from "./hlsManifest.js";
 import {
+  appendCarriedWebVttCues,
   isTranscodeAssetName,
   parsePublishedTranscodeSnapshot,
   rewriteGeneratedWebVttForTimeline,
@@ -721,8 +722,10 @@ function isPortableProfileSetting(key: string, value?: string): boolean {
   );
 }
 
+/** An error whose message was written for the person using the app, so it is
+ *  sent as it is. Anything unexpected keeps its detail in the server log. */
 function httpError(statusCode: number, message: string): Error & { statusCode: number } {
-  return Object.assign(new Error(message), { statusCode });
+  return Object.assign(new Error(message), { statusCode, userMessage: true });
 }
 
 function parseBody<T>(schema: ZodType<T>, body: unknown): T {
@@ -1470,6 +1473,26 @@ function safeStaticPath(root: string, urlPath: string): string | null {
   return candidate;
 }
 
+/** The app's Content Security Policy. `scriptHashes` allows exactly those
+ *  inline scripts; the hosted index.html carries one that applies the saved
+ *  theme before the bundle paints. */
+export function contentSecurityPolicy(scriptHashes: readonly string[] = []): string {
+  const scriptSrc = ["'self'", ...scriptHashes.map((hash) => `'${hash}'`)].join(" ");
+  return `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src ${scriptSrc}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https: wss:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; font-src 'self' data:; worker-src 'self' blob:; manifest-src 'self'`;
+}
+
+/** CSP source hashes for the inline (no `src`) scripts in an HTML page. */
+export function inlineScriptHashes(html: string): string[] {
+  const hashes: string[] = [];
+  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    if (/\bsrc\s*=/i.test(match[1] ?? "")) continue;
+    const body = match[2] ?? "";
+    if (body.trim() === "") continue;
+    hashes.push(`sha256-${createHash("sha256").update(body, "utf8").digest("base64")}`);
+  }
+  return hashes;
+}
+
 function usableWebDist(webDistPath: string | null): webDistPath is string {
   if (webDistPath == null) return false;
   try {
@@ -1489,7 +1512,7 @@ function registerStaticApp(app: FastifyInstance, config: ServerConfig): void {
     reply.header("content-type", "text/javascript; charset=utf-8");
     reply.header("cache-control", "no-store");
     return reply.send(
-      "globalThis.__DEBRIDSTREAMER_SERVER_URL__ = globalThis.location.origin;\n",
+      "globalThis.__YAWF_SERVER_URL__ = globalThis.location.origin;\n",
     );
   });
 
@@ -1514,6 +1537,11 @@ function registerStaticApp(app: FastifyInstance, config: ServerConfig): void {
     reply.header("content-type", MIME_TYPES[ext] ?? "application/octet-stream");
     if (ext === ".html") {
       reply.header("cache-control", "no-store");
+      // Hash the page as served, so a replaced index.html keeps its own
+      // inline theme script allowed without a restart.
+      const html = await readFile(file, "utf8");
+      reply.header("content-security-policy", contentSecurityPolicy(inlineScriptHashes(html)));
+      return reply.send(html);
     } else if (
       path.startsWith("assets/") &&
       /-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$/.test(path)
@@ -1943,12 +1971,22 @@ interface StreamPlaybackGrant {
   expiresAt: string;
 }
 
+const STREAM_PLAYBACK_CONTEXT = "yawf-stream:stream-playback:v1";
+// Servers from before the YAWF Stream rename signed playback grants under this
+// context. Grants they issued are still accepted until they expire, so an
+// external player keeps working across the update.
+const PRE_RENAME_STREAM_PLAYBACK_CONTEXT = "debridstreamer:stream-playback:v1";
+
 /** A capability scoped to one stream row and its existing expiry/revocation
  * boundary. Native players cannot inherit the webview's HttpOnly login cookie,
  * and must never receive that account-wide credential as a generic HTTP header. */
-function streamPlaybackToken(config: ServerConfig, grant: StreamPlaybackGrant): string {
+function streamPlaybackToken(
+  config: ServerConfig,
+  grant: StreamPlaybackGrant,
+  context: string = STREAM_PLAYBACK_CONTEXT,
+): string {
   return createHmac("sha256", config.secretKey)
-    .update("debridstreamer:stream-playback:v1\0")
+    .update(`${context}\0`)
     .update(grant.id)
     .update("\0")
     .update(grant.profileId)
@@ -1970,9 +2008,11 @@ function streamPlaybackTokenMatches(
   provided: string | null,
 ): boolean {
   if (provided == null) return false;
-  const expected = Buffer.from(streamPlaybackToken(config, grant));
   const actual = Buffer.from(provided);
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
+  return [STREAM_PLAYBACK_CONTEXT, PRE_RENAME_STREAM_PLAYBACK_CONTEXT].some((context) => {
+    const expected = Buffer.from(streamPlaybackToken(config, grant, context));
+    return expected.length === actual.length && timingSafeEqual(expected, actual);
+  });
 }
 
 function usageSinceISO(days: number): string {
@@ -3162,7 +3202,8 @@ function registerRoutes(
       ? null
       : decryptSecret(row.totp_secret_encrypted, config.secretKey);
     if (!passwordOk || secret == null || !verifyTotp(secret, body.code)) {
-      throw httpError(401, "Password or authenticator code is incorrect.");
+      // 403 for the same reason as a mistyped current password below.
+      throw httpError(403, "Password or authenticator code is incorrect.");
     }
     db.sqlite
       .prepare(
@@ -3240,7 +3281,9 @@ function registerRoutes(
       .prepare("SELECT password_hash FROM users WHERE id = ? LIMIT 1")
       .get(auth.userId) as { password_hash: string } | undefined;
     if (row == null || !(await verifyPassword(row.password_hash, body.currentPassword))) {
-      throw httpError(401, "Current password is incorrect.");
+      // Not 401: that means "signed out" to the app, which then threw whoever
+      // mistyped their password back to the sign-in screen.
+      throw httpError(403, "Current password is incorrect.");
     }
     const nextHash = await hashPassword(body.newPassword);
     const now = nowISO();
@@ -4145,6 +4188,19 @@ function registerRoutes(
     const auth = requireAuth(db, request);
     requireCsrf(request);
     const body = parseBody(requestBodySchema, request.body);
+    // An approved request already puts the title on the household's shared
+    // list, so asking again from any of the account's profiles adds nothing.
+    const approved = db.sqlite
+      .prepare(
+        `SELECT 1 FROM requests r
+         JOIN profiles p ON p.id = r.requester_profile_id
+         WHERE p.user_id = ? AND r.media_id = ? AND r.status = 'approved'
+         LIMIT 1`,
+      )
+      .get(auth.userId, body.mediaId);
+    if (approved != null) {
+      throw httpError(409, "This title is already approved for your household.");
+    }
     const id = randomId("request");
     try {
       db.sqlite
@@ -4295,7 +4351,8 @@ function registerRoutes(
                   playback_speed, subtitle_delay, subtitle_position
            FROM watch_history
            WHERE profile_id = ?
-             AND completed = 0
+             -- Playback completes a row at 95% or later, so a completed row
+             -- inside this range was marked watched by hand and still resumes.
              AND (queued_next = 1 OR (
                duration_seconds > 0
                AND progress_seconds / duration_seconds > 0.02
@@ -4399,19 +4456,17 @@ function registerRoutes(
       if (body.queuedNext) {
         const existing = db.sqlite
           .prepare(
-            `SELECT progress_seconds, duration_seconds, completed FROM watch_history
+            `SELECT progress_seconds, duration_seconds FROM watch_history
              WHERE profile_id = ? AND media_id = ? AND episode_key = ?`,
           )
           .get(auth.profileId, mediaId, episodeKey) as
           | {
               progress_seconds: number;
               duration_seconds: number | null;
-              completed: number;
             }
           | undefined;
         const hasRealResume =
           existing != null &&
-          existing.completed === 0 &&
           existing.duration_seconds != null &&
           existing.duration_seconds > 0 &&
           existing.progress_seconds / existing.duration_seconds > 0.02 &&
@@ -4438,7 +4493,21 @@ function registerRoutes(
            progress_seconds = excluded.progress_seconds,
            duration_seconds = COALESCE(excluded.duration_seconds, watch_history.duration_seconds),
            completed = excluded.completed,
-           queued_next = excluded.queued_next,
+           -- Starting a queued next episode keeps it queued until it has a
+           -- real resume point, so stopping in its first moments does not
+           -- drop the show from Continue Watching.
+           queued_next = CASE
+             WHEN excluded.queued_next = 1 THEN 1
+             WHEN watch_history.queued_next = 1
+               AND excluded.completed = 0
+               AND NOT (
+                 COALESCE(excluded.duration_seconds, watch_history.duration_seconds) > 0
+                 AND excluded.progress_seconds
+                   / COALESCE(excluded.duration_seconds, watch_history.duration_seconds) > 0.02
+               )
+             THEN 1
+             ELSE 0
+           END,
            last_watched = excluded.last_watched,
            stream_quality = excluded.stream_quality,
            preview_json = excluded.preview_json,
@@ -5403,7 +5472,7 @@ function registerRoutes(
     // are never curated to them, so refuse non-movie lookups outright rather than
     // try to rank a TV rating against a movie cap.
     if (auth.isKid && type !== "movie") {
-      throw httpError(403, "This title is outside your maturity settings.");
+      throw httpError(403, "This title is above the age limit set for this profile.");
     }
     const cap = auth.maturityMax;
     const cert =
@@ -5411,7 +5480,7 @@ function registerRoutes(
         ? await titleCertification(db, config, auth.profileId, mediaId, type).catch(() => null)
         : null;
     if (cap == null || !certWithinCap(cert, cap)) {
-      throw httpError(403, "This title is outside your maturity settings.");
+      throw httpError(403, "This title is above the age limit set for this profile.");
     }
   }
 
@@ -5694,7 +5763,7 @@ function registerRoutes(
           cap,
           ...extra,
         });
-        return httpError(403, "This title is outside your maturity settings.");
+        return httpError(403, "This title is above the age limit set for this profile.");
       };
       if (cap == null) throw blocked("kid_without_cap");
       if (body.mediaId == null || body.mediaType == null) {
@@ -6290,8 +6359,9 @@ function registerRoutes(
     const auth = requireAuth(db, request);
     requireCsrf(request);
     const id = sessionIdParamSchema.parse((request.params as { id: string }).id);
-    const { generation } = z.object({
+    const { generation, closed } = z.object({
       generation: z.string().regex(/^transcode-[A-Za-z0-9_-]{1,100}$/),
+      closed: z.literal(true).optional(),
     }).strict().parse(request.body);
     const row = db.sqlite.prepare(
       `SELECT source_kind FROM stream_sessions
@@ -6301,7 +6371,9 @@ function registerRoutes(
       throw httpError(404, "Active stream generation not found.");
     }
     rateLimit(request, `streams:release:${auth.profileId}:${id}`, 6, 60_000);
-    const outcome = await transcode.registry.releaseGeneration(id, generation);
+    const outcome = await (closed
+      ? transcode.registry.releaseGeneration(id, generation, true)
+      : transcode.registry.releaseGeneration(id, generation));
     if (outcome === "conflict") throw httpError(409, "The stream generation changed.");
     if (outcome !== "released") throw httpError(503, "The previous encoder has not stopped.");
     return { ok: true };
@@ -6633,8 +6705,9 @@ function registerRoutes(
       if (!subtitleReady) {
         throw httpError(404, "Transcode asset not found.");
       }
-      return reply.send(rewriteGeneratedWebVttForTimeline(
-        await readFile(path, "utf8"),
+      return reply.send(appendCarriedWebVttCues(
+        rewriteGeneratedWebVttForTimeline(await readFile(path, "utf8")),
+        await transcode.registry.subtitleCarryForAsset(row.id, asset, generation),
       ));
     }
     reply.header("content-type", "video/mp2t");
@@ -6787,10 +6860,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   app.addHook("onRequest", async (request, reply) => {
-    reply.header(
-      "content-security-policy",
-      "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https: wss:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; font-src 'self' data:; worker-src 'self' blob:; manifest-src 'self'",
-    );
+    reply.header("content-security-policy", contentSecurityPolicy());
     reply.header("x-frame-options", "DENY");
     reply.header("x-content-type-options", "nosniff");
     reply.header("referrer-policy", "no-referrer");
@@ -6855,19 +6925,22 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       : ((error as { statusCode?: number }).statusCode ?? 500);
     const message = error instanceof Error ? error.message : "Request failed.";
     if (statusCode >= 500) app?.log.error(error);
-    // Debrid provider failures (invalid token, upstream 5xx) used to collapse
-    // into "Internal server error.", leaving users with no hint that the fix
-    // is re-entering a token in Settings. DebridError messages are static,
-    // credential-free strings, so pass them through; everything else stays
-    // generic.
-    const isDebridError =
+    // Failures with a known cause (a rejected debrid token or AI key, a busy
+    // transcoder) used to collapse into "Internal server error.", leaving users
+    // with no hint about the fix. Messages marked `userMessage`, and
+    // DebridError's, are fixed sentences without credentials or upstream
+    // detail, so pass them through; everything else stays generic.
+    const isWrittenForUsers =
       error != null &&
       typeof error === "object" &&
-      (error as { name?: string }).name === "DebridError";
+      ((error as { name?: string }).name === "DebridError" ||
+        (error as { userMessage?: boolean }).userMessage === true);
     reply.status(statusCode).send({
       error: selectionFailed
         ? "The selected file is unavailable or does not match this source. Choose another source."
-        : statusCode >= 500 && !isDebridError ? "Internal server error." : message,
+        : statusCode >= 500 && !isWrittenForUsers
+          ? "Something went wrong on the server. Try again."
+          : message,
       issues: zodError ? error.issues : undefined,
     });
   });

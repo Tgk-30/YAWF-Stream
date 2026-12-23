@@ -1,7 +1,7 @@
 import { SERVER_VERSION } from "../src/version.js";
 import { createServer, type Server } from "node:http";
 import { Readable } from "node:stream";
-import { createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -300,7 +300,7 @@ async function login(
   return client;
 }
 
-describe("DebridStreamer server", () => {
+describe("YAWF Stream server", () => {
   let app: FastifyInstance;
   let upstream: Server | null = null;
   let upstreamUrl = "";
@@ -932,6 +932,37 @@ describe("DebridStreamer server", () => {
     }
   });
 
+  it("allows exactly the inline scripts of the served page in its CSP", async () => {
+    const root = mkdtempSync(join(tmpdir(), "yawf-static-csp-"));
+    const themeScript = "\n      document.documentElement.setAttribute('data-theme', 'light');\n    ";
+    writeFileSync(
+      join(root, "index.html"),
+      `<!doctype html><script src="/server-mode.js"></script><script>${themeScript}</script><script type="module" src="/assets/index-AbCdEf12.js"></script>`,
+    );
+    const expected = `'sha256-${createHash("sha256").update(themeScript, "utf8").digest("base64")}'`;
+    const staticApp = await buildApp({
+      config: {
+        databasePath: ":memory:", dataDir: ".test-data", secretKey: randomBytes(32),
+        cookieSecure: false, logger: false, updateCheck: false, webDistPath: root,
+      },
+    });
+    try {
+      for (const url of ["/", "/discover"]) {
+        const page = await staticApp.inject({ method: "GET", url });
+        const csp = String(page.headers["content-security-policy"]);
+        expect(csp).toContain(`script-src 'self' ${expected};`);
+        expect(csp.match(/script-src [^;]*/)?.[0]).not.toContain("unsafe-inline");
+        expect(csp.match(/'sha256-/g)).toHaveLength(1);
+        expect(page.body).toContain(themeScript);
+      }
+      const api = await staticApp.inject({ method: "GET", url: "/api/health" });
+      expect(String(api.headers["content-security-policy"])).toContain("script-src 'self';");
+    } finally {
+      await staticApp.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("reports hosted PWA readiness only for a usable web distribution", async () => {
     const root = mkdtempSync(join(tmpdir(), "yawf-static-readiness-"));
     const readinessApp = await buildApp({
@@ -1113,6 +1144,34 @@ describe("DebridStreamer server", () => {
     expect(actions).toContain("auth.login.blocked");
   });
 
+  it("changes a password, and a mistyped current one doesn't look like a lost session", async () => {
+    const owner = await setupOwner(app);
+    const other: TestClient = { app, cookies: new Map() };
+    const login = (password: string) =>
+      request(other, { method: "POST", url: "/api/auth/login", payload: { username: "owner", password } });
+    expect((await login("owner-password")).statusCode).toBe(200);
+    const change = (currentPassword: string) =>
+      request(owner, {
+        method: "POST",
+        url: "/api/auth/change-password",
+        csrf: true,
+        payload: { currentPassword, newPassword: "a-newer-password" },
+      });
+
+    const wrong = await change("not-my-password");
+    // The app takes a 401 to mean "signed out" and leaves for the sign-in form.
+    expect(wrong.statusCode).toBe(403);
+    expect(json<{ error: string }>(wrong).error).toBe("Current password is incorrect.");
+    expect((await request(owner, { method: "GET", url: "/api/auth/session" })).statusCode).toBe(200);
+
+    expect((await change("owner-password")).statusCode).toBe(200);
+    // This device stays signed in, the others don't, and only the new one works.
+    expect((await request(owner, { method: "GET", url: "/api/auth/session" })).statusCode).toBe(200);
+    expect((await request(other, { method: "GET", url: "/api/auth/session" })).statusCode).toBe(401);
+    expect((await login("owner-password")).statusCode).toBe(401);
+    expect((await login("a-newer-password")).statusCode).toBe(200);
+  });
+
   it("supports TOTP enrollment and requires the authenticator code on login", async () => {
     const owner = await setupOwner(app);
     const enrollmentResponse = await request(owner, {
@@ -1146,6 +1205,17 @@ describe("DebridStreamer server", () => {
       payload: { username: "owner", password: "owner-password", totpCode: currentTotp(enrollment.secret) },
     });
     expect(signedIn.statusCode).toBe(200);
+
+    // A wrong password while turning it off is not a lost session (401).
+    const disable = (currentPassword: string) =>
+      request(owner, {
+        method: "POST",
+        url: "/api/auth/totp/disable",
+        csrf: true,
+        payload: { currentPassword, code: currentTotp(enrollment.secret) },
+      });
+    expect((await disable("not-my-password")).statusCode).toBe(403);
+    expect((await disable("owner-password")).statusCode).toBe(200);
   });
 
   it("revokes every account session with one sign-out-all action", async () => {
@@ -1766,6 +1836,46 @@ describe("DebridStreamer server", () => {
     ).toMatchObject({ episodeId: "s1e3", queuedNext: true });
   });
 
+  it("keeps a started next episode in Continue Watching until it has a real resume point", async () => {
+    const owner = await setupOwner(app);
+    const preview = { id: "series-start", type: "series", title: "Started series" };
+    const put = (payload: Record<string, unknown>) =>
+      request(owner, {
+        method: "PUT",
+        url: "/api/history/series-start",
+        csrf: true,
+        payload: { episodeId: "s1e3", completed: false, preview, ...payload },
+      });
+    const continuing = async () =>
+      json<{ items: Array<{ mediaId: string; episodeId: string | null; queuedNext: boolean }> }>(
+        await request(owner, { method: "GET", url: "/api/history?view=continue-watching" }),
+      ).items.filter((item) => item.mediaId === "series-start");
+
+    expect((await put({ progressSeconds: 0, durationSeconds: null, queuedNext: true })).statusCode).toBe(200);
+    // Played for 4 seconds of 300 and closed: still queued, still listed.
+    const started = json<{ item: { queuedNext: boolean; progressSeconds: number } }>(
+      await put({ progressSeconds: 4, durationSeconds: 300 }),
+    );
+    expect(started.item).toMatchObject({ queuedNext: true, progressSeconds: 4 });
+    expect(await continuing()).toEqual([
+      expect.objectContaining({ episodeId: "s1e3", queuedNext: true }),
+    ]);
+    // Past the first 2%, it is an ordinary resume.
+    const resumed = json<{ item: { queuedNext: boolean } }>(
+      await put({ progressSeconds: 30, durationSeconds: 300 }),
+    );
+    expect(resumed.item.queuedNext).toBe(false);
+    expect(await continuing()).toEqual([
+      expect.objectContaining({ episodeId: "s1e3", queuedNext: false }),
+    ]);
+    // A finished episode is never queued.
+    expect((await put({ progressSeconds: 0, durationSeconds: null, queuedNext: true })).statusCode).toBe(200);
+    const finished = json<{ item: { queuedNext: boolean; completed: boolean } }>(
+      await put({ progressSeconds: 300, durationSeconds: 300, completed: true }),
+    );
+    expect(finished.item).toMatchObject({ queuedNext: false, completed: true });
+  });
+
   it("keeps a real resume over newer imported queues and prunes stale queue targets", async () => {
     const owner = await setupOwner(app);
     const preview = { id: "resume-series", type: "series", title: "Resume series" };
@@ -1965,7 +2075,9 @@ describe("DebridStreamer server", () => {
     await saveHistory("at-2", 2, 100, 27);
     await saveHistory("at-95", 95, 100, 28);
     await saveHistory("viewed-only", 0, null, 29);
-    await saveHistory("completed-midway", 50, 100, 30, true);
+    await saveHistory("finished", 100, 100, 30, true);
+    // Marked watched by hand part way through: it keeps its resume point.
+    await saveHistory("marked-midway", 50, 100, 31, true);
 
     const response = await request(owner, {
       method: "GET",
@@ -1978,9 +2090,10 @@ describe("DebridStreamer server", () => {
     }>(response);
     expect(body.view).toBe("continue-watching");
     expect(body.items.map((item) => item.mediaId)).toEqual([
+      "marked-midway",
       "over-2",
       "under-95",
-      ...Array.from({ length: 18 }, (_, index) => `resume-${24 - index}`),
+      ...Array.from({ length: 17 }, (_, index) => `resume-${24 - index}`),
     ]);
     expect(body.items).toHaveLength(20);
     expect(Buffer.byteLength(response.body, "utf8")).toBeLessThanOrEqual(65_536);
@@ -1990,9 +2103,9 @@ describe("DebridStreamer server", () => {
     );
     expect(normal.view).toBeUndefined();
     expect(normal.items.map((item) => item.mediaId)).toEqual([
-      "completed-midway",
+      "marked-midway",
+      "finished",
       "viewed-only",
-      "at-95",
     ]);
   });
 
@@ -2075,7 +2188,7 @@ describe("DebridStreamer server", () => {
       tempDir = "";
       healthApp = null;
       database = null;
-      tempDir = mkdtempSync(join(tmpdir(), "debridstreamer-health-test-"));
+      tempDir = mkdtempSync(join(tmpdir(), "yawf-stream-health-test-"));
       healthApp = await buildApp({
         config: {
           databasePath: databasePath(),
@@ -3150,6 +3263,19 @@ describe("DebridStreamer server", () => {
       expect(out.cues[0].text).toBe("Hola mundo"); // translated
       expect(out.cues[0].start).toBe(1000); // timing preserved
       expect(out.cues[0].end).toBe(2000);
+
+      // A refused key is an error with a sentence, not the English text back.
+      globalThis.fetch = (async () =>
+        new Response('{"error":{"message":"invalid x-api-key"}}', { status: 401 })) as typeof fetch;
+      const refused = await request(owner, {
+        method: "POST",
+        url: "/api/subtitles/translate",
+        csrf: true,
+        payload: { cues, targetLanguage: "Spanish" },
+      });
+      expect(refused.statusCode).toBe(502);
+      expect(json<{ error: string }>(refused).error).toMatch(/didn't accept this server's key/);
+      expect(refused.body).not.toContain("x-api-key");
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -3253,6 +3379,14 @@ describe("DebridStreamer server", () => {
     expect(json<{ items: unknown[] }>(await request(mallory, { method: "GET", url: "/api/library/requested" })).items).toHaveLength(0);
     // Approving an already-decided request → 404.
     expect((await request(owner, { method: "POST", url: `/api/admin/requests/${req.id}/approve`, csrf: true })).statusCode).toBe(404);
+    // An approved title cannot be requested again by the same account...
+    const again = await request(owner, { method: "POST", url: "/api/library/requests", csrf: true, payload: { mediaId: "tt100", preview } });
+    expect(again.statusCode).toBe(409);
+    expect(json<{ error: string }>(again).error).toBe("This title is already approved for your household.");
+    // ...while a different account still can.
+    expect(
+      (await request(mallory, { method: "POST", url: "/api/library/requests", csrf: true, payload: { mediaId: "tt100", preview } })).statusCode,
+    ).toBe(200);
   });
 
   it("requests: a denied title can be re-requested; the deny reason is stored", async () => {
@@ -3289,6 +3423,10 @@ describe("DebridStreamer server", () => {
     expect(
       json<{ items: Array<{ mediaId: string }> }>(await request(owner, { method: "GET", url: "/api/library/requested" })).items.some((i) => i.mediaId === "tt300"),
     ).toBe(true);
+    // The sub-profile cannot request a title the household already has approved.
+    expect(
+      (await request(owner, { method: "POST", url: "/api/library/requests", csrf: true, payload: { mediaId: "tt300", preview: { id: "tt300", type: "movie", title: "Shared" } } })).statusCode,
+    ).toBe(409);
   });
 
   it("kids maturity: hardened lockdown - admin-only, parental switch lock, fail-closed bound play-block, gated browse", async () => {
@@ -4190,6 +4328,8 @@ describe("DebridStreamer server", () => {
       expect(release).not.toHaveBeenCalled();
       expect((await request(owner, { method: "POST", url, payload, csrf: true })).statusCode).toBe(200);
       expect(release).toHaveBeenCalledExactlyOnceWith(session.id, "transcode-exact");
+      expect((await request(owner, { method: "POST", url, payload: { ...payload, closed: true }, csrf: true })).statusCode).toBe(200);
+      expect(release).toHaveBeenLastCalledWith(session.id, "transcode-exact", true);
     } finally { release.mockRestore(); await on.close(); }
   });
 
@@ -4200,7 +4340,7 @@ describe("DebridStreamer server", () => {
       const owner = await setupOwner(on);
       const session = await createRawSession(owner);
       const url = `/api/stream/${session.id}/transcode/release`;
-      for (const payload of [{}, { generation: "../other" }, { generation: "transcode-" }, { generation: "transcode-exact", sessionId: "other" }]) {
+      for (const payload of [{}, { generation: "../other" }, { generation: "transcode-" }, { generation: "transcode-exact", sessionId: "other" }, { generation: "transcode-exact", closed: false }]) {
         expect((await request(owner, { method: "POST", url, csrf: true, payload })).statusCode).toBe(400);
       }
       expect(release).not.toHaveBeenCalled();
@@ -5066,6 +5206,45 @@ describe("DebridStreamer server", () => {
         method: "GET",
         url: `/api/stream/${session.id}/480p0.vtt?generation=transcode-unknown`,
       })).statusCode).toBe(404);
+    } finally {
+      await on.close();
+    }
+  });
+
+  it("transcode: serves a subtitle still showing at the resume point in the first fragment", async () => {
+    const base = makeFakeTranscoder();
+    const carried = "00:00:02.000 --> 00:05:00.000\nStarted before the resume";
+    const readSubtitleOverlap = vi.fn(async () => [
+      { start: 2_000, end: 300_000, block: carried },
+    ]);
+    const on = await buildTranscodeApp({ enableTranscode: true }, {
+      ...base,
+      async capabilities() {
+        return { toneMapping: false, videoEncoders: ["libx264"], subtitleSidecar: true, audioTrackSelection: true };
+      },
+      async probeStreams() {
+        return { audio: true, subtitle: true, audioTracks: [], durationSeconds: null };
+      },
+      readSubtitleOverlap,
+    });
+    try {
+      const owner = await setupOwner(on);
+      const session = await createRawSession(owner);
+      const manifest = await request(owner, {
+        method: "GET",
+        url: `/api/stream/${session.id}/index.m3u8?quality=480p&start=21&subtitles=preserve`,
+      });
+      expect(manifest.statusCode).toBe(200);
+      expect(readSubtitleOverlap).toHaveBeenCalledOnce();
+      const uri = manifest.body.match(/URI="([^"]+)"/)?.[1];
+      const playlist = await request(owner, { method: "GET", url: `/api/stream/${session.id}/${uri}` });
+      const segment = playlist.body.match(/^(480p0\.vtt\?generation=[^\r\n]+)$/m)?.[1];
+      expect(segment).toBeDefined();
+      const response = await request(owner, { method: "GET", url: `/api/stream/${session.id}/${segment}` });
+      expect(response.statusCode).toBe(200);
+      expect(response.body.startsWith("WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00.000,MPEGTS:0\n")).toBe(true);
+      expect(response.body).toContain("Hello");
+      expect(response.body).toContain(`\n\n${carried}\n`);
     } finally {
       await on.close();
     }

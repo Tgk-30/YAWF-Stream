@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  appendCarriedWebVttCues,
+  parseWebVttCueBlocks,
   isTranscodeAssetName,
   parsePublishedTranscodeSnapshot,
   rewriteGeneratedWebVttForTimeline,
@@ -38,6 +40,24 @@ describe("transcode HLS assets", () => {
     expect(rewritten).toContain("#EXT-X-START:TIME-OFFSET=0,PRECISE=YES");
     expect(rewritten).toContain("480p0.vtt?generation=transcode-a%20b");
     expect(rewritten).toContain("480p1.vtt?generation=transcode-a%20b");
+  });
+
+  it("names FFmpeg's generic subtitle rendition the way the web player does", () => {
+    const master = [
+      "#EXTM3U",
+      "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"subtitle_0\",DEFAULT=YES,URI=\"480p_subtitles.m3u8\"",
+      "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"French\",LANGUAGE=\"fr\",URI=\"480p_subtitles.m3u8\"",
+      "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"subtitle_0\",URI=\"480p.m3u8\"",
+      "#EXT-X-STREAM-INF:BANDWIDTH=1800000,SUBTITLES=\"subs\"",
+      "480p.m3u8",
+      "",
+    ].join("\n");
+    const rewritten = rewriteTranscodeManifest(master, "g").split("\n");
+    expect(rewritten[1]).toContain('NAME="Embedded subtitles"');
+    expect(rewritten[1]).toContain('URI="480p_subtitles.m3u8?generation=g"');
+    expect(rewritten[2]).toContain('NAME="French"');
+    // Only subtitle renditions are renamed.
+    expect(rewritten[3]).toContain('NAME="subtitle_0"');
   });
 
   it("does not rewrite lookalike, remote, or already attributed URIs", () => {
@@ -179,4 +199,25 @@ describe("published fixed rendition snapshots", () => {
     ["oversize", playlist + "\n".repeat(1_048_576)],
     ["after end", playlist + "#EXT-X-ENDLIST\n#EXTINF:6,\n360p_seg_00002.ts\n"],
   ])("rejects %s", (_name, value) => expect(parsePublishedTranscodeSnapshot(value, "360p")).toBeNull());
+});
+
+describe("carried subtitle cues", () => {
+  it("parses timed cues and skips headers, notes and malformed blocks", () => {
+    expect(parseWebVttCueBlocks(
+      "WEBVTT\r\n\r\nNOTE generated\r\n\r\ncue-1\r\n00:00:20.000 --> 00:05:00.000 line:90%\r\nStill showing\r\n\r\nnot a cue\r\n\r\n00:10.000 --> 00:09.000\r\nBackwards\r\n",
+    )).toEqual([
+      { start: 20_000, end: 300_000, block: "cue-1\n00:00:20.000 --> 00:05:00.000 line:90%\nStill showing" },
+    ]);
+    expect(parseWebVttCueBlocks("00:01.000 --> 00:02.000\nNo header")).toEqual([]);
+  });
+
+  it("adds only missing cues after the served fragment's timestamp map", () => {
+    const fragment = "WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00.000,MPEGTS:0\n\n";
+    const carried = "00:00:20.000 --> 00:05:00.000\nStill showing";
+    const appended = appendCarriedWebVttCues(fragment, [carried]);
+    expect(appended).toBe(`WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00.000,MPEGTS:0\n\n${carried}\n`);
+    expect(parseWebVttCueBlocks(appended)).toHaveLength(1);
+    expect(appendCarriedWebVttCues(appended, [carried])).toBe(appended);
+    expect(appendCarriedWebVttCues(fragment, [])).toBe(fragment);
+  });
 });

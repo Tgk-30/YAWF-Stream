@@ -1,6 +1,6 @@
-# DebridStreamer Server
+# YAWF Stream Server
 
-Self-hosted Server Mode foundation for DebridStreamer.
+Self-hosted Server Mode foundation for YAWF Stream.
 
 ## What Exists Now
 
@@ -23,7 +23,7 @@ Self-hosted Server Mode foundation for DebridStreamer.
   default and never acts as a fallback from debrid.
 
 The React client can connect through Server Mode using the same-origin hosted
-PWA or `VITE_DEBRIDSTREAMER_SERVER_URL` during development.
+PWA or `VITE_YAWF_SERVER_URL` during development.
 
 ## Run Locally
 
@@ -67,7 +67,7 @@ cd server
 npm run dev
 
 cd ../web
-VITE_DEBRIDSTREAMER_SERVER_URL=http://localhost:43110 npm run dev
+VITE_YAWF_SERVER_URL=http://localhost:43110 npm run dev
 ```
 
 ## Verify
