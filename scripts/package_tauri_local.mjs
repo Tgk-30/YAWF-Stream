@@ -100,7 +100,7 @@ function localArtifactArch() {
 function createLocalMacDownloadArtifact() {
   if (process.platform !== "darwin") return;
 
-  const productName = tauriConfig.productName ?? "DebridStreamer";
+  const productName = tauriConfig.productName ?? "YAWF Stream";
   const version = tauriConfig.version ?? "0.0.0";
   const bundleDir = join(web, "src-tauri", "target", "release", "bundle", "macos");
   const appName = `${productName}.app`;

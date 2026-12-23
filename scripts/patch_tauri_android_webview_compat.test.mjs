@@ -133,8 +133,6 @@ test("generates a guarded lifecycle without changing protected bridge contracts"
   for (const protectedNeedle of [
     'private const val SERVER_PLAYER_BRIDGE_NAME = "__YAWF_SERVER_PLAYER__"',
     'private val SERVER_PLAYER_CAPABILITY = Regex("^[A-Za-z0-9_-]{32,128}$")',
-    "WebViewCompat.addWebMessageListener(",
-    'setOf("*")',
     'setDataAndType(Uri.parse(pending.url), "video/*")',
     'CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)',
     "currentTopOrigin(webView) != sourceOrigin",
@@ -143,6 +141,11 @@ test("generates a guarded lifecycle without changing protected bridge contracts"
     "androidUpdater.checkManually()",
   ]) {
     assert.equal(count(activity, protectedNeedle), count(previous, protectedNeedle), protectedNeedle);
+  }
+  // The player handoff plus the fixed light or dark system bar choice.
+  for (const listenerNeedle of ["WebViewCompat.addWebMessageListener(", 'setOf("*")']) {
+    assert.equal(count(previous, listenerNeedle), 1);
+    assert.equal(count(activity, listenerNeedle), 2);
   }
   assert.equal(count(activity, "private lateinit var androidUpdater"), 1);
   assert.equal(count(activity, "override fun onResume()"), 1);

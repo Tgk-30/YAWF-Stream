@@ -9,6 +9,7 @@ import test from "node:test";
 const patcher = await import(process.env.ANDROID_COLD_PATCH_MODULE ? pathToFileURL(process.env.ANDROID_COLD_PATCH_MODULE).href : new URL("./patch_tauri_android.mjs",import.meta.url).href);
 const pkg="com.tgk30.debridstreamer";
 const activity=patcher.patchedMainActivityForWebViewCompatibilityTest(pkg);
+const recovery=patcher.previousSystemBarsMainActivityForTest(pkg);
 const previous=(patcher.previousColdRecoveryMainActivityForTest||patcher.patchedMainActivityForWebViewCompatibilityTest)(pkg);
 const hash=value=>createHash("sha256").update(value).digest("hex");
 function method(code,name){
@@ -103,11 +104,14 @@ test("preserves all existing server-player security updater client and permissio
     if(name==="completeServerPlayerChallenge"){
       const intent='      setDataAndType(Uri.parse(pending.url), "video/*")\n';
       assert.equal(expected.split(intent).length,2);
-      assert.equal(method(activity,name),expected.replace(intent,intent+`      // Some players otherwise show the capability as the title and wait at
+      assert.equal(method(recovery,name),expected.replace(intent,intent+`      // Some players otherwise show the capability as the title and wait at
       // a saved position instead of starting on a new handoff.
       putExtra("title", "YAWF Stream")
 `),name);
-    }else assert.equal(method(activity,name),expected,name);
+    }else assert.equal(method(recovery,name),expected,name);
+    // The start position reaches exactly these methods and nothing else moves.
+    const changed=["handleServerPlayerMessage","completeServerPlayerChallenge","replyServerPlayer"].includes(name);
+    assert.equal(method(activity,name)!==method(recovery,name),changed,name);
   }
   const beforeHttp=previous.slice(previous.indexOf("  private fun httpOrigin("),previous.indexOf("  fun showWebFullscreen("));
   assert.ok(activity.includes(beforeHttp));
@@ -122,7 +126,7 @@ test("bundled entry is pinned to the current HTTP Android scheme and never suppl
   const conf=JSON.parse(readFileSync(new URL("../web/src-tauri/tauri.conf.json",import.meta.url),"utf8"));
   assert.equal(conf.app.windows[0].useHttpsScheme??false,false);
   const serverMode=readFileSync(new URL("../web/src/lib/serverMode.ts",import.meta.url),"utf8");
-  assert.ok(serverMode.includes('const ANDROID_LOCAL_ENTRY_HASH = "#yawf-local-mode"'));
+  assert.ok(serverMode.includes('const LOCAL_ENTRY_HASH = "#yawf-local-mode"'));
   assert.ok(serverMode.includes('page.protocol === "http:" && page.hostname === "tauri.localhost"'));
   const native=method(activity,"showRemoteRecoveryDialog");
   assert.equal(native.includes("configuredServer"),false);
@@ -131,14 +135,14 @@ test("bundled entry is pinned to the current HTTP Android scheme and never suppl
 
 test("startup consumes local entry before saved follow and therefore cannot immediately bounce back",()=>{
   const main=readFileSync(process.env.ANDROID_COLD_MAIN_SOURCE||new URL("../web/src/main.tsx",import.meta.url),"utf8");
-  const begin=main.indexOf("consumeAndroidLocalModeEntry();");
+  const begin=main.indexOf("consumeLocalModeEntry();");
   const end=main.indexOf("\nif (isTVMode())",begin);
   const follow=main.indexOf("const follow = followServerURL()");
   assert.ok(begin>=0&&end>follow&&begin<follow);
   const startup=main.slice(begin,end);
   let local=false;const replacements=[];
   runInNewContext(startup,{
-    consumeAndroidLocalModeEntry(){local=true;},
+    consumeLocalModeEntry(){local=true;},
     followServerURL(){return local?null:"https://saved.example";},
     URL,
     window:{location:{origin:"http://tauri.localhost",replace(url){replacements.push(url)}}}

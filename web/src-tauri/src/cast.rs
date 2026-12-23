@@ -1,7 +1,7 @@
 //! DLNA/UPnP MediaRenderer discovery and control.
 //!
 //! The desktop app is only the controller. It gives the renderer the public
-//! debrid stream URL and never proxies the media. Local downloaded files are
+//! provider stream URL and never proxies the media. Local downloaded files are
 //! intentionally outside this MVP because they need a local HTTP media server.
 
 use reqwest::blocking::{Client, Response};
@@ -40,6 +40,8 @@ pub struct CastStatus {
     pub state: String,
     pub position_secs: u64,
     pub duration_secs: u64,
+    /// The set's own volume, when it says. Missing is not zero.
+    pub volume: Option<u8>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -284,6 +286,14 @@ fn parse_transport_info(xml: &str) -> Result<String, String> {
         .ok_or_else(|| "Transport response did not contain CurrentTransportState".to_string())
 }
 
+fn parse_volume(xml: &str) -> Option<u8> {
+    let document = Document::parse(xml).ok()?;
+    let level = element_text(&document, "CurrentVolume")?
+        .parse::<u8>()
+        .ok()?;
+    (level <= 100).then_some(level)
+}
+
 fn build_http_client() -> Result<Client, String> {
     Client::builder()
         .connect_timeout(Duration::from_secs(2))
@@ -292,7 +302,15 @@ fn build_http_client() -> Result<Client, String> {
         .map_err(|error| format!("Could not create DLNA HTTP client: {error}"))
 }
 
-fn read_limited(mut response: Response) -> Result<String, String> {
+fn read_limited(response: Response) -> Result<String, String> {
+    let (status, body) = read_any_limited(response)?;
+    if !status.is_success() {
+        return Err(format!("Renderer returned HTTP {status}"));
+    }
+    Ok(body)
+}
+
+fn read_any_limited(mut response: Response) -> Result<(reqwest::StatusCode, String), String> {
     let status = response.status();
     let mut bytes = Vec::new();
     response
@@ -303,10 +321,20 @@ fn read_limited(mut response: Response) -> Result<String, String> {
     if bytes.len() as u64 > MAX_RESPONSE_BYTES {
         return Err("Renderer response exceeded the 1 MiB safety limit".to_string());
     }
-    if !status.is_success() {
-        return Err(format!("Renderer returned HTTP {status}"));
-    }
-    String::from_utf8(bytes).map_err(|_| "Renderer response was not valid UTF-8".to_string())
+    String::from_utf8(bytes)
+        .map(|body| (status, body))
+        .map_err(|_| "Renderer response was not valid UTF-8".to_string())
+}
+
+/// The number and reason a set gives with a refusal. It arrives inside an HTTP
+/// 500, so the body has to be read before the status is reported.
+fn upnp_refusal(xml: &str) -> Option<String> {
+    let document = Document::parse(xml).ok()?;
+    let code = element_text(&document, "errorCode")?;
+    Some(match element_text(&document, "errorDescription") {
+        Some(reason) => format!("{code} {reason}"),
+        None => code,
+    })
 }
 
 fn soap_fault(xml: &str) -> Option<String> {
@@ -338,8 +366,13 @@ fn soap_post(
         .timeout(HTTP_TIMEOUT)
         .body(envelope)
         .send()
-        .map_err(|error| format!("DLNA {action} request failed: {error}"))?;
-    let body = read_limited(response)?;
+        // Without the address: this text can reach the screen.
+        .map_err(|error| format!("DLNA {action} request failed: {}", error.without_url()))?;
+    let (status, body) = read_any_limited(response)?;
+    if !status.is_success() {
+        let reason = upnp_refusal(&body).unwrap_or_else(|| format!("HTTP {status}"));
+        return Err(format!("DLNA {action} refused: {reason}"));
+    }
     if let Some(fault) = soap_fault(&body) {
         return Err(format!("DLNA {action} failed: {fault}"));
     }
@@ -528,10 +561,26 @@ fn cast_status_blocking(device: CastDevice) -> Result<CastStatus, String> {
     )?;
     let (position_secs, duration_secs) = parse_position_info(&position_xml)?;
     let state = parse_transport_info(&transport_xml)?;
+    // Best effort: a set that will not say its volume can still be controlled.
+    let volume = device
+        .rendering_control_url
+        .as_deref()
+        .and_then(|control_url| {
+            soap_post(
+                &client,
+                control_url,
+                RENDERING_CONTROL,
+                "GetVolume",
+                &[("InstanceID", "0"), ("Channel", "Master")],
+            )
+            .ok()
+        })
+        .and_then(|xml| parse_volume(&xml));
     Ok(CastStatus {
         state,
         position_secs,
         duration_secs,
+        volume,
     })
 }
 
@@ -780,5 +829,67 @@ mod tests {
         assert!(parse_position_info("<broken>").is_err());
         assert!(parse_position_info("<root><RelTime>00:00:01</RelTime></root>").is_err());
         assert!(parse_transport_info("<root />").is_err());
+    }
+
+    #[test]
+    fn reads_the_volume_a_set_reports_and_ignores_nonsense() {
+        let reply = |level: &str| format!("<r><CurrentVolume>{level}</CurrentVolume></r>");
+        assert_eq!(parse_volume(&reply("20")), Some(20));
+        assert_eq!(parse_volume(&reply("0")), Some(0));
+        assert_eq!(parse_volume(&reply("250")), None);
+        assert_eq!(parse_volume(&reply("loud")), None);
+        assert_eq!(parse_volume("<r />"), None);
+    }
+
+    /// Answer one request with an HTTP 500, the way a set says no.
+    fn refusing_set(body: &'static str) -> String {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 8_192];
+            let _ = stream.read(&mut request);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        });
+        format!("http://{address}/av")
+    }
+
+    #[test]
+    fn a_refusal_carries_the_reason_the_set_gave() {
+        let client = build_http_client().unwrap();
+        let url = refusing_set(
+            "<e><UPnPError><errorCode>714</errorCode><errorDescription>Illegal MIME-type</errorDescription></UPnPError></e>",
+        );
+        assert_eq!(
+            soap_post(&client, &url, AV_TRANSPORT, "Play", &[]),
+            Err("DLNA Play refused: 714 Illegal MIME-type".to_string())
+        );
+        let url = refusing_set("not xml");
+        assert_eq!(
+            soap_post(&client, &url, AV_TRANSPORT, "Play", &[]),
+            Err("DLNA Play refused: HTTP 500 Internal Server Error".to_string())
+        );
+    }
+
+    #[test]
+    fn an_unreachable_set_is_reported_without_its_address() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let error = soap_post(
+            &build_http_client().unwrap(),
+            &format!("http://{address}/av"),
+            AV_TRANSPORT,
+            "Play",
+            &[],
+        )
+        .unwrap_err();
+        assert!(error.starts_with("DLNA Play request failed: "), "{error}");
+        assert!(!error.contains("127.0.0.1"), "{error}");
     }
 }

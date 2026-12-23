@@ -812,6 +812,7 @@ dependencies = [
  "tauri-plugin-shell",
  "tauri-plugin-updater",
  "tokio",
+ "webkit2gtk",
  "windows-sys 0.59.0",
 ]
 

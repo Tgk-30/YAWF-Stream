@@ -3203,7 +3203,8 @@ Queries:
 def run_self_tests(name: str | None) -> int:
     loader = unittest.TestLoader()
     if name:
-        suite = loader.loadTestsFromName(f"{__name__}.PolicyTests.{name}")
+        # By module, not "__main__.PolicyTests": Python 3.15 cannot import that.
+        suite = loader.loadTestsFromName(f"PolicyTests.{name}", sys.modules[__name__])
     else:
         suite = loader.loadTestsFromTestCase(PolicyTests)
     return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1

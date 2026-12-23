@@ -19,7 +19,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const tauriConfig = JSON.parse(
   readFileSync(join(root, "web", "src-tauri", "tauri.conf.json"), "utf8"),
 );
-const productName = tauriConfig.productName ?? "DebridStreamer";
+const productName = tauriConfig.productName ?? "YAWF Stream";
 const target = resolve(process.argv[2] ?? defaultTarget());
 
 function defaultTarget() {
@@ -152,7 +152,7 @@ async function main() {
   requireFile(manifest, "server resource manifest");
   requireFile(bundledNode, `${runtime.platform} Node runtime`);
 
-  const tempRoot = mkdtempSync(join(tmpdir(), "debridstreamer-tauri-smoke-"));
+  const tempRoot = mkdtempSync(join(tmpdir(), "yawf-stream-tauri-smoke-"));
   const dataDir = join(tempRoot, "data");
   mkdirSync(dataDir, { recursive: true });
   const nodeBin = materializeNode(bundledNode, tempRoot);

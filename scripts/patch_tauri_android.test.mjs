@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,6 +9,7 @@ import {
   patchTauriAndroidProject,
   previousSafeAreaMainActivityForTest,
   previousGestureMainActivityForTest,
+  previousSystemBarsMainActivityForTest,
 } from "./patch_tauri_android.mjs";
 
 const androidRoot = "web/src-tauri/gen/android/app";
@@ -54,6 +56,14 @@ class MainActivity : TauriActivity() {
     super.onWebViewCreate(webView)
   }
 }
+`;
+
+const generatedTheme = `<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. -->
+    <style name="Theme.debridstreamer" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- Customize your theme here. -->
+    </style>
+</resources>
 `;
 
 function createFixture() {
@@ -127,6 +137,10 @@ dependencies {
 </manifest>
 `,
   );
+  for (const directory of ["values", "values-night"]) {
+    mkdirSync(join(app, "src/main/res", directory), { recursive: true });
+    writeFileSync(join(app, "src/main/res", directory, "themes.xml"), generatedTheme);
+  }
   writeFileSync(
     join(java, "MainActivity.kt"),
     `package ${packageName}
@@ -252,6 +266,14 @@ test("patches the origin-attested Server Mode player bridge idempotently", () =>
     assert.match(activity, /serverPlayerPending != null/);
     assert.match(activity, /keys == setOf\("action", "requestId"\)/);
     assert.match(activity, /keys == setOf\("action", "requestId", "challenge"\)/);
+    assert.match(
+      activity,
+      /keys == setOf\("action", "requestId", "challenge", "positionMs"\)\) \{\n      val positionMs = message\.opt\("positionMs"\) as\? Int \?: return\n      if \(positionMs <= 0\) return\n/,
+    );
+    assert.match(
+      activity,
+      /if \(challenge != null\) reply\.put\("challenge", challenge\)\.put\("acceptsPositionMs", true\)/,
+    );
     assert.match(activity, /keys != setOf\("action", "requestId", "url"\)/);
     assert.match(activity, /segments\[routeIndex\] != "api"/);
     assert.match(activity, /segments\[routeIndex \+ 1\] != "external-stream"/);
@@ -272,12 +294,37 @@ test("patches the origin-attested Server Mode player bridge idempotently", () =>
       activity.indexOf("val viewIntent = Intent(Intent.ACTION_VIEW)"),
       activity.indexOf('startActivity(Intent.createChooser(viewIntent, "Open external player"))'),
     );
-    // Just Player uses this documented extra for the display title and to
-    // begin a warm handoff with a saved position. No stream/profile metadata.
+    // Just Player uses these documented extras for the display title, to begin
+    // a warm handoff, and to start where the person was. Nothing else about the
+    // stream or profile leaves the app.
     assert.deepEqual(
       [...externalVideoIntent.matchAll(/putExtra\(([^)]+)\)/g)].map((extra) => extra[1]),
-      ['"title", "YAWF Stream"'],
+      ['"title", "YAWF Stream"', '"position", positionMs'],
     );
+    assert.match(externalVideoIntent, /if \(positionMs != null\) putExtra\("position", positionMs\)/);
+
+    const systemBars = activity.slice(
+      activity.indexOf("private fun attachSystemBarsBridge"),
+      activity.indexOf("private fun handleServerPlayerMessage"),
+    );
+    assert.match(activity, /private const val SYSTEM_BARS_BRIDGE_NAME = "__YAWF_SYSTEM_BARS__"/);
+    assert.ok(systemBars.indexOf("isMainFrame &&") < systemBars.indexOf("message.data"));
+    assert.ok(systemBars.indexOf("safeAreaWebView === view") < systemBars.indexOf("message.data"));
+    assert.ok(
+      systemBars.indexOf("message.type == WebMessageCompat.TYPE_STRING") <
+        systemBars.indexOf("message.data"),
+    );
+    assert.equal(systemBars.match(/message\.data/g)?.length, 1);
+    assert.deepEqual(
+      [...systemBars.matchAll(/^\s+(".*?") -> (.*)$/gm)].map((branch) => branch.slice(1)),
+      [
+        ['"light"', "applySystemBarContrast(view, lightPage = true)"],
+        ['"dark"', "applySystemBarContrast(view, lightPage = false)"],
+      ],
+      "the page may only choose between two fixed icon colors",
+    );
+    assert.match(systemBars, /\) \{ view, message, _, isMainFrame, _ ->/);
+    assert.doesNotMatch(systemBars, /replyProxy|postMessage|evaluateJavascript|Intent|JSONObject|hide\(|show\(/);
     assert.match(activity, /WebViewCompat\.removeWebMessageListener/);
     assert.doesNotMatch(activity, /mobile_open_external_player/);
     assert.match(
@@ -335,6 +382,8 @@ test("patches the origin-attested Server Mode player bridge idempotently", () =>
     assert.match(activity, /imeController\?\.onConfigurationChanged\(\)/);
     assert.match(manifest, /android:windowSoftInputMode="adjustResize"/);
     assert.equal(readFileSync(join(dirname(mainActivity), "YawfImeController.kt"), "utf8"), readFileSync(new URL("./android/YawfImeController.kt", import.meta.url), "utf8"));
+    assert.match(activity, /    YawfFileSaver\.attach\(this, webView\) \{ view -> safeAreaWebView === view \}\n/);
+    assert.equal(readFileSync(join(dirname(mainActivity), "YawfFileSaver.kt"), "utf8"), readFileSync(new URL("./android/YawfFileSaver.kt", import.meta.url), "utf8"));
     assert.match(activity, /addOnLayoutChangeListener\(layoutListener\)/);
     assert.match(activity, /addOnGlobalLayoutListener\(globalLayoutListener\)/);
     assert.match(activity, /override fun onConfigurationChanged\(newConfig: Configuration\)/);
@@ -389,11 +438,18 @@ test("patches the origin-attested Server Mode player bridge idempotently", () =>
 });
 
 test("migrates every exact earlier activity including the safe-area template", () => {
+  // Installed builds were generated from this exact revision. Editing it would
+  // leave them unrecognized instead of migrated.
+  assert.equal(
+    createHash("sha256").update(previousSystemBarsMainActivityForTest(packageName)).digest("hex"),
+    "cff6537ff33b002267e0f1e2c053268ac14c470d3c0383b7ea2af254ca8b6aed",
+  );
   for (const previousActivity of [
     legacyCookieActivity,
     darkSystemBarCookieActivity,
     previousSafeAreaMainActivityForTest(packageName),
     previousGestureMainActivityForTest(packageName),
+    previousSystemBarsMainActivityForTest(packageName),
   ]) {
     withFixture(({ root, mainActivity }) => {
       patchTauriAndroidProject({ root });
@@ -547,7 +603,7 @@ function assertManifestRejectedWithoutWrites(edit, expected = /Unsupported Andro
     const before = paths.map((path) => readFileSync(path, "utf8"));
     assert.throws(() => patchTauriAndroidProject({ root }), expected);
     assert.deepEqual(paths.map((path) => readFileSync(path, "utf8")), before);
-    for (const name of ["YawfAndroidUpdater.kt", "YawfFullscreenController.kt", "YawfImeController.kt"]) {
+    for (const name of ["YawfAndroidUpdater.kt", "YawfFullscreenController.kt", "YawfImeController.kt", "YawfFileSaver.kt"]) {
       assert.equal(existsSync(join(dirname(mainActivity), name)), false);
     }
   });
@@ -626,4 +682,31 @@ test("rejects missing or duplicate MainActivity declarations before any generate
 
 test("rejects duplicate MainActivity name attributes before any generated writes", () => {
   assertManifestRejectedWithoutWrites((manifest) => manifest.replace('android:name=".MainActivity"', 'android:name=".MainActivity" android:name=".OtherActivity"'));
+});
+
+test("opens on the app's dark background instead of the Material white and purple", () => {
+  withFixture(({ root, app }) => {
+    const paths = ["values", "values-night"].map((name) => join(app, "src/main/res", name, "themes.xml"));
+    patchTauriAndroidProject({ root });
+    for (const path of paths) {
+      const theme = readFileSync(path, "utf8");
+      for (const item of ["windowBackground", "statusBarColor", "navigationBarColor"]) {
+        assert.ok(theme.includes(`<item name="android:${item}">#06070A</item>`), item);
+      }
+      assert.match(theme, /<item name="android:windowLightStatusBar">false<\/item>/);
+      assert.match(theme, /<style name="Theme\.debridstreamer" parent="Theme\.Material3\.DayNight\.NoActionBar">/);
+    }
+    assert.equal(patchTauriAndroidProject({ root }).changed, false);
+  });
+});
+
+test("refuses an unknown generated theme before writing anything", () => {
+  withFixture(({ root, app, mainActivity }) => {
+    const night = join(app, "src/main/res/values-night/themes.xml");
+    writeFileSync(night, generatedTheme.replace("Material3", "MaterialComponents"));
+    const watched = [night, join(app, "src/main/res/values/themes.xml"), mainActivity, join(app, "build.gradle.kts")];
+    const before = watched.map((path) => readFileSync(path, "utf8"));
+    assert.throws(() => patchTauriAndroidProject({ root }), /theme does not match the supported template/);
+    assert.deepEqual(watched.map((path) => readFileSync(path, "utf8")), before);
+  });
 });

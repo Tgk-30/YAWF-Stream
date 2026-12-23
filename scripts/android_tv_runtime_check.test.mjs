@@ -781,10 +781,14 @@ test("TV setup routes only first D-pad Down from the address to Connect", () => 
   const harness = read(javaPath);
   assertSetupFocusRoutingPolicy(product);
   assertFirstDpadConnectPolicy(harness);
+  // Change this listener, not an earlier use of the same key in the file.
+  const listener = product.indexOf("address.setOnKeyListener(");
+  const mutate = (from, to) =>
+    product.slice(0, listener) + product.slice(listener).replace(from, to);
   for (const mutant of [
-    product.replace("KeyEvent.KEYCODE_DPAD_DOWN", "KeyEvent.KEYCODE_DPAD_UP"),
-    product.replace("KeyEvent.ACTION_DOWN", "KeyEvent.ACTION_UP"),
-    product.replace("connect.requestFocus();", "connect.performClick();"),
+    mutate("KeyEvent.KEYCODE_DPAD_DOWN", "KeyEvent.KEYCODE_DPAD_UP"),
+    mutate("KeyEvent.ACTION_DOWN", "KeyEvent.ACTION_UP"),
+    mutate("connect.requestFocus();", "connect.performClick();"),
   ]) {
     assert.notEqual(mutant, product);
     assert.throws(() => assertSetupFocusRoutingPolicy(mutant));

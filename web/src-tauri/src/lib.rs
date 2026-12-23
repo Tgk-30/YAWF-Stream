@@ -1,4 +1,4 @@
-// DebridStreamer desktop player commands.
+// YAWF Stream desktop player commands.
 //
 // Two playback backends cover browser-native and desktop-native formats:
 //   1. In-webview playback (hls.js / native <video>) for HLS/MP4 - the browser path.
@@ -13,6 +13,9 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+
+#[cfg(any(target_os = "linux", test))]
+mod page_recovery;
 
 // Both exist for the desktop external-player handoff: a revocable loopback
 // capability that lets VLC/mpv/IINA fetch a stream without handing them server
@@ -63,6 +66,10 @@ mod server_host;
 #[cfg(desktop)]
 mod downloads;
 
+// Backup and diagnostics files, saved to the Downloads folder.
+#[cfg(desktop)]
+mod save_export;
+
 // DLNA/UPnP discovery and transport control for LAN MediaRenderers.
 mod cast;
 
@@ -93,6 +100,40 @@ fn cli_on_path(bin: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// The launcher Flatpak makes for a player, which is not on the PATH.
+#[cfg(any(target_os = "linux", test))]
+fn flatpak_player_in(roots: &[std::path::PathBuf], bin: &str) -> Option<std::path::PathBuf> {
+    let app = match bin {
+        "mpv" => "io.mpv.Mpv",
+        "vlc" => "org.videolan.VLC",
+        _ => return None,
+    };
+    roots
+        .iter()
+        .map(|root| root.join("exports/bin").join(app))
+        .find(|launcher| launcher.is_file())
+}
+
+#[cfg(target_os = "linux")]
+fn flatpak_player(bin: &str) -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let user_data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
+    let roots: Vec<PathBuf> = user_data
+        .map(|path| path.join("flatpak"))
+        .into_iter()
+        .chain([PathBuf::from("/var/lib/flatpak")])
+        .collect();
+    flatpak_player_in(&roots, bin)
+}
+
+#[cfg(windows)]
+fn flatpak_player(_bin: &str) -> Option<std::path::PathBuf> {
+    None
+}
+
 #[cfg(desktop)]
 /// The external media players actually installed on this machine, so the UI can
 /// offer only real choices (and pick a sensible default).
@@ -113,7 +154,7 @@ fn list_external_players_blocking() -> Vec<String> {
     {
         ["mpv", "vlc", "mpc-hc64", "mpc-hc", "PotPlayerMini64"]
             .iter()
-            .filter(|b| cli_on_path(b))
+            .filter(|b| cli_on_path(b) || flatpak_player(b).is_some())
             .map(|s| s.to_string())
             .collect()
     }
@@ -509,11 +550,57 @@ async fn detect_tunnel_tools() -> TunnelTools {
 }
 
 #[cfg(desktop)]
+/// What to start a player with. Without a name mpv and VLC title their window
+/// with the end of the address, which is the stream's private code. `start` is
+/// where to begin, in seconds.
+fn player_args(player: &str, url: &str, start: Option<u32>) -> Vec<String> {
+    let (name, start_option) = match player {
+        "mpv" => ("--force-media-title=YAWF Stream", "--start"),
+        "vlc" => ("--meta-title=YAWF Stream", "--start-time"),
+        _ => return vec![url.to_string()],
+    };
+    std::iter::once(name.to_string())
+        .chain(start.map(|seconds| format!("{start_option}={seconds}")))
+        .chain([url.to_string()])
+        .collect()
+}
+
+/// What to give `open` for a Mac app. Only VLC and IINA can be told where to
+/// begin. VLC reads that when it starts, so it gets a window of its own.
+#[cfg(any(target_os = "macos", test))]
+fn macos_open_args(app: &str, url: &str, start: Option<u32>) -> Vec<String> {
+    let args = |list: &[&str]| list.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+    match (app, start) {
+        ("VLC", Some(_)) => [
+            args(&["-n", "-a", app, "--args"]),
+            player_args("vlc", url, start),
+        ]
+        .concat(),
+        ("IINA", Some(seconds)) => {
+            let mut link = tauri::Url::parse("iina://open").expect("a fixed address");
+            link.query_pairs_mut()
+                .append_pair("url", url)
+                .append_pair("mpv_start", &seconds.to_string());
+            args(&["-a", app, link.as_str()])
+        }
+        _ => args(&["-a", app, url]),
+    }
+}
+
+/// The page's position as whole seconds. Anything unusable starts at the top.
+#[cfg(desktop)]
+fn player_start_seconds(raw: Option<f64>) -> Option<u32> {
+    raw.filter(|seconds| (1.0..=f64::from(u32::MAX)).contains(seconds))
+        .map(|seconds| seconds as u32)
+}
+
+#[cfg(desktop)]
 /// Hand `url` to an external player. `preferred` (a value from
 /// `list_external_players`) is tried first; otherwise the default order is used.
 fn open_in_external_player_blocking(
     url: String,
     preferred: Option<String>,
+    start: Option<u32>,
 ) -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
@@ -532,10 +619,13 @@ fn open_in_external_player_blocking(
         for app in &order {
             let opened = if app == "mpv" {
                 // CLI mpv: spawn directly (no .app).
-                Command::new("mpv").arg(&url).spawn().is_ok()
+                Command::new("mpv")
+                    .args(player_args("mpv", &url, start))
+                    .spawn()
+                    .is_ok()
             } else {
                 Command::new("open")
-                    .args(["-a", app, &url])
+                    .args(macos_open_args(app, &url, start))
                     .status()
                     .map(|s| s.success())
                     .unwrap_or(false)
@@ -565,8 +655,18 @@ fn open_in_external_player_blocking(
             }
         }
         for bin in &order {
-            if Command::new(bin).arg(&url).spawn().is_ok() {
-                return Ok(format!("Opened in {bin}"));
+            let args = player_args(bin, &url, start);
+            let opened = Command::new(bin).args(&args).spawn().is_ok()
+                || flatpak_player(bin)
+                    .is_some_and(|launcher| Command::new(launcher).args(&args).spawn().is_ok());
+            if opened {
+                let name = match bin.as_str() {
+                    "vlc" => "VLC",
+                    "mpc-hc64" | "mpc-hc" => "MPC-HC",
+                    "PotPlayerMini64" => "PotPlayer",
+                    other => other,
+                };
+                return Ok(format!("Opened in {name}"));
             }
         }
         Err("No external player (mpv/vlc) found on PATH".into())
@@ -581,6 +681,7 @@ async fn open_in_external_player(
     url: String,
     preferred: Option<String>,
     stream_authorization: Option<String>,
+    start_seconds: Option<f64>,
 ) -> Result<String, String> {
     let lease = playback_auth::authenticated_playback_for_window(
         &window,
@@ -594,7 +695,11 @@ async fn open_in_external_player(
         .map(|lease| lease.url().to_string())
         .unwrap_or(url);
     let status = tokio::task::spawn_blocking(move || {
-        open_in_external_player_blocking(handoff_url, preferred)
+        open_in_external_player_blocking(
+            handoff_url,
+            preferred,
+            player_start_seconds(start_seconds),
+        )
     })
     .await
     .map_err(|error| error.to_string())??;
@@ -713,7 +818,7 @@ pub fn run() {
             .manage(playback_proxy::ExternalPlaybackState::default())
             // At-most-one mpv instance, shared across the mpv_* commands.
             .manage(player::MpvState::default())
-            // At-most-one local DebridStreamer server process.
+            // At-most-one local YAWF Stream server process.
             .manage(server_host::ServerState::default())
             // All active and paused download/transcode jobs, keyed by frontend UUID.
             .manage(downloads::DownloadsState::default());
@@ -749,6 +854,8 @@ pub fn run() {
         render_player::set_initial_webview_opaque(app.handle()).map_err(std::io::Error::other)?;
         #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         render_player::debug_log_startup();
+        #[cfg(target_os = "linux")]
+        page_recovery::reload_after_crash(app.handle());
         // Dev-only player smoke: DS_PLAYER_SMOKE=<url> auto-loads a stream in
         // the in-window player a few seconds after launch, so the surface can
         // be exercised without configuring indexers/debrid.
@@ -832,6 +939,7 @@ pub fn run() {
         downloads::downloads_default_dir,
         downloads::downloads_available_space,
         downloads::download_delete_file,
+        save_export::save_to_downloads,
         cast::cast_discover,
         cast::cast_load,
         cast::cast_control,
@@ -954,16 +1062,105 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{classify_install_format, detect_app_install_info, nearest_app_bundle_ancestor};
+    use super::{
+        classify_install_format, detect_app_install_info, flatpak_player_in, macos_open_args,
+        nearest_app_bundle_ancestor, player_args, player_start_seconds,
+    };
     use std::path::Path;
 
     #[test]
+    fn other_players_show_a_name_instead_of_the_stream_code() {
+        let url = "http://127.0.0.1:1/api/external-stream/code";
+        assert_eq!(
+            player_args("mpv", url, None),
+            ["--force-media-title=YAWF Stream", url]
+        );
+        assert_eq!(
+            player_args("vlc", url, None),
+            ["--meta-title=YAWF Stream", url]
+        );
+        assert_eq!(player_args("mpc-hc64", url, Some(84)), [url]);
+    }
+
+    #[test]
+    fn other_players_start_where_the_film_was() {
+        let url = "http://127.0.0.1:1/api/external-stream/code?a=1&b=2";
+        assert_eq!(player_args("mpv", url, Some(84))[1..], ["--start=84", url]);
+        assert_eq!(
+            player_args("vlc", url, Some(84))[1..],
+            ["--start-time=84", url]
+        );
+        assert_eq!(
+            macos_open_args("VLC", url, Some(84)),
+            [
+                "-n",
+                "-a",
+                "VLC",
+                "--args",
+                "--meta-title=YAWF Stream",
+                "--start-time=84",
+                url
+            ]
+        );
+        assert_eq!(
+            macos_open_args("IINA", url, Some(84)),
+            [
+                "-a",
+                "IINA",
+                "iina://open?url=http%3A%2F%2F127.0.0.1%3A1%2Fapi%2Fexternal-stream%2Fcode%3Fa%3D1%26b%3D2&mpv_start=84"
+            ]
+        );
+        for (app, start) in [("VLC", None), ("IINA", None), ("Infuse", Some(84))] {
+            assert_eq!(macos_open_args(app, url, start), ["-a", app, url]);
+        }
+    }
+
+    #[test]
+    fn an_unusable_start_time_is_left_out() {
+        assert_eq!(player_start_seconds(Some(84.9)), Some(84));
+        for raw in [
+            None,
+            Some(0.4),
+            Some(-3.0),
+            Some(f64::NAN),
+            Some(f64::INFINITY),
+        ] {
+            assert_eq!(player_start_seconds(raw), None);
+        }
+    }
+
+    #[test]
+    fn finds_players_installed_with_flatpak() {
+        let root = std::env::temp_dir().join(format!("yawf-flatpak-{}", std::process::id()));
+        let (user, system) = (root.join("user"), root.join("system"));
+        for (place, app) in [
+            (&user, "org.videolan.VLC"),
+            (&system, "org.videolan.VLC"),
+            (&system, "io.mpv.Mpv"),
+        ] {
+            std::fs::create_dir_all(place.join("exports/bin")).unwrap();
+            std::fs::write(place.join("exports/bin").join(app), "").unwrap();
+        }
+        let roots = [user.clone(), system.clone()];
+        assert_eq!(
+            flatpak_player_in(&roots, "vlc"),
+            Some(user.join("exports/bin/org.videolan.VLC"))
+        );
+        assert_eq!(
+            flatpak_player_in(&roots, "mpv"),
+            Some(system.join("exports/bin/io.mpv.Mpv"))
+        );
+        assert_eq!(flatpak_player_in(&roots, "mpc-hc"), None);
+        assert_eq!(flatpak_player_in(&[user], "mpv"), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn finds_the_nearest_macos_app_bundle_ancestor() {
-        let executable =
-            Path::new("/Applications/DebridStreamer.app/Contents/MacOS/DebridStreamer");
+        let executable = Path::new("/Applications/YAWF Stream.app/Contents/MacOS/debridstreamer");
         assert_eq!(
             nearest_app_bundle_ancestor(executable).as_deref(),
-            Some("/Applications/DebridStreamer.app")
+            Some("/Applications/YAWF Stream.app")
         );
         assert_eq!(
             nearest_app_bundle_ancestor(Path::new("/usr/local/bin/debridstreamer")),
@@ -977,10 +1174,10 @@ mod tests {
             classify_install_format(
                 "macos",
                 Some(Path::new(
-                    "/Applications/DebridStreamer.app/Contents/MacOS/DebridStreamer"
+                    "/Applications/YAWF Stream.app/Contents/MacOS/debridstreamer"
                 )),
                 None,
-                Some("/Applications/DebridStreamer.app"),
+                Some("/Applications/YAWF Stream.app"),
             ),
             "macos-app"
         );
@@ -991,8 +1188,8 @@ mod tests {
         assert_eq!(
             classify_install_format(
                 "linux",
-                Some(Path::new("/tmp/DebridStreamer")),
-                Some("/tmp/DebridStreamer.AppImage"),
+                Some(Path::new("/tmp/YAWF.Stream")),
+                Some("/tmp/YAWF.Stream_amd64.AppImage"),
                 None
             ),
             "linux-appimage"
@@ -1017,13 +1214,13 @@ mod tests {
         let info = detect_app_install_info(
             "linux",
             Some(Path::new("/usr/bin/debridstreamer")),
-            Some("/tmp/DebridStreamer.AppImage".to_string()),
+            Some("/tmp/YAWF.Stream_amd64.AppImage".to_string()),
         );
         assert_eq!(info.format, "linux-appimage");
         assert_eq!(info.app_bundle_path, None);
         assert_eq!(
             info.appimage_path.as_deref(),
-            Some("/tmp/DebridStreamer.AppImage")
+            Some("/tmp/YAWF.Stream_amd64.AppImage")
         );
     }
 }

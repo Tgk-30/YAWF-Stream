@@ -1080,7 +1080,7 @@ class YawfSafeAreaBridge(
 
 // Register below Wry/Tauri's later navigation and custom-fullscreen callbacks.
 // This fallback has no JS entry point and can load only the fixed bundled UI.
-function patchedMainActivity(packageName) {
+function preSystemBarsMainActivity(packageName) {
   let activity = preColdRecoveryMainActivity(packageName);
   const state = `
   private var remoteRecoveryDialog: AlertDialog? = null
@@ -1176,6 +1176,98 @@ function patchedMainActivity(packageName) {
     activity = activity.replace(before, after);
   }
   return activity;
+}
+
+// Three approved additions to the current host: Server Mode players may start at
+// a position, the page may pick dark or light system bar icons, and it may save
+// its own exports to Downloads (YawfFileSaver.kt).
+function patchedMainActivity(packageName) {
+  let activity = preSystemBarsMainActivity(packageName);
+  const replacements = [
+    // External player start position.
+    [`    if (keys != setOf("action", "requestId", "url")) return
+`, `    if (challenge != null && keys == setOf("action", "requestId", "challenge", "positionMs")) {
+      val positionMs = message.opt("positionMs") as? Int ?: return
+      if (positionMs <= 0) return
+      completeServerPlayerChallenge(
+        requestId,
+        challenge,
+        sourceOrigin,
+        webView,
+        replyProxy,
+        positionMs,
+      )
+      return
+    }
+    if (keys != setOf("action", "requestId", "url")) return
+`],
+    [`    replyProxy: JavaScriptReplyProxy,
+  ) {
+    val pending = serverPlayerPending ?: return
+`, `    replyProxy: JavaScriptReplyProxy,
+    positionMs: Int? = null,
+  ) {
+    val pending = serverPlayerPending ?: return
+`],
+    [`      putExtra("title", "YAWF Stream")
+`, `      putExtra("title", "YAWF Stream")
+      if (positionMs != null) putExtra("position", positionMs)
+`],
+    [`    if (challenge != null) reply.put("challenge", challenge)
+`, `    // Pages must not send a position to a host that did not offer to take it.
+    if (challenge != null) reply.put("challenge", challenge).put("acceptsPositionMs", true)
+`],
+    // System bar icon contrast.
+    ['private const val SERVER_PLAYER_BRIDGE_NAME = "__YAWF_SERVER_PLAYER__"\n',
+      'private const val SERVER_PLAYER_BRIDGE_NAME = "__YAWF_SERVER_PLAYER__"\nprivate const val SYSTEM_BARS_BRIDGE_NAME = "__YAWF_SYSTEM_BARS__"\n'],
+    ['    attachServerPlayerBridge(webView)\n',
+      `    attachServerPlayerBridge(webView)
+    attachSystemBarsBridge(webView)
+    YawfFileSaver.attach(this, webView) { view -> safeAreaWebView === view }
+`],
+    [`  private fun handleServerPlayerMessage(
+`, `  private fun attachSystemBarsBridge(webView: WebView) {
+    // The page names its brightness behind the bars. Nothing else is accepted.
+    applySystemBarContrast(webView, lightPage = false)
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+    WebViewCompat.addWebMessageListener(
+      webView,
+      SYSTEM_BARS_BRIDGE_NAME,
+      setOf("*"),
+    ) { view, message, _, isMainFrame, _ ->
+      if (
+        isMainFrame &&
+        safeAreaWebView === view &&
+        message.type == WebMessageCompat.TYPE_STRING
+      ) {
+        when (message.data) {
+          "light" -> applySystemBarContrast(view, lightPage = true)
+          "dark" -> applySystemBarContrast(view, lightPage = false)
+        }
+      }
+    }
+  }
+
+  private fun applySystemBarContrast(webView: WebView, lightPage: Boolean) {
+    val bars = WindowInsetsControllerCompat(window, webView)
+    bars.isAppearanceLightStatusBars = lightPage
+    bars.isAppearanceLightNavigationBars = lightPage
+  }
+
+  private fun handleServerPlayerMessage(
+`],
+  ];
+  for (const [before, after] of replacements) {
+    if (activity.split(before).length !== 2) {
+      throw new Error("Unsupported Android start position or system bar template.");
+    }
+    activity = activity.replace(before, () => after);
+  }
+  return activity;
+}
+
+export function previousSystemBarsMainActivityForTest(packageName) {
+  return preSystemBarsMainActivity(packageName);
 }
 
 export function previousColdRecoveryMainActivityForTest(packageName) {
@@ -1311,6 +1403,38 @@ function replacementState(source, original, replacement, description) {
   return { changed: true, output: source.replace(original, replacement) };
 }
 
+// The default Material theme opens on a blank white window with a purple status
+// bar until the page draws. Use the app's own dark background instead.
+const launchTheme = `        <item name="android:windowBackground">#06070A</item>
+        <item name="android:statusBarColor">#06070A</item>
+        <item name="android:navigationBarColor">#06070A</item>
+        <item name="android:windowLightStatusBar">false</item>`;
+
+/** Plans the launch colours for the theme the manifest names, in both the
+ * default and night resources. Throws on an unrecognized template. */
+function launchThemeWrites(resRoot, manifest) {
+  const name = /<application\s[^>]*android:theme="@style\/(Theme\.[\w.]+)"/.exec(manifest)?.[1];
+  if (name == null) return [];
+  const template = (items) => `<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. -->
+    <style name="${name}" parent="Theme.Material3.DayNight.NoActionBar">
+${items}
+    </style>
+</resources>
+`;
+  const generated = template("        <!-- Customize your theme here. -->");
+  const patched = template(launchTheme);
+  return ["values", "values-night"].flatMap((directory) => {
+    const path = join(resRoot, directory, "themes.xml");
+    const source = existsSync(path) ? readFileSync(path, "utf8") : null;
+    if (source === patched) return [];
+    if (source !== generated) {
+      throw new Error("Generated Android theme does not match the supported template. Refusing to patch generated sources.");
+    }
+    return [[path, patched]];
+  });
+}
+
 export function patchTauriAndroidProject({ root = repositoryRoot } = {}) {
   const androidRoot = join(root, generatedAndroidRelativePath);
   const appRoot = join(androidRoot, "app");
@@ -1411,7 +1535,8 @@ export function patchTauriAndroidProject({ root = repositoryRoot } = {}) {
     activity === preFullscreenMainActivity(packageName) ||
     activity === preImeMainActivity(packageName) ||
     activity === preGestureMainActivity(packageName) ||
-    activity === preColdRecoveryMainActivity(packageName);
+    activity === preColdRecoveryMainActivity(packageName) ||
+    activity === preSystemBarsMainActivity(packageName);
   if (!activityChanged && activity !== replacementActivity) {
     throw new Error(
       "Generated Android MainActivity.kt does not match the supported Tauri Android template. Refusing to patch generated sources.",
@@ -1481,6 +1606,13 @@ export function patchTauriAndroidProject({ root = repositoryRoot } = {}) {
     throw new Error("Generated Android keyboard controller has unrecognized changes. Refusing to overwrite.");
   }
   const imeChanged = !existsSync(imePath);
+  const saverPath = join(dirname(mainActivityPath), "YawfFileSaver.kt");
+  const saverSource = readFileSync(new URL("./android/YawfFileSaver.kt", import.meta.url), "utf8")
+    .replace(/^package com\.tgk30\.debridstreamer$/m, `package ${packageName}`);
+  if (existsSync(saverPath) && readFileSync(saverPath, "utf8") !== saverSource) {
+    throw new Error("Generated Android file saver has unrecognized changes. Refusing to overwrite.");
+  }
+  const saverChanged = !existsSync(saverPath);
   const hook = fullscreenGradleHook(packageName);
   const hasFullscreenHook = patchedGradleWithWebkit.includes(hook);
   if (!hasFullscreenHook && /YAWF_FULLSCREEN|--fullscreen-only/.test(patchedGradleWithWebkit)) {
@@ -1488,14 +1620,18 @@ export function patchTauriAndroidProject({ root = repositoryRoot } = {}) {
   }
   const finalGradle = hasFullscreenHook ? patchedGradleWithWebkit : patchedGradleWithWebkit + hook;
 
+  const themeWrites = launchThemeWrites(join(appRoot, "src/main/res"), manifest);
+
   // Validate every generated template before the first write. A drifted
   // MainActivity or manifest must not leave a half-patched Gradle file behind.
   const gradleChanged = gradle !== finalGradle;
   if (gradleChanged) writeFileSync(gradlePath, finalGradle);
   if (fullscreenChanged) writeFileSync(fullscreenPath, fullscreenSource);
   if (imeChanged) writeFileSync(imePath, imeSource);
+  if (saverChanged) writeFileSync(saverPath, saverSource);
   if (activityChanged) writeFileSync(mainActivityPath, replacementActivity);
   if (manifestChanged) writeFileSync(manifestPath, patchedManifest);
+  for (const [path, source] of themeWrites) writeFileSync(path, source);
   if (updaterChanged) {
     mkdirSync(dirname(pathsPath), { recursive: true });
     writeFileSync(updaterPath, updaterSource);
@@ -1504,7 +1640,7 @@ export function patchTauriAndroidProject({ root = repositoryRoot } = {}) {
 
   return {
     androidRoot,
-    changed: gradleChanged || activityChanged || manifestChanged || updaterChanged || fullscreenChanged || imeChanged,
+    changed: gradleChanged || activityChanged || manifestChanged || updaterChanged || fullscreenChanged || imeChanged || saverChanged || themeWrites.length > 0,
     gradleChanged,
     activityChanged,
     manifestChanged,
