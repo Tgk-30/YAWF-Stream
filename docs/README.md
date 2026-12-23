@@ -1,6 +1,6 @@
-# DebridStreamer Documentation
+# YAWF Stream Documentation
 
-DebridStreamer is one app that runs three ways: a desktop app, an installable
+YAWF Stream is one app that runs three ways: a desktop app, an installable
 web app (PWA), and a self-hosted server for your household. These guides cover
 how to use it and how to run your own server.
 
@@ -31,3 +31,5 @@ These describe how the project is built (for contributors, not end users):
 - [`SELF_HOSTING_DESIGN.md`](SELF_HOSTING_DESIGN.md) - design and status.
 - [`DOCKER.md`](DOCKER.md) - Docker server reference.
 - [`RELEASE_AND_UPDATES.md`](RELEASE_AND_UPDATES.md) - desktop OTA updates.
+- [`LEGACY_NAMES.md`](LEGACY_NAMES.md) - identifiers that keep the product's
+  pre-rename name, and why.

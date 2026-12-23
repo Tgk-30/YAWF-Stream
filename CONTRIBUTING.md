@@ -1,6 +1,6 @@
 # Contributing
 
-DebridStreamer is moving toward a desktop app, installable PWA, and self-hosted
+YAWF Stream is moving toward a desktop app, installable PWA, and self-hosted
 server from one shared codebase.
 
 ## Development Setup
@@ -23,7 +23,7 @@ Run the web client against that server:
 
 ```sh
 cd web
-VITE_DEBRIDSTREAMER_SERVER_URL=http://localhost:43110 npm run dev
+VITE_YAWF_SERVER_URL=http://localhost:43110 npm run dev
 ```
 
 Run the desktop app:

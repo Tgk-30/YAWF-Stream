@@ -50,8 +50,9 @@ Latest desktop, server, and Android TV builds are published on GitHub Releases:
 https://github.com/Tgk-30/YAWF-Stream/releases/latest
 ```
 
-The public product website lives in `website-app/` and is deployed under
-`https://tgk30.com/debridstreamer/`.
+The public product website lives in `website-app/` and is deployed at
+`https://yawf.com/streamer/` (the older `https://tgk30.com/debridstreamer/`
+mount serves the same build).
 
 ## Run Server Mode Locally
 
@@ -61,7 +62,7 @@ npm install
 npm run dev
 
 cd ../web
-VITE_DEBRIDSTREAMER_SERVER_URL=http://localhost:43110 npm run dev
+VITE_YAWF_SERVER_URL=http://localhost:43110 npm run dev
 ```
 
 Open `http://127.0.0.1:5173` and create the owner account.
@@ -85,8 +86,9 @@ Open `http://localhost:43110`.
 
 Release builds package the server bundle, hosted PWA assets, and a Node runtime
 so Settings -> Install -> Host from this desktop can start Server Mode locally.
-When hosting is running, the app shows the best setup URL, copy/share controls,
-and a QR code for phones and tablets. Set `DEBRIDSTREAMER_DESKTOP_SHARE_URL`
+When hosting is running, the app shows the owner setup link until there is an
+owner, then the link to share, with copy/share controls and a QR code for phones
+and tablets. Hosting stops when you quit the app. Set `YAWF_DESKTOP_SHARE_URL`
 before launching the app if you want the card to prefer a Tailscale or
 Cloudflare Tunnel URL.
 

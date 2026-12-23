@@ -23,7 +23,7 @@ The new archive preserves every original regular member byte except the intentio
 python3 normalize_source_archive.py \
   --input /path/to/pinned-original.tar.gz \
   --output /new/path/normalized.tar.gz \
-  --project-root /path/to/DebridStreamer \
+  --project-root /path/to/YAWF-Stream \
   --reference-source-root /path/to/original/recipe/sources
 ```
 

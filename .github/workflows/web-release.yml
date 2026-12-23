@@ -1,4 +1,4 @@
-# Release workflow for the DebridStreamer Tauri (web/) desktop app.
+# Release workflow for the YAWF Stream Tauri (web/) desktop app.
 #
 # Builds installable bundles for macOS (per-arch), Linux and Windows, signs the
 # updater artifacts, (on macOS) bundles the libmpv runtime + code-signs +

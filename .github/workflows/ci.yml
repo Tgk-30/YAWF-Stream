@@ -241,6 +241,15 @@ jobs:
       - name: Public repo preflight
         run: node scripts/public_repo_preflight.mjs
 
+      - name: Ubuntu installer and Compose port tests
+        run: node --test scripts/ubuntu_install.test.mjs scripts/compose_port.test.mjs
+
+      - name: Legacy name check tests
+        run: node --test scripts/check_legacy_names.test.mjs
+
+      - name: Legacy name check
+        run: node scripts/check_legacy_names.mjs
+
       - name: Security decisions
         run: node scripts/check_security_decisions.mjs
 

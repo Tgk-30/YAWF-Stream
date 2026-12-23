@@ -218,6 +218,74 @@ check(
     /The read-only safe-area bridge contains persistent bars\/cutouts, never IME/.test(androidProjectPatcher),
   "Android keyboard fitting is native layout only and does not expand the four-value bridge",
 );
+const generatedSystemBarsBridge =
+  /  private fun attachSystemBarsBridge\([\s\S]*?(?=\n  private fun handleServerPlayerMessage\()/.exec(
+    currentActivityTemplate,
+  )?.[0];
+check(
+  generatedSystemBarsBridge === `  private fun attachSystemBarsBridge(webView: WebView) {
+    // The page names its brightness behind the bars. Nothing else is accepted.
+    applySystemBarContrast(webView, lightPage = false)
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+    WebViewCompat.addWebMessageListener(
+      webView,
+      SYSTEM_BARS_BRIDGE_NAME,
+      setOf("*"),
+    ) { view, message, _, isMainFrame, _ ->
+      if (
+        isMainFrame &&
+        safeAreaWebView === view &&
+        message.type == WebMessageCompat.TYPE_STRING
+      ) {
+        when (message.data) {
+          "light" -> applySystemBarContrast(view, lightPage = true)
+          "dark" -> applySystemBarContrast(view, lightPage = false)
+        }
+      }
+    }
+  }
+
+  private fun applySystemBarContrast(webView: WebView, lightPage: Boolean) {
+    val bars = WindowInsetsControllerCompat(window, webView)
+    bars.isAppearanceLightStatusBars = lightPage
+    bars.isAppearanceLightNavigationBars = lightPage
+  }
+` &&
+    (currentActivityTemplate.match(/WebViewCompat\.addWebMessageListener\(/g)?.length ?? 0) === 2 &&
+    /SEC-020[^\n]*two fixed strings are the only accepted messages[^\n]*cannot hide the bars/.test(decisions),
+  "Android system bar bridge accepts only two fixed icon colors from the main frame",
+);
+const desktopSaver = read("web/src-tauri/src/save_export.rs");
+const androidSaver = read("scripts/android/YawfFileSaver.kt");
+check(
+  /SEC-021[^\n]*Neither takes a folder or path[^\n]*never replaces a file[^\n]*no new Android permission/.test(decisions) &&
+    /pub async fn save_to_downloads\(name: String, text: String\) -> Result<String, String>/.test(desktopSaver) &&
+    /matches!\(ending, "json" \| "csv"\)/.test(desktopSaver) &&
+    /File::create_new\(&path\)/.test(desktopSaver) &&
+    (desktopSaver.match(/#\[tauri::command\]/g)?.length ?? 0) === 1 &&
+    /Regex\("\^\[A-Za-z0-9\]\[A-Za-z0-9\._-\]\{0,113\}\[\.\]\(\?:json\|csv\)\$"\)/.test(androidSaver) &&
+    /if \(isMainFrame && isCurrent\(view\) && message\.type == WebMessageCompat\.TYPE_STRING\)/.test(androidSaver) &&
+    /put\(MediaStore\.MediaColumns\.RELATIVE_PATH, Environment\.DIRECTORY_DOWNLOADS\)/.test(androidSaver) &&
+    !/JavascriptInterface|evaluateJavascript|Intent|openInputStream|\.query\(|java\.net/.test(androidSaver) &&
+    !/(?:READ|WRITE)_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE/.test(androidProjectPatcher),
+  "Saving an export writes one new .json or .csv file to Downloads and reads nothing",
+);
+const generatedPlayerIntent = /    val viewIntent = Intent\(Intent\.ACTION_VIEW\)[\s\S]*?\n    }\n/.exec(
+  currentActivityTemplate,
+)?.[0] ?? "";
+check(
+  JSON.stringify([...generatedPlayerIntent.matchAll(/putExtra\(([^)]*)\)/g)].map((extra) => extra[1])) ===
+    JSON.stringify(['"title", "YAWF Stream"', '"position", positionMs']) &&
+    /val positionMs = message\.opt\("positionMs"\) as\? Int \?: return\n      if \(positionMs <= 0\) return\n/.test(
+      currentActivityTemplate,
+    ) &&
+    /reply\.put\("challenge", challenge\)\.put\("acceptsPositionMs", true\)/.test(currentActivityTemplate) &&
+    /pub async fn mobile_open_external_player\(\s*webview: tauri::Webview,\s*url: String,\s*position_ms: Option<i64>,\s*\)/.test(
+      read("web/src-tauri/src/mobile_external_player.rs"),
+    ) &&
+    /SEC-015[^\n]*one positive 32-bit integer of milliseconds[^\n]*only other argument of the local chooser command/.test(decisions),
+  "Android player handoff adds only a fixed title and one bounded start position",
+);
 const desktopCommandNames = new Set(
   [...desktopPermission.matchAll(/^\s*"([a-z][a-z0-9_]*)",?\s*$/gm)].map(
     (match) => match[1],

@@ -1,13 +1,13 @@
 # Release, Downloads, and OTA Updates
 
-DebridStreamer publishes platform-specific artifacts:
+YAWF Stream publishes platform-specific artifacts:
 
 - Desktop app bundles from the Tauri project in `web/`, including the local
   Server Mode supervisor resources.
 - Signed Android phone/tablet APKs, separate from the Android TV APK.
 - Server Mode Docker image from the root `Dockerfile`.
-- Static download website from `website/`, deployed at
-  `https://tgk30.com/debridstreamer/` through Cloudflare.
+- Static download website, deployed at `https://yawf.com/streamer/` and the
+  older `https://tgk30.com/debridstreamer/` mount through Cloudflare.
 
 ## Desktop OTA Updates
 
@@ -240,7 +240,7 @@ the hosted PWA. Other devices can use the desktop machine's LAN, Tailscale, or
 tunnel address on the same port.
 
 The host card detects a LAN URL when possible, renders a QR code, and provides
-copy/share controls. Set `DEBRIDSTREAMER_DESKTOP_SHARE_URL` before launching the
+copy/share controls. Set `YAWF_DESKTOP_SHARE_URL` before launching the
 desktop app to prefer a Tailscale or Cloudflare Tunnel URL in the QR/share card.
 
 The release workflow prepares three resources before Tauri bundling:

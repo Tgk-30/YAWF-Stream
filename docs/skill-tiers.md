@@ -1,6 +1,6 @@
 # Skill Tiers & Progressive Disclosure
 
-DebridStreamer hides complexity until you ask for it. There is **one app**, not
+YAWF Stream hides complexity until you ask for it. There is **one app**, not
 a separate "easy" and "pro" build. What you see is controlled by two things:
 
 1. A **first-run setup** that asks how you want to use the app and picks sensible
@@ -16,7 +16,7 @@ every dial.
 
 The first time you open the app on a device, you are asked:
 
-> **How do you want to use DebridStreamer?**
+> **How do you want to use YAWF Stream?**
 
 You pick one of four paths. Each one sets the right defaults - including whether
 you start in Simple or Advanced mode.
@@ -24,7 +24,7 @@ you start in Simple or Advanced mode.
 | Choice | What it does | Starts in |
 | --- | --- | --- |
 | **Just watch on this device** | Start watching immediately. Everything stays on this device - no account, no setup. You can connect a server later. | Simple |
-| **Connect to a server** | You already have a DebridStreamer server (or an invite link). Paste the address and sign in. | (server decides) |
+| **Connect to a server** | You already have a YAWF Stream server (or an invite link). Paste the address and sign in. | (server decides) |
 | **Host for my family** | Run a server on this computer so your household can sign in from their own devices. Opens Settings → Install & setup. | Simple |
 | **Advanced setup** | Jump straight into full settings - every provider, source, indexer, and appearance control. | Advanced |
 
