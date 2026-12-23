@@ -1,6 +1,8 @@
 export const POST_START_STALL_TIMEOUT_MS = 30_000;
 /** How long a loaded film may stand still before it gets a nudge. */
 export const FROZEN_CLOCK_NUDGE_MS = 2_000;
+/** How long hls.js gets to report a failed decoder itself before the app acts. */
+export const DECODER_REPORT_GRACE_MS = 500;
 export const FRESH_STREAM_RESOLUTION_TIMEOUT_MS = 20_000;
 
 export function withFreshStreamResolutionTimeout<T>(

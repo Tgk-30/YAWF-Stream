@@ -2337,6 +2337,16 @@ describe("native terminal transport88", () => {
     expect(fresh).toHaveBeenCalledExactlyOnceWith(2, expect.objectContaining({ paused: false, volume: 0.45 }));
     expect(renderPlayerMock.command).toHaveBeenCalledWith("seek", [0, "absolute"]);
   });
+  it.each([false, true])("[native-replay-pause] plays again although mpv paused before the jump (paused since: %s)", async (pausedSince) => {
+    await startNative({});
+    emitProperty("duration", 91); emitProperty("time-pos", 89); emitProperty("time-pos", 90);
+    emitProperty("pause", true); emitProperty("eof-reached", true);
+    fireEvent.click(screen.getByRole("button", { name: "Replay" }));
+    if (pausedSince) { emitProperty("pause", false); fireEvent.click(screen.getByRole("button", { name: "Pause" })); }
+    renderPlayerMock.setProperty.mockClear();
+    emitProperty("time-pos", 0); emitProperty("time-pos", 0.04);
+    expect(renderPlayerMock.setProperty.mock.calls.filter(([name]) => name === "pause")).toEqual(pausedSince ? [] : [["pause", false]]);
+  });
   it("[native-duration-controls88] accepts a corrected positive duration and ignores a terminal zero", async () => {
     const fresh = vi.fn(async () => true), ended = vi.fn();
     await startNative({ onPlaybackStall: fresh, onEnded: ended }); progressNative();

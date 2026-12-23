@@ -758,6 +758,8 @@ export function EmbeddedPlayer({
     tearingDown: false,
   });
   const endedRef = useRef(false);
+  // Replay was pressed and the jump to the start is still to come.
+  const replayingRef = useRef(false);
   const lastAudibleVolume = useRef(100);
   const menuOpenRef = useRef(false);
   const nativeSubtitleIdsRef = useRef<Map<string, number>>(new Map());
@@ -1265,6 +1267,12 @@ export function EmbeddedPlayer({
                     break;
                   }
                   clockWasResetRef.current = false;
+                  if (replayingRef.current && ev.data < previousPosition - 0.25) {
+                    // mpv pauses again while it still stands at the end, so an
+                    // unpause sent before the jump can be lost.
+                    replayingRef.current = false;
+                    if (!ownedPausedRef.current && !castSuspendedRef.current) void setProperty("pause", false);
+                  }
                   posRef.current = ev.data;
                   if (pendingSeekRef.current != null && Math.abs(ev.data - pendingSeekRef.current) <= 0.25) pendingSeekRef.current = null;
                   const decoderEligible = !seeking && !pausedRef.current && !cachePaused && !castSuspendedRef.current && !endedRef.current;
@@ -1725,6 +1733,7 @@ export function EmbeddedPlayer({
       clockWasResetRef.current = false;
       setEnded(false);
       endedRef.current = false;
+      replayingRef.current = true;
       void command("seek", [0, "absolute"]);
       void setProperty("pause", false);
       return;

@@ -192,7 +192,7 @@ vi.mock("hls.js", () => {
       SUBTITLE_TRACK_SWITCH: "subtitleTrackSwitch",
     };
     static DefaultConfig = { loader: class {} };
-    static ErrorTypes = { NETWORK_ERROR: "networkError" };
+    static ErrorTypes = { NETWORK_ERROR: "networkError", MEDIA_ERROR: "mediaError" };
     static ErrorDetails = {
       MANIFEST_LOAD_ERROR: "manifestLoadError",
       MANIFEST_LOAD_TIMEOUT: "manifestLoadTimeOut",
@@ -1389,6 +1389,111 @@ describe("VideoPlayer shell", () => {
     });
     expect(onProgress).toHaveBeenLastCalledWith(55, 100);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the end of an episode in the Android TV player", () => {
+    const report = (type: string, positionSeconds: number, durationSeconds: number | null) => act(() => {
+      window.dispatchEvent(new CustomEvent(`yawf-android-tv-${type}`, { detail: { positionSeconds, durationSeconds, playing: type === "progress" } }));
+    });
+    const episode = (props: Partial<Parameters<typeof VideoPlayer>[0]> = {}) => {
+      const stop = vi.fn();
+      window.YawfAndroidTV = { play: vi.fn(), stop };
+      const spies = { onClose: vi.fn(), onEnded: vi.fn(), onPlayNext: vi.fn() };
+      const { unmount } = render(
+        <VideoPlayer
+          url="https://cdn.example/e2.mp4" externalPlaybackUrl="https://cdn.example/e2.mp4" engine="webview-direct"
+          title="Signal Lines" upNext={{ label: "S1 E3" }} autoCountdown {...spies} {...props}
+        />,
+      );
+      return { stop, unmount, ...spies };
+    };
+
+    it("shows what comes next, closes the TV's player, and starts it", async () => {
+      vi.useFakeTimers();
+      try {
+        const { stop, onClose, onEnded, onPlayNext } = episode();
+        report("progress", 299, 300);
+        expect(screen.queryByRole("dialog", { name: /next episode/i })).toBeNull();
+
+        report("progress", 300, 300);
+        expect(screen.getByRole("dialog", { name: "Next episode: S1 E3" })).toHaveTextContent("Playing in 10s");
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(onEnded).toHaveBeenCalledExactlyOnceWith(300, 300, undefined);
+
+        // The TV answers the stop, and an older app reports the end again.
+        report("closed", 300, 300);
+        expect(screen.getByRole("button", { name: "Play now" })).toHaveFocus();
+        report("progress", 300, 300);
+        expect(onClose).not.toHaveBeenCalled();
+        expect(onEnded).toHaveBeenCalledTimes(1);
+
+        await act(async () => vi.advanceTimersByTimeAsync(10_000));
+        expect(onPlayNext).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("waits for a choice when autoplay is off, and Dismiss or Back closes it", () => {
+      const first = episode({ autoCountdown: false });
+      report("progress", 300, 300);
+      expect(screen.getByRole("dialog", { name: /next episode/i })).not.toHaveTextContent("Playing in");
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(first.onClose).toHaveBeenCalledTimes(1);
+      first.unmount();
+
+      const second = episode({ autoCountdown: false });
+      report("progress", 300, 300);
+      fireEvent.keyDown(screen.getByRole("button", { name: "Dismiss" }), { key: "Escape" });
+      expect(second.onClose).toHaveBeenCalledTimes(1);
+      expect(second.onPlayNext).not.toHaveBeenCalled();
+    });
+
+    it("closes when the viewer leaves on the last picture", () => {
+      const { onClose } = episode();
+      report("closed", 300, 300);
+      expect(screen.queryByRole("dialog", { name: /next episode/i })).toBeNull();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the last picture up when nothing comes next", () => {
+      const { stop, onClose } = episode({ upNext: null });
+      report("progress", 300, 300);
+      expect(screen.queryByRole("dialog", { name: /next episode/i })).toBeNull();
+      expect(stop).not.toHaveBeenCalled();
+      report("closed", 300, 300);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not take the end of a part, or of a growing stream, for the end", async () => {
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+      const info = deferred<{ durationSeconds: number; tracks: [] }>();
+      const { stop, onEnded } = episode({
+        url: "https://server.example/api/stream/tv-window/index.m3u8?quality=480p",
+        externalPlaybackUrl: undefined,
+        engine: "webview-hls-transcode",
+        timelineOffsetSeconds: 200,
+        serverOptimized: { qualities: ["480p"], request: vi.fn().mockResolvedValue(null), loadSourceInfo: () => info.promise },
+      });
+      // The title's length is unknown, then known and further away.
+      report("progress", 96, 96);
+      await act(async () => { info.resolve({ durationSeconds: 300.4, tracks: [] }); await info.promise; });
+      report("progress", 97, 97);
+      expect(screen.queryByRole("dialog", { name: /next episode/i })).toBeNull();
+      expect(stop).not.toHaveBeenCalled();
+
+      report("progress", 100, 100);
+      expect(screen.getByRole("dialog", { name: /next episode/i })).toBeInTheDocument();
+      expect(onEnded).toHaveBeenCalledExactlyOnceWith(300, 300.4, undefined);
+    });
+
+    it("drops the message of a stream that was replaced once the new one plays", () => {
+      episode();
+      act(() => { window.dispatchEvent(new CustomEvent("yawf-android-tv-error", { detail: { message: "Native playback stopped." } })); });
+      expect(screen.getByRole("alert")).toHaveTextContent("Native playback stopped.");
+      report("progress", 20, 300);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
   });
 
   it("lets a paired phone follow and control the native Android TV player", async () => {
@@ -11821,8 +11926,14 @@ describe("WebviewPlayer", () => {
       expect(document.querySelector(".player-time")).toHaveTextContent("4:03 /");
       view.unmount();
       // A few seconds are not resumed, so do not promise them.
-      render(<VideoPlayer url="https://x/start.mp4" title="Slow" startPositionSeconds={4} onClose={() => {}} />);
+      const early = render(<VideoPlayer url="https://x/start.mp4" title="Slow" startPositionSeconds={4} onClose={() => {}} />);
       expect(scrubBarMock.mock.calls.at(-1)?.[0].currentTime).toBe(0);
+      early.unmount();
+      // A stream the server starts partway in, before the film's length is known.
+      const partway = render(<VideoPlayer url="https://x/partway.m3u8" title="Slow" timelineOffsetSeconds={197} onClose={() => {}} />);
+      expect(scrubBarMock.mock.calls.at(-1)?.[0].currentTime).toBe(197);
+      partway.rerender(<VideoPlayer url="https://x/partway.m3u8" title="Slow" timelineOffsetSeconds={204} onClose={() => {}} />);
+      expect(scrubBarMock.mock.calls.at(-1)?.[0].currentTime).toBe(204);
     });
 
     it("keeps the Subtitles panel open when the same film swaps its reader", () => {
@@ -17326,6 +17437,12 @@ describe("server generation HEAD retention", () => {
     expect(fetcher.mock.calls.find(([, init]) => init?.method === "HEAD")![1]!.signal!.aborted).toBe(false);
     head.resolve(new Response(null, { status: 404 })); await flushLease();
     expect(screen.getByRole("alert")).toHaveTextContent("A fresh stream could not be prepared");
+    // The player kept underneath must not offer its own Play over Retry.
+    const covered = video.closest(".webview-player")!;
+    expect(covered).toHaveClass("is-covered"); expect(covered).toHaveAttribute("inert");
+    const play = vi.mocked(video.play); play.mockClear();
+    fireEvent.keyDown(window, { key: " " });
+    expect(play).not.toHaveBeenCalled();
     act(() => scenario.choose(false));
     fireEvent.click(screen.getByRole("button", { name: "Retry playback" })); await flushLease();
     expect(refresh).toHaveBeenCalledWith(8.25, expect.objectContaining({ paused: true }), expect.any(Function));
@@ -19204,6 +19321,68 @@ describe("terminal post-start source recovery", () => {
       act(() => f.hls.emit("hlsError", { fatal: true, type: "networkError" })); await flushTerminal();
       expect(f.hls.startLoad).toHaveBeenCalledTimes(4); expect(f.refresh).toHaveBeenCalledTimes(1);
     } finally { clock.mockRestore(); }
+  });
+
+  async function loseDecoder(f: { video: HTMLVideoElement; state: { paused: boolean } }) {
+    terminalError(f.video, f.state, 3, f.video.currentTime);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); }); await flushTerminal();
+  }
+
+  it("[hls-decoder-lost] fetches a fresh stream when the decoder gives up with nothing left to load", async () => {
+    const f = await hlsBudgetFixture();
+    const at = f.video.currentTime;
+    terminalError(f.video, f.state, 3, at);
+    expect(f.refresh).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); }); await flushTerminal();
+    expect(f.refresh).toHaveBeenCalledExactlyOnceWith(at, expect.objectContaining({ paused: false }));
+    act(() => f.hls.emit("hlsError", { fatal: true, type: "mediaError" })); await flushTerminal();
+    expect(f.hls.recoverMediaError).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("[hls-decoder-lost] fetches a fresh stream when hls.js couldn't repair it either", async () => {
+    const f = await hlsBudgetFixture();
+    act(() => f.hls.emit("hlsError", { fatal: true, type: "mediaError" }));
+    expect(f.hls.recoverMediaError).toHaveBeenCalledOnce(); expect(f.refresh).not.toHaveBeenCalled();
+    act(() => f.hls.emit("hlsError", { fatal: true, type: "mediaError" })); await flushTerminal();
+    expect(f.hls.recoverMediaError).toHaveBeenCalledOnce(); expect(f.refresh).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([false, true])("[hls-decoder-lost] repairs it in place without a fresh stream, and keeps paused=%s", async (paused) => {
+    vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("");
+    render(<VideoPlayer url="https://x/no-resolver.m3u8" title="No resolver" onClose={() => {}} />);
+    await flushTerminal();
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    const f = { video, state: longTerminalMedia(video) };
+    if (paused) { f.state.paused = true; fireEvent.pause(video); }
+    const hls = hlsInstances.at(-1)!;
+    hls.recoverMediaError.mockImplementation(() => Object.defineProperty(video, "error", { configurable: true, value: null }));
+    const play = vi.mocked(video.play); play.mockClear();
+    await loseDecoder(f);
+    expect(hls.recoverMediaError).toHaveBeenCalledOnce();
+    expect(play).toHaveBeenCalledTimes(paused ? 0 : 1);
+  });
+
+  it("[hls-decoder-lost] leaves a decoder alone that hls.js repaired itself", async () => {
+    const f = await hlsBudgetFixture();
+    f.hls.recoverMediaError.mockImplementation(() => Object.defineProperty(f.video, "error", { configurable: true, value: null }));
+    terminalError(f.video, f.state, 3, f.video.currentTime);
+    act(() => f.hls.emit("hlsError", { fatal: true, type: "mediaError" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); }); await flushTerminal();
+    expect(f.hls.recoverMediaError).toHaveBeenCalledOnce();
+    expect(f.refresh).not.toHaveBeenCalled();
+  });
+
+  it("[hls-decoder-lost] says so when neither helps", async () => {
+    vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("");
+    render(<VideoPlayer url="https://x/no-resolver.m3u8" title="No resolver" onClose={() => {}} />);
+    await flushTerminal();
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    const f = { video, state: longTerminalMedia(video) };
+    await loseDecoder(f); await loseDecoder(f);
+    expect(hlsInstances.at(-1)!.recoverMediaError).toHaveBeenCalledOnce();
+    expect(screen.getByRole("alert")).toHaveTextContent("could not be decoded");
   });
 
   it("[hls-stale-retry] a captured old retry task cannot load after a source replacement", async () => {

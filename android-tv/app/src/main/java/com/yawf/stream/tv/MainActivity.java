@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.InputType;
 import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -16,6 +17,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -605,7 +607,9 @@ public final class MainActivity extends ComponentActivity {
         panel.addView(copy, matchWidth(dp(96)));
 
         EditText address = new EditText(this);
+        address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         address.setSingleLine(true);
+        address.setImeOptions(EditorInfo.IME_ACTION_GO);
         address.setText(serverBase == null ? "" : serverBase);
         address.setHint(R.string.server_url_hint);
         address.setTextColor(getColor(R.color.yawf_text));
@@ -645,7 +649,16 @@ public final class MainActivity extends ComponentActivity {
                 .edit()
                 .putString(SERVER_URL, normalized)
                 .apply();
+            // Otherwise the keyboard stays over the loading page and its button.
+            InputMethodManager input = getSystemService(InputMethodManager.class);
+            if (input != null) input.hideSoftInputFromWindow(view.getWindowToken(), 0);
             requestWebApp();
+        });
+        // The tick on the TV's keyboard connects. A real keyboard's Enter comes
+        // here twice, when pressed and when released.
+        address.setOnEditorActionListener((view, action, event) -> {
+            if (event == null || event.getAction() == KeyEvent.ACTION_DOWN) connect.performClick();
+            return true;
         });
         LinearLayout.LayoutParams connectParams = matchWidth(dp(64));
         connectParams.topMargin = dp(12);
@@ -951,6 +964,9 @@ public final class MainActivity extends ComponentActivity {
                 // focus lands on the settings gear and OK opens its menu.
                 @Override
                 public void onPlaybackStateChanged(int state) {
+                    // The page opens the next episode, or tells a paired phone,
+                    // when the film ends; not at the next 5 s report.
+                    if (state == Player.STATE_ENDED) reportProgress();
                     if (state != Player.STATE_READY || wasReady || playerView == null) return;
                     wasReady = true;
                     View playPause = playerView.findViewById(
@@ -1171,7 +1187,8 @@ public final class MainActivity extends ComponentActivity {
             long position = current == null ? 0 : Math.max(0, current.getCurrentPosition());
             long duration = current == null ? C.TIME_UNSET : current.getDuration();
             detail.put("positionSeconds", position / 1_000.0);
-            detail.put("playing", current != null && current.getPlayWhenReady());
+            detail.put("playing", current != null && current.getPlayWhenReady()
+                && current.getPlaybackState() != Player.STATE_ENDED);
             detail.put("volume", (double) playerVolume);
             detail.put("muted", playerMuted);
             if (duration == C.TIME_UNSET || duration < 0) {

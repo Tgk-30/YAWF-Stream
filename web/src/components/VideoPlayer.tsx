@@ -136,6 +136,7 @@ import { keepPauseDuringSeek } from "../lib/pauseDuringSeek";
 import { captionLayout, type CaptionRect } from "../lib/captionLayout";
 import { configuredServerURL } from "../lib/serverMode";
 import {
+  DECODER_REPORT_GRACE_MS,
   FROZEN_CLOCK_NUDGE_MS,
   PlaybackStallWatchdog,
   PlaybackRecoveryProgress,
@@ -1108,6 +1109,7 @@ const WebviewScrubber = memo(
     // would look as if the title began again.
     const [currentTime, setCurrentTime] = useState(startTime);
     const latestTimeRef = useRef(startTime);
+    const clockRanRef = useRef(false);
     const activeRef = useRef(active);
     activeRef.current = active;
     // ScrubBar owns the transient thumb/time preview. Only onSeek may commit
@@ -1123,6 +1125,7 @@ const WebviewScrubber = memo(
       ref,
       () => ({
         setCurrentTime(time) {
+          clockRanRef.current = true;
           latestTimeRef.current = time;
           if (activeRef.current) flush();
         },
@@ -1130,9 +1133,11 @@ const WebviewScrubber = memo(
       [flush],
     );
 
-    useEffect(() => {
+    // The film's length, and with it the place on the bar, can arrive later.
+    useLayoutEffect(() => {
+      if (!clockRanRef.current) latestTimeRef.current = startTime;
       if (active) flush();
-    }, [active, flush]);
+    }, [active, flush, startTime]);
 
     return <ScrubBar {...props} duration={duration} currentTime={currentTime} onSeekPreview={keepPreviewLocal} />;
   }),
@@ -1541,6 +1546,9 @@ export function VideoPlayer({
   const activeWebSourceRef = useRef(effectiveUrl);
   const [activeSubtitleUrl, setActiveSubtitleUrl] = useState<string | null>(null);
   const [androidTVError, setAndroidTVError] = useState<string | null>(null);
+  const [androidTVEnded, setAndroidTVEnded] = useState(false);
+  const androidTVEndedRef = useRef(false);
+  const androidTVEndRef = useRef<((at: number, length: number | null) => boolean) | null>(null);
   const [webScrubbing, setWebScrubbing] = useState(false);
   const playbackOwnerRef = useRef(playbackOwner);
   const playerMountedRef = useRef(false);
@@ -3459,6 +3467,8 @@ export function VideoPlayer({
   useEffect(() => {
     if (!androidTVNative) return;
     setAndroidTVError(null);
+    androidTVEndedRef.current = false;
+    setAndroidTVEnded(false);
     androidRemoteStateRef.current = null;
     if (
       effectiveEngine !== "webview-hls-transcode" &&
@@ -3538,6 +3548,7 @@ export function VideoPlayer({
         ...(typeof candidate.muted === "boolean" ? { muted: candidate.muted } : {}),
       };
     };
+    let closing = false;
     const handleProgress = (event: Event) => {
       if (currentWebviewSourceRef.current !== webviewSource) return;
       const progress = readProgress(event);
@@ -3564,12 +3575,31 @@ export function VideoPlayer({
           : progress.durationSeconds + effectiveTimelineOffsetSeconds,
         receivedAt: performance.now(),
       };
-      androidOnProgressRef.current?.(
-        progress.positionSeconds + effectiveTimelineOffsetSeconds,
-        duration,
-      );
+      const at = progress.positionSeconds + effectiveTimelineOffsetSeconds;
+      androidOnProgressRef.current?.(at, duration);
+      // It plays, so a fault of the stream it replaced no longer matters.
+      setAndroidTVError(null);
+      // The TV's player stays on the last picture. A stream can also stop
+      // short of the title, or still be growing, so both ends must agree.
+      const streamEnded = progress.durationSeconds != null && progress.durationSeconds > 0 &&
+        progress.positionSeconds >= progress.durationSeconds - 0.1;
+      const known = androidKnownDurationRef.current;
+      const titleEnded = known == null ? !growingServerWindow : at >= known - 2;
+      if (streamEnded && titleEnded && !closing && !androidTVEndedRef.current &&
+          androidTVEndRef.current?.(at, duration) === true) {
+        androidTVEndedRef.current = true;
+        setAndroidTVEnded(true);
+        // The "Up next" card is on the page, under the TV's player.
+        stopAndroidTVPlayback();
+      }
     };
     const handleClosed = (event: Event) => {
+      if (androidTVEndedRef.current) {
+        // The page has the remote again: start it on "Play now".
+        document.querySelector<HTMLElement>(".player-upnext .btn-prominent")?.focus();
+        return;
+      }
+      closing = true;
       handleProgress(event);
       androidOnCloseRef.current();
     };
@@ -3623,11 +3653,24 @@ export function VideoPlayer({
     controlAndroidTVPlayback({ type: "title-duration", value: activeKnownAbsoluteDuration });
   }, [activeKnownAbsoluteDuration, androidTVSeeksTitle]);
 
+  // At the end of an episode with a next one: report it, and show that one.
+  androidTVEndRef.current = upNext == null || onPlayNext == null
+    ? null
+    : (at, length) => {
+      reportEnded(at, length);
+      return true;
+    };
+  // Closing the TV's player closes this page too, unless it has gone already.
+  const closeAndroidTV = () => {
+    if (androidTVEndedRef.current) onClose();
+    else stopAndroidTVPlayback();
+  };
+
   useTVRemotePlayback({
     native: androidTVRemote,
     title,
     subtitle,
-    onClose: stopAndroidTVPlayback,
+    onClose: closeAndroidTV,
     onNext: upNext != null ? onPlayNext : undefined,
   });
 
@@ -3641,7 +3684,16 @@ export function VideoPlayer({
           aria-label={`Playing ${title} on Android TV`}
         >
           <span className="player-title">{title}</span>
-          {androidTVError == null ? (
+          {androidTVEnded && upNext != null && onPlayNext != null ? (
+            <UpNextOverlay
+              label={upNext.label}
+              auto={autoCountdown}
+              paused={false}
+              countdownSeconds={10}
+              onDismiss={onClose}
+              onPlayNext={onPlayNext}
+            />
+          ) : androidTVError == null ? (
             <p>Playing in the native Android TV player.</p>
           ) : (
             <>
@@ -3660,7 +3712,7 @@ export function VideoPlayer({
           <button
             type="button"
             className="btn"
-            onClick={() => stopAndroidTVPlayback()}
+            onClick={closeAndroidTV}
           >
             Close player
           </button>
@@ -3874,6 +3926,7 @@ export function VideoPlayer({
             castUrl={externalTarget}
             onCastLocalPlaybackChange={setCastSuspended}
             suspended={castSuspended}
+            covered={externalError != null}
             onActiveSubtitleUrlChange={setActiveSubtitleUrl}
             onOpenShortcuts={() => {
               detailsTriggerRef.current = null;
@@ -4098,6 +4151,7 @@ function WebviewPlayer({
   castUrl,
   onCastLocalPlaybackChange,
   suspended,
+  covered,
   onActiveSubtitleUrlChange,
   onOpenShortcuts,
   onSourceSize,
@@ -4204,6 +4258,8 @@ function WebviewPlayer({
   castUrl: string | null;
   onCastLocalPlaybackChange: (suspended: boolean) => void;
   suspended: boolean;
+  /** The error panel lies over this player; nothing in it may be used. */
+  covered: boolean;
   onActiveSubtitleUrlChange: (url: string | null) => void;
   onOpenShortcuts: () => void;
   onSourceSize: (size: PixelSize | null) => void;
@@ -4381,6 +4437,8 @@ function WebviewPlayer({
   }, [onCastLocalPlaybackChange]);
   const suspendedRef = useRef(suspended);
   suspendedRef.current = suspended;
+  const coveredRef = useRef(covered);
+  coveredRef.current = covered;
   const documentSuspendedRef = useRef(document.visibilityState === "hidden");
   const backgroundBlocksPlayback = (video: HTMLVideoElement | null) =>
     (documentSuspendedRef.current || document.visibilityState === "hidden") &&
@@ -4451,7 +4509,7 @@ function WebviewPlayer({
   const localStart = startPositionSeconds != null && (requiresExactHandoff || startPositionSeconds > 5)
     ? startPositionSeconds
     : 0;
-  const displayedStart = knownAbsoluteDurationSeconds == null ? localStart : localStart + normalizedTimelineOffset;
+  const displayedStart = localStart + normalizedTimelineOffset;
   const episodeEndWindowStart = episodeEndEligible && displayedDuration != null
     ? displayedDuration - (adaptiveEndWindow(displayedDuration) ?? 0)
     : null;
@@ -7603,6 +7661,8 @@ function WebviewPlayer({
     appliedHlsAudioPreferenceRef.current = false;
     setHlsAudioInventoryKnown(false);
     let retryTimer: number | undefined;
+    let decoderTimer: number | undefined;
+    let stopDecoderWatch = () => {};
     const recovery = { networkRetries: 0, mediaRecoveries: 0 };
     const applyHlsAudioPreference = (tracks: HlsAudioChoice[]) => {
       if (appliedHlsAudioPreferenceRef.current || instance == null) return;
@@ -7746,8 +7806,9 @@ function WebviewPlayer({
         captionInstance.off(Hls.Events.SUBTITLE_TRACK_SWITCH, refreshCaptions);
       };
       refreshCaptions();
-      instance.on(Hls.Events.ERROR, (_event, data) => {
-        if (cancelled || !data.fatal || instance == null || hlsRef.current !== instance || !ownsSource(element)) return;
+      const recoverFatalError = (data: { type: string; details?: string }) => {
+        if (cancelled || instance == null || hlsRef.current !== instance || !ownsSource(element) || terminalRecoveryOwns(element)) return;
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) window.clearTimeout(decoderTimer);
         // Each fault must earn a fresh contiguous healthy window, not reuse
         // playback credit accumulated before this recovery attempt.
         recoveryProgressWindowRef.current?.reset();
@@ -7779,18 +7840,37 @@ function WebviewPlayer({
           recovery.mediaRecoveries += 1;
           recordDiagnostic("player", "hls.media_recovery", "warning");
           instance.recoverMediaError();
+          // Attaching again leaves the film paused.
+          if (autoplayAttemptedRef.current) applyOwnedPlayback(element, !ownedPlaybackPausedRef.current);
           return;
         }
         stopLeaseRef.current();
         recordDiagnostic("player", "hls.fatal", "error", data.type);
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && recoverTerminalPlayback(element)) return;
+        if (recoverTerminalPlayback(element)) return;
         onPlaybackErrorRef.current(
           data.type === Hls.ErrorTypes.NETWORK_ERROR
             ? "The stream stopped responding after two retries. Try again or choose another stream."
             : "The stream could not be decoded. Try again or choose another stream.",
           exactHandoffPendingRef.current,
         );
+      };
+      instance.on(Hls.Events.ERROR, (_event, data) => {
+        if (data.fatal) recoverFatalError(data);
       });
+      // hls.js notices a decoder that gave up only when it next adds data. With
+      // enough film already loaded that never comes, and the picture stays frozen.
+      const watchDecoder = () => {
+        window.clearTimeout(decoderTimer);
+        if (element.error?.code !== 3) return;
+        decoderTimer = window.setTimeout(() => {
+          if (cancelled || hlsRef.current !== ownedInstance || !ownsSource(element) || element.error?.code !== 3) return;
+          if (retryTimer != null) return watchDecoder();
+          recordDiagnostic("player", "hls.decoder_lost", "warning");
+          if (!recoverTerminalPlayback(element)) recoverFatalError({ type: Hls.ErrorTypes.MEDIA_ERROR });
+        }, DECODER_REPORT_GRACE_MS);
+      };
+      element.addEventListener("error", watchDecoder);
+      stopDecoderWatch = () => element.removeEventListener("error", watchDecoder);
       instance.on(Hls.Events.MANIFEST_PARSED, () => {
         if (cancelled || !ownsSource(element) || hlsRef.current !== ownedInstance) return;
         refreshCaptions();
@@ -7877,6 +7957,8 @@ function WebviewPlayer({
     return () => {
       cancelled = true;
       window.clearTimeout(retryTimer);
+      window.clearTimeout(decoderTimer);
+      stopDecoderWatch();
       if (rearmHlsRecoveryRef.current === rearmRecovery) rearmHlsRecoveryRef.current = null;
       removeCaptionListeners();
       if (releasedSourceRef.current !== sourceIdentity) instance?.destroy();
@@ -8356,7 +8438,7 @@ function WebviewPlayer({
       const video = videoRef.current;
       if (video == null) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (suspendedRef.current) return;
+      if (suspendedRef.current || coveredRef.current) return;
       // Nested dialogs own all keyboard input, including Escape through their
       // modal hooks. Do not let a focused dialog container drive playback.
       if (nestedDialogOpen || document.querySelector(".cast-picker") != null) return;
@@ -9448,12 +9530,15 @@ function WebviewPlayer({
 
   const upNextVisible = !upNextDismissed && !autoAdvanceFiredRef.current &&
     (ended || showEpisodeEndWarning) && upNext != null && onPlayNext != null;
+  useLayoutEffect(() => {
+    captionViewportRef.current?.toggleAttribute("inert", covered);
+  }, [covered]);
   // The Up next card takes the middle of the screen, where these buttons are.
   const transportVisible = chromeVisible && !upNextVisible;
 
   return (
     <div
-      className={`webview-player${touchPlayer ? " is-touch-player" : ""}${touchMenuOpen ? " has-touch-menu" : ""}${suspended ? " is-casting" : ""}`}
+      className={`webview-player${touchPlayer ? " is-touch-player" : ""}${touchMenuOpen ? " has-touch-menu" : ""}${suspended ? " is-casting" : ""}${covered ? " is-covered" : ""}`}
       ref={captionViewportRef}
     >
       <span className="sr-only" aria-live="polite" aria-atomic="true">
@@ -9482,8 +9567,8 @@ function WebviewPlayer({
         onClick={handleVideoClick}
         onDoubleClick={handleVideoDoubleClick}
         onError={(event) => {
-          // hls.js owns its media errors and bounded recovery. Native HLS and
-          // direct files still surface the media element's error here.
+          // With hls.js, the effect that attached it watches for this error too.
+          // Native HLS and direct files surface it here.
           if (isHls && hlsRef.current != null) {
             return;
           }
