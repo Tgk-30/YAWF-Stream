@@ -2007,12 +2007,6 @@
     gap: calc(4px * var(--density-scale));
   }
 
-  .settings-kicker {
-    min-height: 24px;
-    padding-inline: calc(8px * var(--density-scale));
-    font-size: 0.65625rem;
-  }
-
   .settings-h1 {
     font-size: 1.75rem;
   }

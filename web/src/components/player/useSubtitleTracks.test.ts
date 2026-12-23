@@ -344,6 +344,34 @@ describe("translateTrack", () => {
     expect(result.current.translateProgress).toBeNull();
   });
 
+  it("gives the translation the delay of its source, also when it changed meanwhile", async () => {
+    let finish: (cues: SubtitleCue[]) => void = () => {};
+    const translator: Translator = {
+      available: true,
+      translate: vi.fn(() => new Promise<SubtitleCue[]>((resolve) => { finish = resolve; })),
+    };
+    const client = makeClient();
+    const { result } = renderHook(() => useSubtitleTracks(client, translator));
+    await act(async () => { await result.current.loadResult(makeResult({ fileId: "f" })); });
+    act(() => result.current.setDelay("os-f", 250));
+    let translation: Promise<void> = Promise.resolve();
+    act(() => { translation = result.current.translateTrack("os-f", "French"); });
+    act(() => result.current.setDelay("os-f", 750));
+    await act(async () => { finish([cue]); await translation; });
+    expect(result.current.tracks[1]).toMatchObject({ language: "French", delayMs: 750 });
+  });
+
+  it("shows a file that is already loaded instead of adding it twice", async () => {
+    const client = makeClient();
+    const { result } = renderHook(() => useSubtitleTracks(client, null));
+    await act(async () => { await result.current.loadResult(makeResult({ fileId: "f" })); });
+    act(() => result.current.setActiveTrack(null));
+    await act(async () => { await result.current.loadResult(makeResult({ fileId: "f" })); });
+    expect(result.current.tracks).toHaveLength(1);
+    expect(result.current.activeTrackId).toBe("os-f");
+    expect(client.download).toHaveBeenCalledTimes(1);
+  });
+
   it("reports a failed translation, adds nothing, and clears the message on the next try", async () => {
     const translator: Translator = {
       available: true,

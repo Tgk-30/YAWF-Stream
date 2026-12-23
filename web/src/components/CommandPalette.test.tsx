@@ -174,22 +174,33 @@ describe("CommandPalette", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("filters commands by label/keyword and adds a catalog-search row on top", async () => {
+  it("puts a screen first while its name is being typed, then the catalog search", async () => {
     const user = userEvent.setup();
     render(<CommandPalette />);
     openPalette();
 
     const input = screen.getByRole("combobox", { name: "Command palette search" });
-    await user.type(input, "library");
+    await user.type(input, "librar");
 
     const options = screen.getAllByRole("option");
-    // First row is always the catalog search for the typed text.
-    expect(options[0]).toHaveTextContent("Search catalog for");
-    expect(options[0]).toHaveTextContent("library");
-    // The "Go to Library" nav command survives the filter.
-    expect(screen.getByText("Go to Library")).toBeInTheDocument();
+    expect(options[0]).toHaveTextContent("Go to Library");
+    expect(options[1]).toHaveTextContent("Search catalog for “librar”");
     // A non-matching nav command is filtered out.
     expect(screen.queryByText("Go to Calendar")).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(navigate).toHaveBeenCalledWith("library");
+  });
+
+  it("keeps the catalog search on top for any other text", async () => {
+    const user = userEvent.setup();
+    render(<CommandPalette />);
+    openPalette();
+
+    await user.type(screen.getByRole("combobox", { name: "Command palette search" }), "aurora");
+
+    const options = screen.getAllByRole("option");
+    expect(options[0]).toHaveTextContent("Search catalog for “aurora”");
+    expect(options[1]).toHaveTextContent("Theme: Aurora");
   });
 
   it("shows 'No matches' only for the catalog row's siblings when nothing else matches", async () => {

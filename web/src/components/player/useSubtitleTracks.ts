@@ -88,6 +88,8 @@ export function useSubtitleTracks(
   translator: Translator | null,
 ): UseSubtitleTracks {
   const [tracks, setTracks] = useState<SubtitleTrack[]>([]);
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
   const [activeTrackId, setActiveTrackId] = useState<string | null>(null);
   const [results, setResults] = useState<SubtitleSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -162,6 +164,13 @@ export function useSubtitleTracks(
   const loadResult = useCallback(
     async (result: SubtitleSearchResult) => {
       if (client == null) return;
+      const id = `os-${result.fileId}`;
+      // Choosing the same file again shows it. A second copy would be of no use.
+      if (tracksRef.current.some((track) => track.id === id)) {
+        setSearchError(null);
+        setActiveTrackId(id);
+        return;
+      }
       setLoadingFileId(result.fileId);
       try {
         const raw = await client.download(result.fileId, lastSearchImdbIdRef.current);
@@ -171,7 +180,7 @@ export function useSubtitleTracks(
           return;
         }
         addTrack({
-          id: `os-${result.fileId}`,
+          id,
           label: `${result.language.toUpperCase()} · ${result.release}`.slice(0, 60),
           language: result.language,
           cues,
@@ -222,6 +231,9 @@ export function useSubtitleTracks(
           cues: translatedCues,
           translated: true,
           translatedFrom: source.translatedFrom ?? source.language,
+          // The new lines have the times of the old ones, so they need the same
+          // delay, also when it was changed while the translation was made.
+          delayMs: tracksRef.current.find((track) => track.id === trackId)?.delayMs ?? 0,
         });
       } catch (err) {
         setTranslateError(err instanceof Error ? err.message : "Translation failed. Try again.");

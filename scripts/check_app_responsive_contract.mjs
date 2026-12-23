@@ -758,14 +758,14 @@ check(
 
 check(
   "shared touch player is host-gated and keeps supported actions scroll-reachable",
-  /const sharedTouchPlayer\s*=\s*[\s\S]{0,180}mode === "webview"[\s\S]{0,140}!androidTVNative[\s\S]{0,180}dk === "ios" && !underTauri[\s\S]{0,80}\|\| androidAppUi/.test(playerSource) &&
+  /const sharedTouchPlayer\s*=\s*[\s\S]{0,180}mode === "webview"[\s\S]{0,140}!androidTVNative[\s\S]{0,180}dk === "ios" && !underTauri[\s\S]{0,80}\|\| androidAppUi \|\| \(!underTauri && isAndroidTouchBrowser\(dk\)\)/.test(playerSource) &&
     /className="player-touch-action-row"[\s\S]{0,120}role="toolbar"/.test(playerSource) &&
     /\.player-touch-actions\s*\{[\s\S]{0,260}overflow-x:\s*auto[\s\S]{0,180}touch-action:\s*pan-x/.test(playerCss) &&
     /\.player-touch-actions \.player-mobile-optional\s*\{[\s\S]{0,80}display:\s*inline-flex/.test(playerCss) &&
     /\.player-touch-actions \.player-touch-action,\s*\.player-touch-more\s*\{[\s\S]{0,180}min-height:\s*46px/.test(playerCss) &&
     /\.player-touch-skip\s*\{[\s\S]{0,160}min-height:\s*56px/.test(playerCss) &&
     /\.player-touch-play\s*\{[\s\S]{0,120}clamp\(64px,\s*9vw,\s*72px\)/.test(playerCss),
-  "VideoPlayer must select touch chrome from iOS browser or marked Android app identity after the TV escape, use 44px-plus controls, and scroll rather than hide supported actions.",
+  "VideoPlayer must select touch chrome from an iOS browser, an Android touch browser or the marked Android app after the TV escape, use 44px-plus controls, and scroll rather than hide supported actions.",
 );
 
 check(

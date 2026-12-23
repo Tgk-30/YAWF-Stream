@@ -30,6 +30,7 @@ import type HlsType from "hls.js";
 // Vite emits the matching package worker as a local asset; this URL does not
 // fetch or start it on native/progressive paths. The ESM build needs workerPath.
 import hlsWorkerUrl from "hls.js/dist/hls.worker.js?url";
+import { growingPlaylistLoader } from "../lib/growingPlaylist";
 type HlsInstance = InstanceType<typeof HlsType>;
 export const WEBVIEW_STARTUP_TIMEOUT_MS = 20_000;
 export const SERVER_HLS_STARTUP_TIMEOUT_MS = 45_000;
@@ -57,7 +58,7 @@ import {
   playWithMpv,
   mpvStop,
 } from "../lib/tauri";
-import { deviceKind, isStandaloneDisplay } from "../lib/platform";
+import { deviceKind, isAndroidTouchBrowser, isStandaloneDisplay } from "../lib/platform";
 import {
   iosHlsModeForSource,
   iosHlsPlaybackRoute,
@@ -68,6 +69,7 @@ import {
 } from "../lib/iosHlsPlayback";
 import { supportsManagedIosHlsMse } from "../lib/iosManagedHlsPlayback";
 import { containerFullscreenRequest, ipadSafariPageUrl, observePlayerFullscreen, togglePlayerFullscreen as toggleSystemFullscreen } from "../lib/playerFullscreen";
+import { useControlKeys } from "../lib/playerKeys";
 import {
   isAndroidAppUiContext,
   isAndroidExternalPlayerEligible,
@@ -733,39 +735,14 @@ function VideoAdjustmentOptions({ presentation, savedSubtitlePosition }: {
   );
 }
 
-/** True when a keystroke should be left to the focused control: a text field, or
- * the <video> itself whose native controls already handle the key. */
-function shouldIgnoreShortcut(
-  target: EventTarget | null,
-  video: HTMLVideoElement,
-  key: string,
-): boolean {
+/** True when a keystroke belongs to one of the player's own widgets or to the
+ * <video> itself, whose native controls already handle the key. */
+function widgetKeepsKey(target: EventTarget | null, video: HTMLVideoElement, key: string): boolean {
   if (target === video) return true;
-  const el = target as HTMLElement | null;
-  if (el == null) return false;
-  const tag = el.tagName;
-  if (
-    tag === "INPUT" ||
-    tag === "TEXTAREA" ||
-    tag === "SELECT" ||
-    el.isContentEditable
-  ) {
-    return true;
-  }
-  const role = el.getAttribute?.("role");
-  // A focused button/link owns only Space/Enter, so clicking a control with the
-  // mouse does not switch off the seek, volume and fullscreen keys.
-  if (tag === "BUTTON" || tag === "A" || role === "button" || role === "link") {
-    return key === " " || key === "Enter";
-  }
-  return (
-    role === "menuitem" ||
-    role === "checkbox" ||
-    role === "switch" ||
-    // The custom scrub slider owns its arrows and Home/End, like native ranges.
-    role === "slider" ||
-    role === "tab"
-  );
+  const role = (target as HTMLElement | null)?.getAttribute?.("role");
+  // The seek bar moves with the same keys as a native range.
+  if (role === "slider") return /^(?:Arrow|Page|Home$|End$)/.test(key);
+  return role === "menuitem" || role === "checkbox" || role === "switch" || role === "tab";
 }
 
 /** Decide whether the webview can plausibly play this URL or whether it needs a
@@ -1665,7 +1642,7 @@ export function VideoPlayer({
   const sharedTouchPlayer =
     mode === "webview" &&
     !androidTVNative &&
-    ((dk === "ios" && !underTauri) || androidAppUi);
+    ((dk === "ios" && !underTauri) || androidAppUi || (!underTauri && isAndroidTouchBrowser(dk)));
   const retainRecoveryErrorReader = retainedRecoveryErrorSource === webviewSource;
   const webviewChildShown = mode === "webview" && (externalError == null || retainRecoveryErrorReader);
   useLayoutEffect(() => {
@@ -2497,6 +2474,15 @@ export function VideoPlayer({
       const blockedIntent = automaticAudioIntentFenceRef.current;
       if ((purpose === "remembered-audio" || purpose === "automatic-starvation" || purpose === "recovery") && blockedIntent?.owner === owner &&
         blockedIntent.intentEpoch === explicitOptimizationIntentRef.current) return false;
+      const jump = purpose === "ordinary" && positionIntent === "fixed";
+      const rememberedAudio = optimizationPendingRef.current;
+      if ((jump || purpose === "native-hls-seek") && rememberedAudio?.owner === owner &&
+        rememberedAudio.purpose === "remembered-audio") {
+        // The viewer jumped while their usual language was still being prepared.
+        // The jump wins; the caller asks for it in that language.
+        rememberedAudio.controller.abort();
+        optimizationPendingRef.current = null;
+      }
       if (optimizationPendingRef.current != null &&
         (purpose === "automatic-starvation" || optimizationPendingRef.current.owner === owner)) {
         if (purpose === "native-hls-seek") {
@@ -2526,7 +2512,7 @@ export function VideoPlayer({
       const controller = new AbortController();
       optimizationPendingRef.current?.controller.abort();
       optimizationPendingRef.current = {
-        owner, request, controller, purpose, jump: purpose === "ordinary" && positionIntent === "fixed",
+        owner, request, controller, purpose, jump,
       };
       const ownsRequest = () =>
         playerMountedRef.current &&
@@ -4370,6 +4356,15 @@ function WebviewPlayer({
   const serverAudioModeRef = useRef(serverOptimized?.loadAudioTracks != null);
   serverAudioModeRef.current = serverOptimized?.loadAudioTracks != null;
   const appliedServerAudioPreferenceRef = useRef(false);
+  // The remembered language from the moment it is asked for until it plays. A
+  // jump made in between is prepared in it instead of dropping it.
+  const rememberedAudioRef = useRef<{
+    quality: ServerTranscodeQuality;
+    audioTrack: number | undefined;
+    audioPreference: AudioPreference | undefined;
+    jumped: boolean;
+  } | null>(null);
+  const [rememberedAudioRetry, setRememberedAudioRetry] = useState(0);
   const appliedRetainedServerQualityOwnerRef = useRef<string | null>(null);
   const autoplayAttemptedRef = useRef(false);
   const playbackAttemptRef = useRef(0);
@@ -7702,6 +7697,9 @@ function WebviewPlayer({
         ...(exactHlsStartPosition == null
           ? {}
           : { startPosition: exactHlsStartPosition }),
+        ...(isTrustedServerStreamURL(url)
+          ? { pLoader: growingPlaylistLoader(Hls.DefaultConfig.loader, () => element.currentTime) }
+          : {}),
         backBufferLength: 60,
         maxBufferLength: 30,
         maxMaxBufferLength: 120,
@@ -7890,6 +7888,35 @@ function WebviewPlayer({
     };
   }, [engine, sourceIdentity, url, isHls, iosHlsPlaybackMode, iosHlsSourceMode, leasePreparationReady, hasServerOptimization, fixedServerRendition, managedHlsFallback]);
 
+  /** What a jump has to prepare: the current choice, or the remembered
+   * language that is still on its way. */
+  const jumpRendition = (quality: ServerTranscodeQuality) => {
+    const remembered = rememberedAudioRef.current;
+    if (remembered != null) {
+      remembered.jumped = true;
+      return remembered;
+    }
+    const selected = serverAudioTracks.find((track) => track.index === resolvedServerAudioTrack);
+    return {
+      quality,
+      audioTrack: resolvedServerAudioTrack ?? undefined,
+      audioPreference: activeServerAudioPreference ?? (selected == null ? undefined : {
+        id: selected.id,
+        language: selected.language,
+        label: selected.logicalLabel,
+      }),
+    };
+  };
+
+  /** A jump that did not happen leaves the remembered language to be restored. */
+  const settleJumpRendition = (activated: boolean) => {
+    if (activated) rememberedAudioRef.current = null;
+    else if (rememberedAudioRef.current != null) {
+      appliedServerAudioPreferenceRef.current = false;
+      setRememberedAudioRetry((count) => count + 1);
+    }
+  };
+
   const beginConfirmedNativeHlsSeek = (
     video: HTMLVideoElement,
     localTarget: number,
@@ -7947,11 +7974,9 @@ function WebviewPlayer({
       pending.fallbackStarted = true;
       if (!video.paused) video.pause();
       setPlaybackStatus("seeking");
-      const selected = serverAudioTracks.find(
-        (track) => track.index === resolvedServerAudioTrack,
-      );
+      const wanted = jumpRendition(activeServerOptimizedQuality);
       void onSwitchServerOptimized(
-        activeServerOptimizedQuality,
+        wanted.quality,
         pending.absoluteTarget,
         () => ({
           paused: pending.playbackIntent === "play"
@@ -7963,16 +7988,13 @@ function WebviewPlayer({
           muted: video.muted,
           playbackRate: video.playbackRate,
         }),
-        resolvedServerAudioTrack ?? undefined,
-        activeServerAudioPreference ?? (selected == null ? undefined : {
-          id: selected.id,
-          language: selected.language,
-          label: selected.logicalLabel,
-        }),
+        wanted.audioTrack,
+        wanted.audioPreference,
         "fixed",
         false,
         "native-hls-seek",
       ).then((activated) => {
+        settleJumpRendition(activated);
         settleNativeHlsSeekReplacement(pending, video, activated);
       });
     }, NATIVE_HLS_SEEK_CONFIRM_TIMEOUT_MS);
@@ -8067,6 +8089,7 @@ function WebviewPlayer({
       jumpRef.current = null;
       setJumpNotice(null);
       onCancelNativeHlsSeekOptimization(true);
+      settleJumpRendition(false);
     }
     onCancelAutomaticQualityReduction();
     starvationPolicy.interrupt();
@@ -8142,11 +8165,9 @@ function WebviewPlayer({
       pendingNativeHlsSeekRef.current = replacementPending;
       setPlaybackStatus("seeking");
     }
-    const selected = serverAudioTracks.find(
-      (track) => track.index === resolvedServerAudioTrack,
-    );
+    const wanted = jumpRendition(activeServerOptimizedQuality);
     const replacement = onSwitchServerOptimized(
-      activeServerOptimizedQuality,
+      wanted.quality,
       absoluteTarget,
       () => ({
         paused: replacementPending?.playbackIntent === "play"
@@ -8158,12 +8179,8 @@ function WebviewPlayer({
         muted: video.muted,
         playbackRate: video.playbackRate,
       }),
-      resolvedServerAudioTrack ?? undefined,
-      activeServerAudioPreference ?? (selected == null ? undefined : {
-        id: selected.id,
-        language: selected.language,
-        label: selected.logicalLabel,
-      }),
+      wanted.audioTrack,
+      wanted.audioPreference,
       "fixed",
       false,
       nativePausedServerSeek ? "native-hls-seek" : "ordinary",
@@ -8174,6 +8191,7 @@ function WebviewPlayer({
     void replacement.then((activated) => {
       if (jumpRef.current !== jump) return;
       jumpRef.current = null;
+      settleJumpRendition(activated);
       setJumpNotice(activated ? null : { to: absoluteTarget, failed: true });
     });
     if (nativePausedServerSeek && replacementPending != null) {
@@ -8326,6 +8344,7 @@ function WebviewPlayer({
     !compatibilityHlsOwnsMedia &&
     (advertisedAirPlayAvailable || remotePlaybackAvailable);
 
+  const controlKeepsKey = useControlKeys();
   // Keyboard shortcuts (invisible power-user nicety). Active only while this
   // in-app player is mounted. Ignored when typing in a field (the CaptionsMenu
   // search, the ⌘K palette) or when a modifier is held (so ⌘K still toggles the
@@ -8342,7 +8361,7 @@ function WebviewPlayer({
       // modal hooks. Do not let a focused dialog container drive playback.
       if (nestedDialogOpen || document.querySelector(".cast-picker") != null) return;
       onActivity();
-      if (shouldIgnoreShortcut(e.target, video, e.key)) return;
+      if (widgetKeepsKey(e.target, video, e.key) || controlKeepsKey(e.target, e.key)) return;
       const knownDuration = knownAbsoluteDurationRef.current;
       const dur = knownDuration ?? (
         !optimizedTimelineIsPartial && Number.isFinite(video.duration)
@@ -8466,6 +8485,7 @@ function WebviewPlayer({
     return () => window.removeEventListener("keydown", onKey);
   }, [
     onActivity,
+    controlKeepsKey,
     onOpenShortcuts,
     onPlayNext,
     optimizedTimelineIsPartial,
@@ -9189,13 +9209,19 @@ function WebviewPlayer({
     }
     appliedServerAudioPreferenceRef.current = true;
     appliedRetainedServerQualityOwnerRef.current = serverAudioOwner;
-    const quality = retainedServerOptimizedQuality ?? activeServerOptimizedQuality ?? serverOptimized.defaultQuality ?? "480p";
     // A quality-only restore keeps an implicit server default implicit. An
     // explicit track, including zero, and a retained audio choice remain owned.
     const implicitAudio = audioMatches && matchedRetainedServerAudio == null &&
       activeServerAudioPreference == null && !initialServerAudioTrackExplicit;
+    const remembered = {
+      quality: retainedServerOptimizedQuality ?? activeServerOptimizedQuality ?? serverOptimized.defaultQuality ?? "480p",
+      audioTrack: implicitAudio ? undefined : selected.index,
+      audioPreference: implicitAudio ? undefined : { id: selected.id, language: selected.language, label: selected.logicalLabel },
+      jumped: false,
+    };
+    rememberedAudioRef.current = remembered;
     void onSwitchServerOptimized(
-      quality,
+      remembered.quality,
       position,
       () => {
         const state = playbackHandoffState();
@@ -9204,13 +9230,16 @@ function WebviewPlayer({
         return { ...state, paused: intent === "play" ? false : intent === "pause" ? true
           : sourceSwitchStateRef.current?.paused ?? state.paused };
       },
-      implicitAudio ? undefined : selected.index,
-      implicitAudio ? undefined : { id: selected.id, language: selected.language, label: selected.logicalLabel },
+      remembered.audioTrack,
+      remembered.audioPreference,
       "follow-current",
       false,
       "remembered-audio",
-    );
+    ).then(() => {
+      if (!remembered.jumped && rememberedAudioRef.current === remembered) rememberedAudioRef.current = null;
+    });
   }, [
+    rememberedAudioRetry,
     resolvedServerAudioTrack,
     activeServerOptimizedQuality,
     activeServerAudioPreference,

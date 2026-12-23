@@ -1,12 +1,14 @@
 // ProfileMenu - the top-right avatar. Shows the user's photo (or their initial)
 // and opens a small popover to customize their name + avatar image. In Server
-// Mode it also offers "Switch profile" (the existing ProfilePicker). The avatar
+// Mode it also offers "Switch profile" (the existing ProfilePicker) and "Sign
+// out", which Simple mode's Settings has no page for. The avatar
 // image is resized client-side to a small square data: URL and stored locally in
 // settings - nothing leaves the device.
 
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store/AppStore";
 import { isServerMode } from "../lib/serverMode";
+import { signOutOfServer } from "../lib/serverApi";
 import { useServerProfiles, useServerSession } from "../lib/ServerSessionContext";
 import { updateProfileRecord } from "../storage/ProfileRegistry";
 import { isImageAvatar } from "../data/profileAvatars";
@@ -56,7 +58,7 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
   const { settings, updateSettings, activeProfile, refreshProfiles } = useAppStore();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const avatarRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -119,7 +121,7 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
     e.target.value = ""; // allow re-picking the same file
     if (!file) return;
     setBusy(true);
-    setPhotoError(null);
+    setError(null);
     try {
       const dataUrl = await fileToAvatarDataURL(file);
       updateSettings({ ...settings, userAvatar: dataUrl });
@@ -127,7 +129,7 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
     } catch {
       // The user explicitly asked for this, so a file we cannot decode has to
       // say so. Silently keeping the old avatar looked like nothing happened.
-      setPhotoError("That image could not be read. Try a JPEG or PNG.");
+      setError("That image could not be read. Try a JPEG or PNG.");
     } finally {
       setBusy(false);
     }
@@ -192,8 +194,8 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
               )}
             </div>
 
-            {photoError != null && (
-              <p className="profile-menu-error" role="alert">{photoError}</p>
+            {error != null && (
+              <p className="profile-menu-error" role="alert">{error}</p>
             )}
 
             <div className="profile-menu-actions">
@@ -262,6 +264,24 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
               >
                 <Icon name="refresh" size={16} />
                 Switch profile
+              </button>
+            )}
+
+            {serverMode && !session.isKid && (
+              <button
+                type="button"
+                className="profile-menu-switch"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  setError(null);
+                  void signOutOfServer().catch(() => {
+                    setBusy(false);
+                    setError("The server did not answer. You are still signed in.");
+                  });
+                }}
+              >
+                Sign out
               </button>
             )}
 

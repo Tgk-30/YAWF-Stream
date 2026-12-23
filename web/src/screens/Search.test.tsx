@@ -29,6 +29,11 @@ const STARTERS: MediaPreview[] = [
   { id: "s2", type: "series", title: "Severance" },
 ];
 
+const TRENDING: Record<"movie" | "series", MediaPreview> = {
+  movie: { id: "t1", type: "movie", title: "A New Film" },
+  series: { id: "t2", type: "series", title: "A New Series" },
+};
+
 const tmdbSearch = vi.fn();
 let mockPendingSearch: string | null = null;
 const consumePendingSearch = vi.fn();
@@ -67,6 +72,22 @@ vi.mock("../lib/serverApi", () => ({
   searchServerMedia: (...a: unknown[]) => searchServerMedia(...a),
   curateServerAI: (...a: unknown[]) => curateServerAI(...a),
 }));
+
+const loadBrowsePage = vi.fn();
+const loadServerBrowsePage = vi.fn();
+vi.mock("../data/browse", async (original) => ({
+  ...(await original<typeof import("../data/browse")>()),
+  loadBrowsePage: (...a: unknown[]) => loadBrowsePage(...a),
+  loadServerBrowsePage: (...a: unknown[]) => loadServerBrowsePage(...a),
+}));
+
+/** One page of what is trending, as the catalog answers it. */
+const trendingPage = async (...args: unknown[]) => ({
+  items: [TRENDING[(args.at(-2) as { type: "movie" | "series" }).type]],
+  page: 1,
+  totalPages: 1,
+  totalResults: 1,
+});
 
 // "Describe a vibe" doubles (moved here from Discover). MoodStrip exposes a
 // curate button; Rail exposes its title + items so mood results are testable.
@@ -152,6 +173,8 @@ beforeEach(() => {
   mockServerMode = false;
   mockServices = { tmdb: { search: tmdbSearch }, ai: null };
   vi.clearAllMocks();
+  loadBrowsePage.mockImplementation(trendingPage);
+  loadServerBrowsePage.mockImplementation(trendingPage);
   tmdbSearch.mockResolvedValue({
     items: [
       { id: "r1", type: "movie", title: "Dune" },
@@ -163,7 +186,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("Search - idle state", () => {
-  it("shows categories + trending starters when no query has run", () => {
+  it("shows categories and what is trending when no query has run", async () => {
     render(<Search />);
     expect(screen.getByRole("heading", { name: "Search" })).toBeInTheDocument();
     expect(screen.getByText("Browse categories")).toBeInTheDocument();
@@ -172,15 +195,44 @@ describe("Search - idle state", () => {
       "movie",
     );
     expect(screen.getByText("Trending now")).toBeInTheDocument();
-    // Both starters render in the trending grid.
-    expect(screen.getByText("Inception")).toBeInTheDocument();
-    expect(screen.getByText("Severance")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading trending titles" })).toBeInTheDocument();
+    expect(await screen.findByText("A New Film")).toBeInTheDocument();
+    expect(screen.getByText("A New Series")).toBeInTheDocument();
+    // The bundled samples must never pass for what is trending.
+    expect(screen.queryByText("Inception")).toBeNull();
   });
 
-  it("clicking a trending starter opens Detail", async () => {
+  it("asks the server what is trending in Server Mode", async () => {
+    mockServerMode = true;
+    mockServices = { tmdb: null, ai: null };
     render(<Search />);
-    await userEvent.click(screen.getByText("Inception"));
-    expect(openDetail).toHaveBeenCalledWith(STARTERS[0]);
+    expect(await screen.findByText("A New Film")).toBeInTheDocument();
+    expect(loadBrowsePage).not.toHaveBeenCalled();
+    expect(screen.queryByText("Inception")).toBeNull();
+  });
+
+  it("follows the type chosen above", async () => {
+    render(<Search />);
+    await screen.findByText("A New Film");
+    await userEvent.click(screen.getByRole("button", { name: "TV" }));
+    expect(screen.queryByText("A New Film")).toBeNull();
+    expect(screen.getByText("A New Series")).toBeInTheDocument();
+  });
+
+  it("says when the trending titles didn't load, and tries again", async () => {
+    loadBrowsePage.mockRejectedValue(new Error("offline"));
+    render(<Search />);
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByText("Inception")).toBeNull();
+    loadBrowsePage.mockImplementation(trendingPage);
+    await userEvent.click(retry);
+    expect(await screen.findByText("A New Film")).toBeInTheDocument();
+  });
+
+  it("clicking a trending title opens Detail", async () => {
+    render(<Search />);
+    await userEvent.click(await screen.findByText("A New Film"));
+    expect(openDetail).toHaveBeenCalledWith(TRENDING.movie);
   });
 
   it("does not show a clear button when the field is empty", () => {
@@ -194,6 +246,7 @@ describe("Search - idle state", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("Sample catalog");
     expect(screen.getByText("Sample titles")).toBeInTheDocument();
+    expect(screen.getByText("Inception")).toBeInTheDocument();
     expect(screen.queryByText("Trending now")).not.toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "Open metadata settings" }),

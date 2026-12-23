@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { deviceKind, isMobileBrowser, isStandaloneDisplay } from "./platform";
+import { deviceKind, isAndroidTouchBrowser, isMobileBrowser, isStandaloneDisplay } from "./platform";
 
 describe("platform detection", () => {
   beforeEach(() => {
@@ -37,6 +37,24 @@ describe("platform detection", () => {
 
     expect(deviceKind()).toBe("android");
     expect(isMobileBrowser()).toBe(true);
+  });
+
+  it("calls an Android browser a touch browser only with a touch screen and outside TV mode", () => {
+    const android = { userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9)", platform: "Linux armv8l" };
+    const at = (pathname: string) => vi.stubGlobal("window", { location: { pathname, search: "" } });
+
+    vi.stubGlobal("navigator", { ...android, maxTouchPoints: 5 });
+    at("/");
+    expect(isAndroidTouchBrowser()).toBe(true);
+    at("/tv");
+    expect(isAndroidTouchBrowser()).toBe(false);
+
+    vi.stubGlobal("navigator", { ...android, maxTouchPoints: 0 });
+    at("/");
+    expect(isAndroidTouchBrowser()).toBe(false);
+
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0", platform: "Win32", maxTouchPoints: 10 });
+    expect(isAndroidTouchBrowser()).toBe(false);
   });
 
   it("detects macOS and windows and linux by platform", () => {

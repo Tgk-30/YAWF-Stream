@@ -110,4 +110,20 @@ describe("AppearanceSettings nav customizer edge cases", () => {
 
     expect(props.onApplyAppearance).not.toHaveBeenCalled();
   });
+
+  it("resets the menu to how a new profile starts, with the Assistant hidden", async () => {
+    const user = userEvent.setup();
+    const { props } = buildProps(undefined, { appearanceNavHidden: [] });
+    const { rerender } = render(<AppearanceSettings {...props} />);
+    await user.click(openDetails(/Layout and navigation/i));
+
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(props.onApplyAppearance).toHaveBeenCalledWith({
+      appearanceNavOrder: [],
+      appearanceNavHidden: defaultSettings().appearanceNavHidden,
+    });
+
+    rerender(<AppearanceSettings {...props} draft={defaultSettings()} />);
+    expect(screen.getByRole("button", { name: "Reset" })).toBeDisabled();
+  });
 });

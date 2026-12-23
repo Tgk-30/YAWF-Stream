@@ -146,11 +146,12 @@
   transition: background 0.16s, border-color 0.16s, color 0.16s;
 }
 .profile-menu-action:hover:not(:disabled),
-.profile-menu-switch:hover {
+.profile-menu-switch:hover:not(:disabled) {
   background: rgba(var(--accent-rgb), 0.12);
   border-color: rgba(var(--accent-rgb), 0.4);
 }
-.profile-menu-action:disabled {
+.profile-menu-action:disabled,
+.profile-menu-switch:disabled {
   opacity: 0.6;
   cursor: progress;
 }

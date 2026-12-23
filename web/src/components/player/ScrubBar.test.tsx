@@ -185,6 +185,16 @@ describe("ScrubBar pointer flow", () => {
     expect(onLeave).toHaveBeenCalledTimes(1);
   });
 
+  it("tells the time under the mouse before a thumbnail exists", () => {
+    const { container } = render(
+      <ScrubBar currentTime={8} duration={300} preview={null} onHover={() => {}} onLeave={() => {}} onSeek={() => {}} />,
+    );
+    const slider = screen.getByRole("slider", { name: "Seek" });
+    slider.getBoundingClientRect = vi.fn(() => ({ left: 0, width: 200 } as DOMRect));
+    fireEvent.pointerMove(slider, { clientX: 120 });
+    expect(container.querySelector(".scrub-tooltip.is-numeric-only")).toHaveTextContent("3:00");
+  });
+
   it("seeks on click and clamps pointer positions outside the bar", () => {
     const onHover = vi.fn();
     const onLeave = vi.fn();

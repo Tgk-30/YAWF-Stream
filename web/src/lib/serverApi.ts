@@ -120,6 +120,12 @@ export interface TVRemoteCommand {
   createdAt: string;
 }
 
+/** Sign this device out, then show the server's sign-in page. */
+export async function signOutOfServer(): Promise<void> {
+  await serverRequest("POST", "/api/auth/logout");
+  window.location.reload();
+}
+
 export async function createTVRemoteSession(): Promise<TVRemoteSession> {
   return (
     await serverRequest<{ session: TVRemoteSession }>(

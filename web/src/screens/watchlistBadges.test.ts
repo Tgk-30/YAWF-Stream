@@ -29,6 +29,11 @@ describe("Watchlist card corner", () => {
     expect(px(rule(cardCss, ".media-card-watched"), "right")).toBe(7);
   });
 
+  it("keeps the remove button above the card that lifts under the mouse", () => {
+    const layer = (block: string) => Number(/z-index: (\d+);/.exec(block)?.[1]);
+    expect(layer(rule(libraryCss, ".lib-remove"))).toBeGreaterThan(layer(rule(cardCss, "  .media-card:hover")));
+  });
+
   it("keeps it beside the larger always-shown button on touch screens", () => {
     const media = libraryCss.indexOf("@media (hover: none), (any-pointer: coarse) {");
     expect(media).toBeGreaterThanOrEqual(0);

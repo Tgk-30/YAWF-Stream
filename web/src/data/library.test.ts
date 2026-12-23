@@ -21,7 +21,8 @@ const { store, calls, historyWrites } = vi.hoisted(() => {
       },
       async listHistory(limit?: number) {
         calls.push(`listHistory:${limit ?? "default"}`);
-        return [{ preview: { id: "h1", type: "movie", title: "Hist" } }];
+        // Two episodes of one show are two rows of the same title.
+        return ["h1", "h2", "h1"].map((id) => ({ preview: { id, type: "movie", title: "Hist" } }));
       },
       async continueWatching(limit?: number) {
         calls.push(`continueWatching:${limit ?? "default"}`);
@@ -90,7 +91,7 @@ describe("loadWatchlist / loadHistory", () => {
     expect(calls).toContain("listWatchlist");
 
     const hist = await loadHistory();
-    expect(hist).toEqual([{ id: "h1", type: "movie", title: "Hist" }]);
+    expect(hist.map((p) => p.id)).toEqual(["h1", "h2"]);
     expect(calls).toContain("listHistory:100");
   });
 });

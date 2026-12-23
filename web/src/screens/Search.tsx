@@ -3,8 +3,8 @@
 // A query field + a movie/tv/all type filter. Submitting (or arriving from the
 // global search field via the store's pendingSearch) runs TMDBService.search and
 // renders the results as a MediaCard grid that opens Detail. The idle state shows
-// trending titles as starters. Falls back to bundled fixtures when no TMDB key is
-// configured, so the screen renders for a screenshot. TMDBService is read-only.
+// what is trending now. Bundled samples stand in only when there is no TMDB key and
+// no server. TMDBService is read-only.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "../store/AppStore";
@@ -19,9 +19,15 @@ import { Rail } from "../components/Rail";
 import { searchServerMedia, curateServerAI } from "../lib/serverApi";
 import { isServerMode } from "../lib/serverMode";
 import { useAttentionParked } from "../lib/attention";
-import { emptyBrowseFilters, type BrowseFilters } from "../data/browse";
+import {
+  emptyBrowseFilters,
+  loadBrowsePage,
+  loadServerBrowsePage,
+  type BrowseFilters,
+} from "../data/browse";
 import { resolveAIRecommendation } from "../data/aiRecommendations";
 import { SortOption } from "../services/metadata/types";
+import type { TMDBService } from "../services/metadata/TMDBService";
 import { recordDiagnostic } from "../lib/diagnostics";
 import "./Search.css";
 
@@ -73,10 +79,55 @@ const SORTS: { id: SortKey; label: string }[] = [
   { id: "year", label: "Newest" },
 ];
 
-/** Idle starters from fixtures (used as the no-key fallback too). */
-function fixtureStarters(): MediaPreview[] {
+interface Starters {
+  movie: MediaPreview[];
+  series: MediaPreview[];
+}
+
+/** Bundled samples, for a device with neither a TMDB key nor a server. */
+function sampleStarters(): Starters {
   const f = loadDiscoverFixtures();
-  return [...f.trendingMovies, ...f.trendingTV];
+  return { movie: f.trendingMovies, series: f.trendingTV };
+}
+
+/** The titles under the search field: what is trending now, or the samples.
+ * `starters` is null while they load, and `retry` is set when both lists failed. */
+function useStarters(tmdb: TMDBService | null, serverMode: boolean) {
+  const live = serverMode || tmdb != null;
+  const [starters, setStarters] = useState<Starters | null>(() => (live ? null : sampleStarters()));
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    setFailed(false);
+    if (!live) {
+      setStarters(sampleStarters());
+      return;
+    }
+    setStarters(null);
+    let current = true;
+    const load = (type: MediaType) => {
+      const context = { kind: "category", type, category: "trending" } as const;
+      return serverMode ? loadServerBrowsePage(context, 1) : loadBrowsePage(tmdb!, context, 1);
+    };
+    void Promise.allSettled([load("movie"), load("series")]).then(([movie, series]) => {
+      if (!current) return;
+      if (movie.status === "rejected" && series.status === "rejected") {
+        recordDiagnostic("catalog", "search.trending_failed", "warning", String(movie.reason));
+        setFailed(true);
+        return;
+      }
+      setStarters({
+        movie: movie.status === "fulfilled" ? movie.value.items : [],
+        series: series.status === "fulfilled" ? series.value.items : [],
+      });
+    });
+    return () => {
+      current = false;
+    };
+  }, [live, serverMode, tmdb, attempt]);
+
+  return { starters, retry: failed ? () => setAttempt((n) => n + 1) : null };
 }
 
 /**
@@ -84,12 +135,12 @@ function fixtureStarters(): MediaPreview[] {
  * `.media-grid` results container (same columns/gap) with 2:3 shimmer tiles so
  * real results swap in with no layout shift. Self-contained - not shared.
  */
-function SearchSkeleton() {
+function SearchSkeleton({ label = "Searching" }: { label?: string }) {
   return (
     <div
       className="search-skel-grid"
       role="status"
-      aria-label="Searching"
+      aria-label={label}
       aria-busy="true"
     >
       {Array.from({ length: 18 }).map((_, i) => (
@@ -143,8 +194,14 @@ export function Search() {
   const [moodTitle, setMoodTitle] = useState("Mood picks");
   const [moodQuery, setMoodQuery] = useState("");
 
-  const starters = useMemo(() => fixtureStarters(), []);
   const serverMode = isServerMode();
+  const { starters, retry: retryStarters } = useStarters(services.tmdb, serverMode);
+  const shownStarters =
+    starters == null
+      ? null
+      : filter === "all"
+        ? [...starters.movie, ...starters.series]
+        : starters[filter];
 
   async function curateMood(vibe: string) {
     setMoodError(null);
@@ -419,14 +476,29 @@ export function Search() {
             tmdb={services.tmdb}
             suspended={browseContext != null || detailItem != null || attentionParked}
           />
-          <h2 className="search-section-title search-section-title-spaced">
-            {services.tmdb != null || serverMode ? "Trending now" : "Sample titles"}
-          </h2>
-          <MediaGrid
-            items={starters}
-            onSelect={openDetail}
-            showPosterRatings={settings?.showPosterRatings ?? false}
-          />
+          {(shownStarters == null || shownStarters.length > 0) && (
+            <h2 className="search-section-title search-section-title-spaced">
+              {services.tmdb != null || serverMode ? "Trending now" : "Sample titles"}
+            </h2>
+          )}
+          {retryStarters != null ? (
+            <div className="search-trending-failed" role="alert">
+              <span className="t-secondary">The trending titles didn't load.</span>
+              <button type="button" className="btn" onClick={retryStarters}>
+                Try again
+              </button>
+            </div>
+          ) : shownStarters == null ? (
+            <SearchSkeleton label="Loading trending titles" />
+          ) : (
+            shownStarters.length > 0 && (
+              <MediaGrid
+                items={shownStarters}
+                onSelect={openDetail}
+                showPosterRatings={settings?.showPosterRatings ?? false}
+              />
+            )
+          )}
         </section>
       ) : (
         <>

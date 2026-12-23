@@ -217,12 +217,11 @@ export function ScrubBar({
       : 0;
 
   const thumbnail = directContactRef.current ? null : preview;
-  const showTooltip = hover != null && (thumbnail != null || touchPresentation);
   const tooltipTime = pointerPreview ?? thumbnail?.time ?? hover?.time ?? displayedTime;
 
   return (
     <div className={`scrubbar-wrap${touchPresentation ? " is-touch" : ""}`}>
-      {showTooltip && hover != null && (
+      {hover != null && (
         <div
           className={`scrub-tooltip glass-raised glass-lit${thumbnail == null ? " is-numeric-only" : ""}`}
           style={{ left: `${hover.x}px` }}

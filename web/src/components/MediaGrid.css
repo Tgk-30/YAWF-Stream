@@ -17,11 +17,15 @@
   min-width: 0;
 }
 
-/* Phones: two per row, as in Search and See all. Large posters stay large. */
+/* Phones: two per row, as in Search and See all. Two of the styles use large
+   posters, which here fill their half of the row. */
 @media (max-width: 479px) {
-  :root:not([data-poster-size="large"]) .media-grid {
+  :root .media-grid {
     --poster-card-width: min(144px, calc((100vw - 90px) / 2));
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--sp-md) var(--sp-sm);
+  }
+  :root[data-poster-size="large"] .media-grid {
+    --poster-card-width: calc((100vw - 90px) / 2);
   }
 }

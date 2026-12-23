@@ -79,6 +79,18 @@ afterEach(() => {
 });
 
 describe("serverApi - request building (via serverRequest)", () => {
+  it("signs out on the server and only then opens its sign-in page", async () => {
+    const reload = vi.fn();
+    vi.stubGlobal("window", { location: { reload } });
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: "busy" }, { status: 500 }) as never);
+    await expect(api.signOutOfServer()).rejects.toThrow("busy");
+    expect(reload).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true }) as never);
+    await api.signOutOfServer();
+    expect(lastCall()).toMatchObject({ url: "https://server.example/api/auth/logout", init: { method: "POST" } });
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
   it("builds a GET with credentials:'include' and no content-type / csrf header", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ genres: [] }) as never);
     await api.fetchServerGenres("movie");

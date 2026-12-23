@@ -336,6 +336,11 @@
   width: min(680px, 100%);
 }
 
+/* The step list is the first thing on this card, so Skip sits in the corner. */
+.server-setup-card .first-run-skip {
+  align-self: flex-end;
+  margin: calc(-1 * var(--sp-xl)) calc(-1 * var(--sp-lg)) var(--sp-xs) 0;
+}
 html[data-tv-mode="true"] .server-setup-card .first-run-skip {
   margin-bottom: var(--sp-sm);
 }

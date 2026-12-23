@@ -66,6 +66,17 @@ describe("computeWatchStats", () => {
     expect(stats.completionRate).toBe(0.5);
   });
 
+  it("counts a show once however many of its episodes were watched", () => {
+    const watched = { completed: true, lastWatched: "2026-06-15T09:00:00Z" };
+    const stats = computeWatchStats(
+      ["s1e1", "s1e2", "s1e3"].map((episodeId) => hist({ mediaId: "show", episodeId, ...watched }))
+        .concat(hist({ mediaId: "film", lastWatched: watched.lastWatched })),
+      [],
+      NOW,
+    );
+    expect([stats.titles, stats.completed, stats.completionRate]).toEqual([2, 3, 0.75]);
+  });
+
   it("returns a zeroed completion rate and no streak for empty history", () => {
     const stats = computeWatchStats([], [], NOW);
     expect(stats.titles).toBe(0);
