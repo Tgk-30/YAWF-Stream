@@ -164,7 +164,7 @@
 }
 .dl-status-ready {
   background: rgba(var(--accent-secondary-rgb), 0.16);
-  color: var(--accent-secondary);
+  color: var(--text-primary);
 }
 
 /* ---- Loading skeleton ----
@@ -257,4 +257,42 @@
 .dl-icon-btn:hover {
   background: rgba(var(--danger-rgb), 0.12);
   color: var(--danger);
+}
+
+/* The seven columns need more room than a phone or a narrow window has: the
+   name shrank to nothing and Delete fell off the edge. Give each torrent two
+   lines instead. */
+@media (max-width: 900px) {
+  .dl-row {
+    grid-template-columns: 32px auto auto minmax(0, 1fr) 44px;
+    grid-template-areas:
+      "check name name name actions"
+      "check size status added added";
+    row-gap: calc(6px * var(--density-scale));
+    column-gap: calc(10px * var(--density-scale));
+  }
+  .dl-row-head {
+    grid-template-areas: "check name name name actions";
+  }
+  .dl-row > .dl-col-check { grid-area: check; }
+  .dl-row > .dl-col-name { grid-area: name; }
+  .dl-row > .dl-col-size { grid-area: size; }
+  .dl-row > .dl-col-status { grid-area: status; }
+  .dl-row > .dl-col-added { grid-area: added; }
+  .dl-row > .dl-col-actions { grid-area: actions; }
+  .dl-row > .dl-col-host,
+  .dl-row-head :is(.dl-col-size, .dl-col-status, .dl-col-added) {
+    display: none;
+  }
+  .dl-name-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .dl-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
 }

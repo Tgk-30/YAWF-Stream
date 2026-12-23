@@ -21,7 +21,6 @@
     color-mix(in srgb, var(--bg-1) 96%, transparent)
   );
   backdrop-filter: blur(20px) saturate(1.2);
-  -webkit-backdrop-filter: blur(20px) saturate(1.2);
 }
 .browse.has-filters-open {
   z-index: 42;

@@ -7,10 +7,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store/AppStore";
 import { isServerMode } from "../lib/serverMode";
+import { useServerProfiles, useServerSession } from "../lib/ServerSessionContext";
 import { updateProfileRecord } from "../storage/ProfileRegistry";
+import { isImageAvatar } from "../data/profileAvatars";
 import { Icon } from "./Icon";
 import { PRESET_AVATARS } from "./AvatarPresets";
 import "./ProfileMenu.css";
+import { useBackDismiss } from "./backDismiss";
 
 interface Props {
   /** Opens the "Who's watching?" ProfilePicker (Server Mode). */
@@ -57,6 +60,11 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const avatarRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useBackDismiss(() => {
+    setOpen(false);
+    avatarRef.current?.focus({ preventScroll: true });
+  }, open);
 
   useEffect(() => {
     if (!open) return;
@@ -72,12 +80,32 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
       setOpen(false);
       avatarRef.current?.focus({ preventScroll: true });
     };
+    // The scrim covers the page, not the navigation. Picking another page there
+    // left the menu open on top of it.
+    const onClickElsewhere = (event: MouseEvent) => {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    };
     // Capture before route shortcuts, but only while this popover is open.
     document.addEventListener("keydown", onEscape, true);
-    return () => document.removeEventListener("keydown", onEscape, true);
+    document.addEventListener("click", onClickElsewhere, true);
+    return () => {
+      document.removeEventListener("keydown", onEscape, true);
+      document.removeEventListener("click", onClickElsewhere, true);
+    };
   }, [open]);
 
-  const name = (settings.userName ?? "").trim();
+  // In Server Mode the signed-in profile's own name and color come from the
+  // server, like the sidebar's Switch button. settings.userName is a Local
+  // Mode field and would otherwise make every account read "You".
+  const session = useServerSession();
+  const serverProfiles = useServerProfiles();
+  const serverMode = isServerMode() && session != null;
+  const serverColor = serverMode
+    ? serverProfiles.find((p) => p.id === session.profileId)?.avatarColor ?? undefined
+    : undefined;
+  const name = (serverMode ? session.displayName : settings.userName ?? "").trim();
   const avatar = settings.userAvatar ?? "";
   const initial = (name || "You").charAt(0).toUpperCase();
 
@@ -105,14 +133,17 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
     }
   };
 
-  const avatarInner = avatar ? (
+  // Local profiles start with an emoji avatar; only photos are image addresses.
+  const avatarInner = isImageAvatar(avatar) ? (
     <img src={avatar} alt="" />
   ) : (
-    <span className="profile-menu-initial">{initial}</span>
+    <span className="profile-menu-initial" style={serverColor ? { color: serverColor } : undefined}>
+      {avatar || initial}
+    </span>
   );
 
   return (
-    <div className="profile-menu">
+    <div className="profile-menu" ref={rootRef}>
       <button
         type="button"
         className="profile-menu-avatar"
@@ -136,20 +167,29 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
           <div ref={popoverRef} className="profile-menu-pop glass-raised glass-lit" role="dialog" aria-label="Profile">
             <div className="profile-menu-head">
               <div className="profile-menu-big">{avatarInner}</div>
-              <input
-                className="profile-menu-name field"
-                type="text"
-                value={settings.userName ?? ""}
-                placeholder="Your name"
-                maxLength={40}
-                onChange={(e) =>
-                  (() => {
-                    updateSettings({ ...settings, userName: e.target.value });
-                    syncLocalProfile({ name: e.target.value });
-                  })()
-                }
-                aria-label="Your name"
-              />
+              {serverMode ? (
+                <div className="profile-menu-ident">
+                  <strong>{name}</strong>
+                  {showSwitch && onSwitchProfile && (
+                    <span className="t-secondary">Rename profiles from Switch profile</span>
+                  )}
+                </div>
+              ) : (
+                <input
+                  className="profile-menu-name field"
+                  type="text"
+                  value={settings.userName ?? ""}
+                  placeholder="Your name"
+                  maxLength={40}
+                  onChange={(e) =>
+                    (() => {
+                      updateSettings({ ...settings, userName: e.target.value });
+                      syncLocalProfile({ name: e.target.value });
+                    })()
+                  }
+                  aria-label="Your name"
+                />
+              )}
             </div>
 
             {photoError != null && (
@@ -164,7 +204,7 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
                 onClick={() => fileRef.current?.click()}
               >
                 <Icon name="upload" size={16} />
-                {avatar ? "Change photo" : "Add photo"}
+                {isImageAvatar(avatar) ? "Change photo" : "Add photo"}
               </button>
               {avatar && (
                 <button

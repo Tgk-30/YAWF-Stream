@@ -35,4 +35,11 @@ describe("long-list containment CSS", () => {
       /\.lib-org-row\s*\{[^}]*content-visibility:\s*auto;[^}]*contain-intrinsic-size:\s*auto 90px;/s,
     );
   });
+
+  it("draws no second blur inside the many-screens-tall Settings panel", () => {
+    const css = readFileSync("src/screens/Settings.css", "utf8");
+    expect(css).toMatch(
+      /\.settings-panel :is\(\.glass-rest, \.chip, \.btn\)\s*\{\s*backdrop-filter:\s*none;/,
+    );
+  });
 });

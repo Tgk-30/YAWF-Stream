@@ -22,6 +22,8 @@ const navigate = vi.fn();
 const search = vi.fn();
 const updateSettings = vi.fn();
 let storeSettings = { theme: "aurora" };
+let simpleMode = false;
+let isKid = false;
 
 vi.mock("../store/AppStore", () => ({
   useAppStore: () => ({
@@ -30,6 +32,11 @@ vi.mock("../store/AppStore", () => ({
     settings: storeSettings,
     updateSettings,
   }),
+  useSimpleMode: () => simpleMode,
+}));
+
+vi.mock("../lib/ServerSessionContext", () => ({
+  useIsKidProfile: () => isKid,
 }));
 
 // Icon renders a simple stub carrying its name so we can assert on icons if
@@ -58,6 +65,8 @@ beforeEach(() => {
   search.mockClear();
   updateSettings.mockClear();
   storeSettings = { theme: "aurora" };
+  simpleMode = false;
+  isKid = false;
 });
 
 afterEach(() => {
@@ -65,6 +74,30 @@ afterEach(() => {
 });
 
 describe("CommandPalette", () => {
+  it("labels the toggle with the modifier this keyboard has", () => {
+    const platform = vi.spyOn(navigator, "platform", "get");
+    const userAgent = vi.spyOn(navigator, "userAgent", "get");
+    try {
+      userAgent.mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+      platform.mockReturnValue("Win32");
+      const windows = render(<CommandPalette />);
+      openPalette();
+      const foot = () => document.querySelector(".cmdk-foot")?.textContent ?? "";
+      expect(foot()).toContain("CtrlK toggle");
+      expect(foot()).not.toContain("⌘");
+      windows.unmount();
+
+      userAgent.mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
+      platform.mockReturnValue("MacIntel");
+      render(<CommandPalette />);
+      openPalette();
+      expect(foot()).toContain("⌘K toggle");
+    } finally {
+      platform.mockRestore();
+      userAgent.mockRestore();
+    }
+  });
+
   it("is hidden until ⌘K is pressed", () => {
     render(<CommandPalette />);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -87,6 +120,29 @@ describe("CommandPalette", () => {
     expect(screen.getByText("Theme: Midnight")).toBeInTheDocument();
     // Welcome tour.
     expect(screen.getByText("Show welcome tour")).toBeInTheDocument();
+  });
+
+  it("leaves out screens the menu hides in Simple mode", () => {
+    simpleMode = true;
+    render(<CommandPalette />);
+    openPalette();
+
+    expect(screen.getByText("Go to Search")).toBeInTheDocument();
+    expect(screen.queryByText("Go to Calendar")).toBeNull();
+  });
+
+  it("offers a kids profile no search, calendar or setup", () => {
+    isKid = true;
+    render(<CommandPalette />);
+    openPalette();
+
+    expect(screen.getByText("Go to Discover")).toBeInTheDocument();
+    for (const label of ["Go to Search", "Go to Calendar", "Run guided setup"]) {
+      expect(screen.queryByText(label)).toBeNull();
+    }
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "dune" } });
+    expect(screen.getByText("No matches")).toBeInTheDocument();
+    expect(search).not.toHaveBeenCalled();
   });
 
   it("marks the active theme with an 'Active' hint", () => {
@@ -123,7 +179,7 @@ describe("CommandPalette", () => {
     render(<CommandPalette />);
     openPalette();
 
-    const input = screen.getByRole("textbox", { name: "Command palette search" });
+    const input = screen.getByRole("combobox", { name: "Command palette search" });
     await user.type(input, "library");
 
     const options = screen.getAllByRole("option");
@@ -141,7 +197,7 @@ describe("CommandPalette", () => {
     render(<CommandPalette />);
     openPalette();
 
-    const input = screen.getByRole("textbox", { name: "Command palette search" });
+    const input = screen.getByRole("combobox", { name: "Command palette search" });
     await user.type(input, "zzzznotathing");
 
     // The catalog-search row is always present, so there is exactly one option
@@ -207,7 +263,7 @@ describe("CommandPalette", () => {
     render(<CommandPalette />);
     openPalette();
 
-    const input = screen.getByRole("textbox", { name: "Command palette search" });
+    const input = screen.getByRole("combobox", { name: "Command palette search" });
     await user.type(input, "blade runner");
     fireEvent.mouseDown(screen.getByText(/Search catalog for/));
 
@@ -218,17 +274,33 @@ describe("CommandPalette", () => {
   it("Enter activates the active row (defaults to the first command)", async () => {
     render(<CommandPalette />);
     openPalette();
-    const input = screen.getByRole("textbox", { name: "Command palette search" });
+    const input = screen.getByRole("combobox", { name: "Command palette search" });
 
     // No query -> first command is "Go to Discover".
     fireEvent.keyDown(input, { key: "Enter" });
     expect(navigate).toHaveBeenCalledWith("discover");
   });
 
+  it("tells assistive technology which row is active", () => {
+    render(<CommandPalette />);
+    openPalette();
+    const input = screen.getByRole("combobox", { name: "Command palette search" });
+    const list = screen.getByRole("listbox");
+    expect(input).toHaveAttribute("aria-controls", list.id);
+    expect(input).toHaveAttribute("aria-expanded", "true");
+
+    const first = screen.getAllByRole("option")[0]!;
+    expect(input).toHaveAttribute("aria-activedescendant", first.id);
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const second = screen.getAllByRole("option")[1]!;
+    expect(second).toHaveAttribute("aria-selected", "true");
+    expect(input).toHaveAttribute("aria-activedescendant", second.id);
+  });
+
   it("ArrowDown/ArrowUp move the active row and Enter runs it", () => {
     render(<CommandPalette />);
     openPalette();
-    const input = screen.getByRole("textbox", { name: "Command palette search" });
+    const input = screen.getByRole("combobox", { name: "Command palette search" });
 
     // Move down twice: index 0 (Discover) -> 1 (Search) -> 2 (Library).
     fireEvent.keyDown(input, { key: "ArrowDown" });
@@ -246,7 +318,7 @@ describe("CommandPalette", () => {
   it("ArrowUp clamps at the top and ArrowDown clamps at the bottom", () => {
     render(<CommandPalette />);
     openPalette();
-    const input = screen.getByRole("textbox", { name: "Command palette search" });
+    const input = screen.getByRole("combobox", { name: "Command palette search" });
 
     // Already at top; ArrowUp keeps index 0 selected.
     fireEvent.keyDown(input, { key: "ArrowUp" });
@@ -285,7 +357,7 @@ describe("CommandPalette", () => {
     openPalette();
 
     // mouseDown on the input (inside the panel) must not close the dialog.
-    const input = screen.getByRole("textbox", { name: "Command palette search" });
+    const input = screen.getByRole("combobox", { name: "Command palette search" });
     fireEvent.mouseDown(input);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
@@ -294,7 +366,7 @@ describe("CommandPalette", () => {
     const user = userEvent.setup();
     render(<CommandPalette />);
     openPalette();
-    let input = screen.getByRole("textbox", { name: "Command palette search" });
+    let input = screen.getByRole("combobox", { name: "Command palette search" });
     await user.type(input, "settings");
     expect(input).toHaveValue("settings");
 
@@ -302,7 +374,7 @@ describe("CommandPalette", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     openPalette();
 
-    input = screen.getByRole("textbox", { name: "Command palette search" });
+    input = screen.getByRole("combobox", { name: "Command palette search" });
     await waitFor(() => expect(input).toHaveValue(""));
   });
 });

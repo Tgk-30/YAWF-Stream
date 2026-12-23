@@ -23,17 +23,16 @@ export function RatingControl({
 }) {
   return (
     <section className="rating-control" aria-label="Your rating">
-      <div className="rating-control-head">
-        {value != null && onClear != null && (
-          <button type="button" className="rating-clear" onClick={onClear}>
-            Clear
-          </button>
-        )}
-      </div>
       {scale === "ten" ? (
         <TenScale value={value} onRate={onRate} />
       ) : (
         <HundredScale value={value} onRate={onRate} />
+      )}
+      {/* After the score, so it doesn't push the stars down when it appears. */}
+      {value != null && onClear != null && (
+        <button type="button" className="rating-clear" onClick={onClear}>
+          Clear
+        </button>
       )}
     </section>
   );
@@ -77,6 +76,10 @@ function TenScale({
         }
     }
     e.preventDefault();
+    // The keyboard stays on the star it chose; it used to stay on the old one.
+    e.currentTarget
+      .querySelectorAll<HTMLElement>('[role="radio"]')
+      [next - 1]?.focus();
     if (next !== cur) onRate(next);
   }
 

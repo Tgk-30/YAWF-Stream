@@ -71,6 +71,16 @@ describe("NavRail render", () => {
     }
   });
 
+  it("translates the section headings and marks the rail with the chosen language", () => {
+    renderRail({ selected: "discover", onSelect: () => {}, interfaceLocale: "ar" });
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    expect(nav).toHaveAttribute("lang", "ar");
+    expect(within(nav).getByText("الرئيسية")).toBeInTheDocument();
+    expect(within(nav).getByText("الأدوات")).toBeInTheDocument();
+    expect(within(nav).queryByText("Primary")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "استكشف" })).toBeInTheDocument();
+  });
+
   it("keeps Calendar reachable in Advanced mode", async () => {
     mockSimpleMode = false;
     const onSelect = vi.fn();
@@ -183,6 +193,21 @@ describe("NavRail render", () => {
     expect(onSelect).toHaveBeenCalledWith("calendar");
     // Drawer closes after selection.
     expect(document.getElementById("mobile-nav-more")).toBeNull();
+  });
+
+  it("offers the phone remote in Account only when the TV passes a handler", async () => {
+    const onShowPhoneRemote = vi.fn();
+    const { rerender } = renderRail({ selected: "discover", onSelect: () => {} });
+    expect(screen.queryByRole("button", { name: "Remote" })).not.toBeInTheDocument();
+
+    rerender(
+      <NavRail selected="discover" onSelect={() => {}} onShowPhoneRemote={onShowPhoneRemote} />,
+    );
+    const account = screen.getByText("Account").closest(".nav-rail-section") as HTMLElement;
+    const phoneRemote = within(account).getByRole("button", { name: "Remote" });
+    expect(phoneRemote).toHaveAttribute("title", "Phone remote");
+    await userEvent.click(phoneRemote);
+    expect(onShowPhoneRemote).toHaveBeenCalledTimes(1);
   });
 
   it("does not show the profile switch in Local Mode", () => {

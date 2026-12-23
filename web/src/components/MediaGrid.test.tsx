@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -153,6 +154,13 @@ describe("MediaGrid", () => {
         value: innerHeight,
       });
     }
+  });
+
+  it("fits two posters next to each other on a phone, unless large ones are chosen", () => {
+    const css = readFileSync("src/components/MediaGrid.css", "utf8");
+    expect(css).toMatch(
+      /@media \(max-width: 479px\) \{\s*:root:not\(\[data-poster-size="large"\]\) \.media-grid \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/,
+    );
   });
 });
 

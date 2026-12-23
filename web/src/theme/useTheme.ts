@@ -8,7 +8,7 @@
 
 import { useEffect } from "react";
 import type { AppSettings } from "../data/settings";
-import { accentById, applyTheme } from "./themes";
+import { accentChannels, applyTheme } from "./themes";
 
 /** Reflect `themeId` onto the document root. No-op outside a DOM (SSR/tests). */
 export function useTheme(settings: AppSettings): void {
@@ -30,16 +30,16 @@ export function useTheme(settings: AppSettings): void {
     root.dataset.navTint = settings.appearanceNavTint;
     root.dataset.posterSize = settings.appearancePosterSize;
 
-    const accent = accentById(settings.appearanceAccent);
-    if (accent.id === "theme") {
+    const accent = accentChannels(settings.appearanceAccent, settings.theme);
+    if (accent == null) {
       root.style.removeProperty("--accent");
       root.style.removeProperty("--accent-rgb");
       root.style.removeProperty("--accent-secondary");
       root.style.removeProperty("--accent-secondary-rgb");
     } else {
-      root.style.setProperty("--accent", accent.color);
+      root.style.setProperty("--accent", `rgb(${accent.rgb})`);
       root.style.setProperty("--accent-rgb", accent.rgb);
-      root.style.setProperty("--accent-secondary", accent.secondaryColor);
+      root.style.setProperty("--accent-secondary", `rgb(${accent.secondaryRgb})`);
       root.style.setProperty("--accent-secondary-rgb", accent.secondaryRgb);
     }
 

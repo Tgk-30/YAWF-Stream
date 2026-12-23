@@ -36,7 +36,9 @@
 }
 .avatar-picker-grid {
   display: grid;
-  grid-template-columns: repeat(8, minmax(36px, 1fr));
+  /* Capped, so a wide panel (Settings > Profiles) keeps palette-sized tiles
+     instead of stretching each one far beyond its emoji. */
+  grid-template-columns: repeat(8, minmax(36px, 3.5rem));
   gap: calc(5px * var(--density-scale));
 }
 .avatar-picker-cell {

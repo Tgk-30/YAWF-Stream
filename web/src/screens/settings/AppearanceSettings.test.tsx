@@ -42,3 +42,24 @@ describe("AppearanceSettings memoization", () => {
     expect(iconRender.mock.calls.length).toBeGreaterThan(initialIconRenders);
   });
 });
+
+describe("AppearanceSettings style cards", () => {
+  it("keeps the Default badge beside the style name instead of over it", () => {
+    const { container } = render(
+      <AppearanceSettings
+        draft={defaultSettings()}
+        serverMode={false}
+        smartPreload={false}
+        onApplyAppearance={vi.fn()}
+        onSmartPreloadChange={vi.fn()}
+        onReplayWelcomeGuide={vi.fn()}
+        onReplayTierWelcome={vi.fn()}
+      />,
+    );
+    const badge = container.querySelector(".appearance-style-default");
+    expect(badge?.textContent).toBe("Default");
+    // In the name row, so it wraps under a long name on a narrow card.
+    expect(badge?.parentElement?.classList.contains("appearance-style-name")).toBe(true);
+    expect(badge?.parentElement?.querySelector("strong")).not.toBeNull();
+  });
+});

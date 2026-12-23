@@ -45,14 +45,15 @@ describe("HostAvailabilityBanner", () => {
   it("explains an unreachable host and clears the warning after retry", async () => {
     global.fetch = vi
       .fn()
-      .mockRejectedValueOnce(new Error("Load failed"))
+      // What Chrome throws, word for word.
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce({ ok: true }) as typeof fetch;
     render(<HostAvailabilityBanner />);
     expect(
       await screen.findByText("Server connection lost"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/host may be asleep, powered off, or unavailable/),
+      screen.getByText(/^The server could not be reached\. The host may be asleep, powered off, or unavailable/),
     ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));

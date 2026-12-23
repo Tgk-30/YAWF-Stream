@@ -8,6 +8,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useAppStore } from "../store/AppStore";
 import { useModalA11y } from "./useModalA11y";
+import { useSaveFile } from "./useSaveFile";
 import { Icon } from "./Icon";
 import type { MediaPreview, MediaType } from "../models/media";
 import {
@@ -46,6 +47,8 @@ export function WatchlistImportDialog({
 }) {
   const { services, importToWatchlist } = useAppStore();
   const dialogRef = useModalA11y<HTMLDivElement>(onClose);
+  const [save, saveDialog] = useSaveFile();
+  const [exported, setExported] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [text, setText] = useState("");
@@ -73,16 +76,10 @@ export function WatchlistImportDialog({
 
   function exportWatchlist() {
     const csv = new IMDbCSVSyncService().exportCSV(watchlist);
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    try {
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = "yawf-stream-watchlist.csv";
-      anchor.click();
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+    // A browser shows its own download. The app has to say where the file went.
+    void save(csv, "yawf-stream-watchlist.csv", "text/csv").then((result) =>
+      setExported(result === "in Downloads"),
+    );
   }
 
   const exportAction = watchlist.length > 0 ? (
@@ -93,6 +90,7 @@ export function WatchlistImportDialog({
 
   const exportNote = watchlist.length > 0 ? (
     <p className="wli-note t-secondary">
+      <span role="status">{exported && "Saved to your Downloads folder. "}</span>
       Download a CSV to upload to imdb.com yourself - IMDb has no automatic sync.
       {missingIMDbCount > 0 &&
         ` ${missingIMDbCount} of ${watchlist.length} title${watchlist.length === 1 ? "" : "s"} ${missingIMDbCount === 1 ? "has" : "have"} no IMDb id (exported by title only).`}
@@ -336,6 +334,7 @@ export function WatchlistImportDialog({
             </>
           )}
         </div>
+        {saveDialog}
       </div>
     </div>
   );

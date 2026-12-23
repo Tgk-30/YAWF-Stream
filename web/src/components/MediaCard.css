@@ -273,7 +273,7 @@
   .media-card-play:hover {
     transform: scale(1.08);
     background: rgba(var(--accent-rgb), 1);
-    color: #fff;
+    color: var(--on-accent);
     box-shadow: 0 6px 20px rgba(var(--accent-rgb), 0.55);
   }
   .media-card-more:hover {
@@ -358,20 +358,6 @@
   line-height: 1.25;
 }
 
-.media-card-placeholder {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  place-items: center;
-  color: rgba(255, 255, 255, 0.7);
-  background: linear-gradient(
-    135deg,
-    rgba(var(--accent-rgb), 0.45),
-    rgba(var(--accent-secondary-rgb), 0.3),
-    rgba(0, 0, 0, 0.5)
-  );
-}
-
 /* Static title/meta below the poster (hidden visual weight; the reveal carries
    it on hover, but keep it for at-a-glance scanning + accessibility). */
 .media-card-title {
@@ -433,9 +419,10 @@
   color: rgba(255, 255, 255, 0.92);
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
 }
+/* The rating sits in the other corner. */
 .media-card-fallback-icon {
   position: absolute;
-  right: 9px;
+  left: 9px;
   bottom: 9px;
   color: rgba(255, 255, 255, 0.34);
 }

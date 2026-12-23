@@ -32,6 +32,7 @@ vi.mock("../lib/serverMode", () => ({
   isServerMode: () => mockServerMode,
   configuredServerURL: () => "https://srv.example.com",
   configuredServerURLSource: () => "saved",
+  desktopLocalModeURL: () => null,
   saveServerURL: vi.fn(),
 }));
 
@@ -390,6 +391,75 @@ describe("Settings tab gating (Server Mode)", () => {
   });
 });
 
+describe("Settings after an import reload", () => {
+  const NOTICE_KEY = "yawf_settings_reload_notice";
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => sessionStorage.clear());
+
+  it("opens on Appearance in Server Mode, where the provider credential is the server's", () => {
+    // The profile has no token of its own, which in Local Mode means setup is
+    // unfinished. In Server Mode it said nothing, yet every visit opened on
+    // Install & setup.
+    renderSettings();
+    expect(
+      document.querySelector('button[data-tab="appearance"]')?.className ?? "",
+    ).toContain("is-active");
+    expect(screen.getByText("Choose a style")).toBeInTheDocument();
+  });
+
+  it("reopens Privacy with the import result after the reload", async () => {
+    importServerPortableProfile.mockResolvedValue({
+      settings: 2, watchlist: 3, history: 1, folders: 0, library: 0,
+    });
+    const bundle = {
+      product: "YAWF Stream", format: "yawf-profile-portable", version: 1,
+      createdAt: "2026-07-24T10:00:00.000Z",
+      settings: [], watchlist: [], history: [], folders: [], library: [],
+    };
+    const view = renderSettings();
+    await userEvent.click(await screen.findByRole("button", { name: "Privacy" }));
+    const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(
+      input,
+      new File([JSON.stringify(bundle)], "profile.json", { type: "application/json" }),
+    );
+    const realSetTimeout = window.setTimeout.bind(window);
+    const timeout = vi.spyOn(window, "setTimeout").mockImplementation(
+      ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+        delay === 500
+          ? (0 as unknown as ReturnType<typeof window.setTimeout>)
+          : realSetTimeout(handler, delay, ...args)) as typeof window.setTimeout,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Import portable server profile" }),
+    );
+    await waitFor(() => expect(sessionStorage.getItem(NOTICE_KEY)).not.toBeNull());
+    timeout.mockRestore();
+    // The reload remounts Settings from scratch.
+    view.unmount();
+    renderSettings();
+    expect(
+      document.querySelector('button[data-tab="privacy"]')?.className ?? "",
+    ).toContain("is-active");
+    expect(
+      await screen.findByText("Imported 6 records into this server profile."),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(sessionStorage.getItem(NOTICE_KEY)).toBeNull());
+  });
+
+  it.each([
+    ["an unknown category", { tab: "nope", message: "x" }],
+    ["a message that is not text", { tab: "keys", message: 42 }],
+    ["an oversized message", { tab: "keys", message: "x".repeat(1001) }],
+  ])("ignores a reload note with %s", (_label, note) => {
+    sessionStorage.setItem(NOTICE_KEY, JSON.stringify(note));
+    renderSettings();
+    expect(
+      document.querySelector('button[data-tab="appearance"]')?.className ?? "",
+    ).toContain("is-active");
+  });
+});
+
 describe("ServerTab loading + error", () => {
   it("shows a busy skeleton while the initial refresh is in flight", async () => {
     // Never-resolving fetch keeps it in the loading branch.
@@ -469,7 +539,7 @@ describe("ServerHealthPanel + admin panels", () => {
     seedRefresh("owner");
     renderSettings();
     await gotoServerTab();
-    expect(await screen.findByText("Profile Create")).toBeInTheDocument();
+    expect(await screen.findByText("Profile created")).toBeInTheDocument();
     expect(screen.getByText(/by Owner/)).toBeInTheDocument();
   });
 });
@@ -481,7 +551,7 @@ describe("ActiveStreamsPanel terminate", () => {
     renderSettings();
     await gotoServerTab();
 
-    const title = (await screen.findAllByText("Revocable stream access")).find((el) =>
+    const title = (await screen.findAllByText("Stream links")).find((el) =>
       el.classList.contains("settings-sources-title"),
     )!;
     const streams = title.closest(".settings-source")!;
@@ -509,7 +579,7 @@ describe("ActiveStreamsPanel terminate", () => {
     await userEvent.click(within(row).getByRole("button", { name: "Terminate" }));
     await waitFor(() => expect(fetchCalls.some((call) => call.path === "/api/admin/streams/str1/revoke" && call.method === "POST")).toBe(true));
     expect(screen.getByText("Valid stream links")).toBeInTheDocument();
-    expect(screen.getByText(/already buffered video may continue/)).toBeInTheDocument();
+    expect(screen.getByText(/already loaded may keep playing/)).toBeInTheDocument();
   });
 });
 
@@ -531,15 +601,58 @@ describe("RequestQueuePanel approve/deny", () => {
     expect(await screen.findByText("Request approved.")).toBeInTheDocument();
   });
 
+  it("keeps the panel in place while it refreshes after an approval", async () => {
+    // The post-action refresh used to swap the whole Server panel for the
+    // first-load skeleton, which collapsed the page and scrolled the admin
+    // back to the top.
+    seedRefresh("owner");
+    route("POST", "/api/admin/requests/req1/approve", {});
+    renderSettings();
+    await gotoServerTab();
+    const heading = await screen.findByText("Title requests");
+
+    const realFetch = global.fetch;
+    let releaseRefresh: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/api/auth/session")) await held;
+      return (realFetch as (u: string, i?: RequestInit) => Promise<Response>)(url, init);
+    }) as unknown as typeof fetch;
+
+    const panel = heading.closest(".settings-source") as HTMLElement;
+    await userEvent.click(within(panel).getByRole("button", { name: "Approve" }));
+    await waitFor(() =>
+      expect(
+        fetchCalls.some((c) => c.method === "POST" && c.path === "/api/admin/requests/req1/approve"),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(document.querySelector('.settings-fields[aria-busy="true"]')).not.toBeNull(),
+    );
+    expect(screen.queryByLabelText("Loading server settings")).toBeNull();
+    expect(heading.isConnected).toBe(true);
+
+    releaseRefresh();
+    expect(await screen.findByText("Request approved.")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.querySelector('.settings-fields[aria-busy="true"]')).toBeNull(),
+    );
+    global.fetch = realFetch;
+  });
+
   it("denies a pending request with a prompted reason", async () => {
     seedRefresh("owner");
     route("POST", "/api/admin/requests/req1/deny", {});
-    const promptSpy = vi.spyOn(window, "prompt").mockReturnValue("not appropriate");
     renderSettings();
     await gotoServerTab();
 
     const panel = (await screen.findByText("Title requests")).closest(".settings-source")!;
     await userEvent.click(within(panel as HTMLElement).getByRole("button", { name: "Deny" }));
+    const ask = await screen.findByRole("alertdialog", { name: "Deny this request?" });
+    await userEvent.type(within(ask).getByLabelText("Reason (optional)"), "not appropriate");
+    await userEvent.click(within(ask).getByRole("button", { name: "Deny request" }));
 
     await waitFor(() => {
       const call = fetchCalls.find(
@@ -549,22 +662,20 @@ describe("RequestQueuePanel approve/deny", () => {
       expect(call!.body).toEqual({ reason: "not appropriate" });
     });
     expect(await screen.findByText("Request denied.")).toBeInTheDocument();
-    promptSpy.mockRestore();
   });
 
-  it("leaves the request untouched when the deny prompt is cancelled", async () => {
+  it("leaves the request untouched when denying is cancelled", async () => {
     seedRefresh("owner");
-    const promptSpy = vi.spyOn(window, "prompt").mockReturnValue(null);
     renderSettings();
     await gotoServerTab();
 
     const panel = (await screen.findByText("Title requests")).closest(".settings-source")!;
     await userEvent.click(within(panel as HTMLElement).getByRole("button", { name: "Deny" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
 
     expect(
       fetchCalls.some((c) => c.path === "/api/admin/requests/req1/deny"),
     ).toBe(false);
-    promptSpy.mockRestore();
   });
 });
 
@@ -634,6 +745,29 @@ describe("PasswordPanel changePassword", () => {
 });
 
 describe("SessionsPanel revoke", () => {
+  it("asks before signing out every device", async () => {
+    seedRefresh("member");
+    route("POST", "/api/auth/sessions/revoke-all", {});
+    renderSettings();
+    await gotoServerTab();
+    const sent = () => fetchCalls.some((c) => c.path === "/api/auth/sessions/revoke-all");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out all devices" }));
+    const ask = await screen.findByRole("alertdialog", { name: "Sign out everywhere?" });
+    expect(ask).toHaveTextContent("including this one");
+    await userEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+    expect(sent()).toBe(false);
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out all devices" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog", { name: "Sign out everywhere?" })).getByRole(
+        "button",
+        { name: "Sign out everywhere" },
+      ),
+    );
+    await waitFor(() => expect(sent()).toBe(true));
+  });
+
   it("revokes a non-current active session and refreshes", async () => {
     seedRefresh("member");
     route("DELETE", "/api/auth/sessions/sess-other", {});
@@ -830,7 +964,6 @@ describe("Admin: create profile, shared credential, invites", () => {
       },
       token: "replacement-token",
     });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     renderSettings();
     await gotoServerTab();
 
@@ -840,6 +973,8 @@ describe("Admin: create profile, shared credential, invites", () => {
     await userEvent.click(
       within(invitePanel).getByRole("button", { name: "Reissue" }),
     );
+    const ask = await screen.findByRole("alertdialog", { name: "Reissue this invite?" });
+    await userEvent.click(within(ask).getByRole("button", { name: "Reissue" }));
 
     await waitFor(() =>
       expect(
@@ -998,6 +1133,24 @@ describe("Settings · Providers in Server Mode", () => {
     expect(fetchCalls.filter((call) => call.path === "/api/credentials/effective")).toHaveLength(2);
   });
 
+  it("opens Providers on the provider the server has configured", async () => {
+    // It always opened on TorBox, so a Real-Debrid household first saw
+    // "No TorBox credential is saved".
+    route("GET", "/api/credentials/effective", {
+      credentials: ["real_debrid", "all_debrid", "premiumize", "torbox"].map((provider) =>
+        provider === "real_debrid"
+          ? { provider, scope: "server", id: "rd", label: "Shared", isActive: true }
+          : { provider, scope: null, id: null, label: null },
+      ),
+    });
+    renderSettings();
+    await gotoProvidersTab();
+    expect(
+      await screen.findByText(/This profile uses a Real-Debrid credential shared by the server/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Debrid provider" })).toHaveValue("real_debrid");
+  });
+
   it("does not refresh saved scope after a failed Save", async () => {
     routeEffectiveProviderStatus("server");
     updateSettings.mockResolvedValue({ ok: false });
@@ -1085,7 +1238,7 @@ describe("Settings · Providers in Server Mode", () => {
     expect(fetchCalls.filter((call) => call.path === "/api/credentials/effective")).toHaveLength(2);
   });
 
-  it("hides replacement and test controls for restricted and kid profiles", async () => {
+  it("hides replacement and test controls for restricted profiles, and the category for kids", async () => {
     routeEffectiveProviderStatus("server");
     const restricted = renderSettings({ profileId: "p1", username: "r", displayName: "R", role: "restricted", simpleMode: false });
     await gotoProvidersTab();
@@ -1096,9 +1249,8 @@ describe("Settings · Providers in Server Mode", () => {
 
     routeEffectiveProviderStatus("server");
     renderSettings({ profileId: "p1", username: "kid", displayName: "Kid", role: "member", simpleMode: false, isKid: true });
-    await gotoProvidersTab();
-    expect(await screen.findByText(/Credential changes are unavailable from this profile/)).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText("API token")).not.toBeInTheDocument();
+    await screen.findByRole("button", { name: "Appearance" });
+    expect(screen.queryByRole("button", { name: "Providers" })).toBeNull();
   });
 
   it("tests only the new candidate and gives truthful unsaved success and failure wording", async () => {

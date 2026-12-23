@@ -2,6 +2,7 @@
 // traktConnection module after Trakt approves the device code.
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { saveTraktTokens } from "../data/traktConnection";
 import { TraktSyncService } from "../services/sync/TraktSyncService";
 import type {
@@ -131,7 +132,9 @@ export function TraktConnectDialog({
     };
   }, [clientId, clientSecret, onClose, onConnected, syncService]);
 
-  return (
+  // Over the page, not inside the settings card that opens it: the card's glass
+  // blur would confine a fixed layer to the card.
+  return createPortal(
     <div className="trakt-connect-backdrop" onClick={onClose}>
       <div
         ref={dialogRef}
@@ -183,6 +186,7 @@ export function TraktConnectDialog({
           </p>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

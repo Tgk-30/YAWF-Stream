@@ -102,7 +102,12 @@ function BrowseInner({
   // A Detail overlay can also stack over Browse (open a title from a "See all"
   // grid); while it is up, Detail is the topmost modal and owns Escape/focus, so
   // Browse yields to avoid Escape double-closing both back to the base screen.
-  const rootRef = useModalA11y<HTMLDivElement>(onClose, !filtersOpen && detailItem == null);
+  const rootRef = useModalA11y<HTMLDivElement>(
+    onClose,
+    !filtersOpen && detailItem == null,
+    false,
+    true,
+  );
 
   // Only pull in the (code-split) FilterSlideover chunk once the user has opened
   // the panel at least once; keep it mounted thereafter so it animates closed.

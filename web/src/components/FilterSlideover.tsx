@@ -122,7 +122,7 @@ export function FilterSlideover({
   const dirty =
     draftType !== type ||
     JSON.stringify(sanitizeFilters(draft)) !== JSON.stringify(sanitizeFilters(filters));
-  const panelRef = useModalA11y<HTMLElement>(onClose, open);
+  const panelRef = useModalA11y<HTMLElement>(onClose, open, false, true);
 
   // Layout effect (not passive) so `inert` is cleared BEFORE useModalA11y's
   // passive focus effect runs on open; focusing an still-inert panel is a no-op.

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "re
 import {
   configuredServerURL,
   configuredServerURLSource,
+  desktopLocalModeURL,
   saveServerURL,
 } from "../lib/serverMode";
 import {
@@ -44,10 +45,9 @@ function knownAuthIssue(
     return "Username must be 3-64 characters using only letters, numbers, dots, hyphens, or underscores.";
   }
   if (field === "username" && code === "invalid_type") return "Enter a username.";
-  if (
-    field === "password"
-    && (code === "too_big" || code === "invalid_type" || (accountCreation && code === "too_small"))
-  ) {
+  // The Mac app doesn't stop an empty form the way a browser does.
+  if (field === "password" && code === "too_small" && !accountCreation) return "Enter your password.";
+  if (field === "password" && ["too_small", "too_big", "invalid_type"].includes(code)) {
     return accountCreation
       ? "Password must be 8-512 characters."
       : "Enter a password no longer than 512 characters.";
@@ -98,7 +98,7 @@ function formatAuthError(error: unknown, accountCreation: boolean): string {
 }
 
 declare global {
-  var __DEBRIDSTREAMER_SETUP_TOKEN__: string | null | undefined;
+  var __YAWF_SETUP_TOKEN__: string | null | undefined;
 }
 
 interface ProfileState {
@@ -130,7 +130,8 @@ type GateState =
   | { kind: "ready"; baseURL: string }
   | { kind: "setup"; baseURL: string; setupTokenRequired: boolean; setupToken: string | null }
   | { kind: "invite"; baseURL: string; token: string }
-  | { kind: "login"; baseURL: string }
+  /** `ended`: this device was signed in until a moment ago. */
+  | { kind: "login"; baseURL: string; ended?: boolean }
   | { kind: "cloudflare-access"; baseURL: string }
   | { kind: "error"; baseURL: string; message: string };
 
@@ -144,7 +145,7 @@ function setupTokenFromURL(): string | null {
 }
 
 function setupTokenFromGlobal(): string | null {
-  const token = globalThis.__DEBRIDSTREAMER_SETUP_TOKEN__?.trim();
+  const token = globalThis.__YAWF_SETUP_TOKEN__?.trim();
   return token != null && token.length > 0 ? token : null;
 }
 
@@ -291,7 +292,13 @@ export function ServerModeGate({ children }: { children: ReactNode }) {
     if (baseURL == null) return;
     return onUnauthorized(() => {
       clearServerSession();
-      setState({ kind: "login", baseURL });
+      // Someone watching gets told why they are suddenly at the sign-in form.
+      setState((current) => ({
+        kind: "login",
+        baseURL,
+        ended:
+          current.kind === "ready" || (current.kind === "login" && current.ended === true),
+      }));
     });
   }, [baseURL]);
 
@@ -408,12 +415,14 @@ export function ServerModeGate({ children }: { children: ReactNode }) {
       </ServerSessionProvider>
     );
   }
+  const leaveServer = wayBackToLocalMode();
   if (state.kind === "loading") {
-    return <GateShell title="Connecting" copy="Checking the YAWF Stream server." baseURL={state.baseURL} />;
+    return (
+      <GateShell title="Connecting" copy="Checking the YAWF Stream server." baseURL={state.baseURL} themed />
+    );
   }
   if (state.kind === "error") {
     const offline = navigator.onLine === false;
-    const canUseLocalMode = configuredServerURLSource() === "saved";
     return (
       <GateShell
         title={offline ? "Device offline" : "Server unavailable"}
@@ -428,15 +437,8 @@ export function ServerModeGate({ children }: { children: ReactNode }) {
             : "The host may be asleep, powered off, or unavailable on this network. Keep it awake for remote streaming and check Settings > Server > Remote access when it is back online."
         }
         baseURL={state.baseURL}
-        actionLabel={canUseLocalMode ? "Use Local Mode" : undefined}
-        onAction={
-          canUseLocalMode
-            ? async () => {
-                saveServerURL(null);
-                window.location.reload();
-              }
-            : undefined
-        }
+        actionLabel={leaveServer != null ? "Use Local Mode" : undefined}
+        onAction={leaveServer != null ? async () => leaveServer() : undefined}
         onRetry={() => setAttempt((n) => n + 1)}
       />
     );
@@ -504,10 +506,15 @@ export function ServerModeGate({ children }: { children: ReactNode }) {
   return (
     <AuthForm
       title="Sign in"
-      copy="Use your YAWF Stream server profile."
+      copy={
+        state.kind === "login" && state.ended === true
+          ? "You were signed out on this device. Sign in again to carry on."
+          : "Use your YAWF Stream server profile."
+      }
       baseURL={state.baseURL}
       submitLabel="Sign in"
       includeTotp
+      onUseLocalMode={leaveServer}
       onSubmit={(payload) =>
         jsonFetch<AuthResponse>(state.baseURL, "/api/auth/login", payload).then(async (res) => {
           setCsrfToken(res.csrfToken);
@@ -520,6 +527,17 @@ export function ServerModeGate({ children }: { children: ReactNode }) {
   );
 }
 
+/** How this device can leave the server for Local Mode, when it can. */
+function wayBackToLocalMode(): (() => void) | undefined {
+  const appPages = desktopLocalModeURL();
+  if (appPages != null) return () => window.location.assign(appPages);
+  if (configuredServerURLSource() !== "saved") return undefined;
+  return () => {
+    saveServerURL(null);
+    window.location.reload();
+  };
+}
+
 function GateShell({
   title,
   copy,
@@ -528,6 +546,7 @@ function GateShell({
   actionLabel,
   onAction,
   onRetry,
+  themed = false,
 }: {
   title: string;
   copy: string;
@@ -536,6 +555,8 @@ function GateShell({
   actionLabel?: string;
   onAction?: () => Promise<void>;
   onRetry?: () => void;
+  /** Follow the saved theme instead of the dark sign-in look (see the CSS). */
+  themed?: boolean;
 }) {
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -554,8 +575,8 @@ function GateShell({
   }
 
   return (
-    <div className="server-gate">
-      <AmbientVideo name="aurora" opacity={0.32} />
+    <div className={themed ? "server-gate is-themed" : "server-gate"}>
+      {!themed && <AmbientVideo name="aurora" opacity={0.32} />}
       <div className="server-gate-card">
         <h1 className="server-gate-title">{title}</h1>
         <p className="server-gate-copy">{copy}</p>
@@ -601,6 +622,7 @@ function AuthForm({
   includeSetupToken = false,
   includeTotp = false,
   setupToken: initialSetupToken = null,
+  onUseLocalMode,
   onSubmit,
 }: {
   title: string;
@@ -611,6 +633,7 @@ function AuthForm({
   includeSetupToken?: boolean;
   includeTotp?: boolean;
   setupToken?: string | null;
+  onUseLocalMode?: () => void;
   onSubmit: (payload: {
     username: string;
     password: string;
@@ -716,6 +739,15 @@ function AuthForm({
           <button className="server-gate-button" type="submit" disabled={busy}>
             {busy ? "Please wait" : submitLabel}
           </button>
+          {onUseLocalMode != null && (
+            <button
+              className="server-gate-button server-gate-button-secondary"
+              type="button"
+              onClick={onUseLocalMode}
+            >
+              Use Local Mode
+            </button>
+          )}
         </form>
         <div className="server-gate-meta">{baseURL || window.location.origin}</div>
       </div>

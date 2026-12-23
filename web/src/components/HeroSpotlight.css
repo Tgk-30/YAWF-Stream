@@ -121,7 +121,10 @@
 .hero-featured {
   cursor: default;
   font-weight: 600;
+  /* Always over dark artwork, so it cannot follow a light theme's glass. */
   color: #fff;
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(10, 12, 22, 0.5);
   letter-spacing: 0;
 }
 .hero-meta-separator {

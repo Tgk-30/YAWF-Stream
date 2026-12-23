@@ -13,7 +13,6 @@
     max(var(--sp-xl), var(--safe-area-left));
   background: rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
 }
 
 .hl-dialog {
@@ -24,6 +23,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-md);
+}
+
+/* Solid in the light theme: light glass over the dark scrim turned grey. */
+:root[data-theme="light"] .hl-dialog {
+  background: linear-gradient(var(--glass-tint-hero), var(--glass-tint-hero)), var(--bg-2);
 }
 
 .hl-head {
@@ -153,16 +157,20 @@
   align-items: center;
   gap: var(--sp-sm);
 }
+.hl-failures {
+  margin: var(--sp-sm) 0 0;
+  padding-left: var(--sp-lg);
+  overflow-wrap: anywhere;
+}
 
 /* Inline spinner shown in the AI-generate button while a request is in flight.
- * Mirrors .detail-analysis-spinner geometry, tinted white to sit on the
- * accent-filled .btn-prominent (which uses color: #fff). */
+ * Mirrors .detail-analysis-spinner geometry, tinted by the button's text. */
 .hl-spinner {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #fff;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
   animation: hl-spin 0.7s linear infinite;
   flex: 0 0 auto;
 }

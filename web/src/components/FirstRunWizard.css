@@ -1,5 +1,8 @@
 /* Persona first-run wizard - a centered glass card over the app background. */
 
+.first-run-layer:focus {
+  outline: none;
+}
 .first-run {
   position: fixed;
   inset: 0;
@@ -19,7 +22,6 @@
     radial-gradient(120% 120% at 50% 0%, rgba(var(--accent-rgb), 0.16), transparent 60%),
     rgba(6, 8, 14, 0.55);
   backdrop-filter: blur(20px) saturate(120%);
-  -webkit-backdrop-filter: blur(20px) saturate(120%);
   animation: firstRunFade 0.32s ease-out;
 }
 @keyframes firstRunFade {
@@ -217,8 +219,14 @@
   text-transform: uppercase;
   padding: calc(3px * var(--density-scale)) calc(8px * var(--density-scale));
   border-radius: var(--r-pill);
-  color: #fff;
+  color: var(--on-accent);
   background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+}
+/* A cautionary badge must not wear the same accent as "Recommended". */
+.first-run-choice-badge.is-caution {
+  color: var(--text-primary);
+  background: rgba(var(--warning-rgb), 0.16);
+  box-shadow: inset 0 0 0 1px rgba(var(--warning-rgb), 0.55);
 }
 .first-run-choice-title {
   font-size: 0.9375rem;
@@ -266,6 +274,16 @@
   justify-content: flex-end;
   gap: var(--sp-sm);
   margin-top: var(--sp-md);
+}
+/* Wrapped lines stay beside the checkbox instead of running under it. */
+.first-run-quick-ack > span {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-sm);
+}
+.first-run-quick-ack input {
+  flex: none;
+  margin-top: 0.2em;
 }
 .first-run-primary,
 .first-run-secondary {
@@ -318,6 +336,10 @@
   width: min(680px, 100%);
 }
 
+html[data-tv-mode="true"] .server-setup-card .first-run-skip {
+  margin-bottom: var(--sp-sm);
+}
+
 .server-setup-progress {
   display: flex;
   list-style: none;
@@ -355,7 +377,7 @@
 }
 .server-setup-progress-dot.is-active .server-setup-progress-num {
   background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
-  color: #fff;
+  color: var(--on-accent);
   border-color: transparent;
 }
 .server-setup-progress-dot.is-done .server-setup-progress-num {
@@ -425,7 +447,7 @@
 .server-setup-fields .first-run-field select {
   margin-bottom: calc(2px * var(--density-scale));
   width: 100%;
-  border-radius: var(--r-md);
+  border-radius: var(--r-sm);
   border: 0.75px solid var(--glass-border);
   background: var(--glass-tint-control, rgba(255, 255, 255, 0.06));
   color: var(--text-primary);

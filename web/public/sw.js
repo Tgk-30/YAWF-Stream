@@ -1,4 +1,4 @@
-// DebridStreamer service worker - app-shell offline support.
+// YAWF Stream service worker - app-shell offline support.
 //
 // Strategy:
 //  - Hashed, immutable build assets (/assets/*): cache-first (instant,
@@ -8,7 +8,7 @@
 //  - Navigations: network-first, falling back to the cached shell when offline.
 //  - Everything else same-origin: network-first with runtime caching.
 //  - NEVER touch the API or the stream proxy, or the server-mode shim.
-const CACHE_NAME = "debridstreamer-shell-v3";
+const CACHE_NAME = "yawf-stream-shell-v4";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -47,6 +47,26 @@ function cachePut(request, response) {
   });
 }
 
+// A page that is closing or reloading can't finish its own requests, so it asks
+// the worker to tell the server to stop converting the film it was playing.
+const STOP_CONVERTING = /\/api\/stream\/[A-Za-z0-9_-]{1,120}\/transcode\/release$/;
+self.addEventListener("message", (event) => {
+  const message = event.data;
+  if (message == null || message.type !== "yawf:stop-converting") return;
+  const url = new URL(String(message.url), self.location.origin);
+  if (url.origin !== self.location.origin || !STOP_CONVERTING.test(url.pathname) || url.search !== "") return;
+  event.waitUntil(
+    fetch(url.href, {
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+      redirect: "error",
+      headers: { "content-type": "application/json", "x-csrf-token": String(message.csrf) },
+      body: JSON.stringify({ generation: String(message.generation), closed: true }),
+    }).catch(() => undefined),
+  );
+});
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
@@ -56,6 +76,10 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/api/")) return;
   if (url.pathname.startsWith("/stream/")) return;
   if (url.pathname === "/server-mode.js") return;
+  // The native Android TV app owns its startup retry and offline screen. Let
+  // its first document load straight from the network; browsers keep the
+  // offline shell and the TV still reuses the cached hashed assets.
+  if (request.mode === "navigate" && url.pathname === "/tv" && url.search === "?native_tv=1") return;
 
   // Hashed immutable assets are safe to retain cache-first.
   if (url.pathname.startsWith("/assets/")) {

@@ -1,5 +1,14 @@
-import type { Dispatch, SetStateAction } from "react";
+import {
+  useEffect,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
+import QRCode from "qrcode";
+import { useConfirm } from "../../components/useConfirm";
 import type { RequestRecord } from "../../lib/serverApi";
+import { auditActionLabel } from "./auditActionLabel";
 
 export type ServerRole = "owner" | "admin" | "member" | "restricted";
 
@@ -203,13 +212,6 @@ function credentialProviderLabel(provider: CredentialProvider): string {
   );
 }
 
-function auditActionLabel(action: string): string {
-  return action
-    .split(".")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
 function sessionUserAgentLabel(userAgent: string | null): string {
   if (userAgent == null || userAgent.trim().length === 0) return "Unknown device";
   const value = userAgent.toLowerCase();
@@ -220,6 +222,42 @@ function sessionUserAgentLabel(userAgent: string | null): string {
   if (value.includes("windows")) return "Windows";
   if (value.includes("linux")) return "Linux";
   return userAgent.slice(0, 72);
+}
+
+/** The first rows of a list, and a button for the rest, so a long one does not
+ *  push the cards after it thousands of pixels down the page. */
+export function ShortList<T>({
+  items,
+  noun,
+  limit = 5,
+  children,
+}: {
+  items: readonly T[];
+  /** What the rows are, as in "Show all 27 links". */
+  noun: string;
+  limit?: number;
+  children: (item: T) => ReactNode;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  // Hiding a single row would only swap it for a button of the same size.
+  const long = items.length > limit + 1;
+  return (
+    <>
+      <div className="settings-usage-list">
+        {(long && !showAll ? items.slice(0, limit) : items).map(children)}
+      </div>
+      {long && (
+        <button
+          type="button"
+          className="chip settings-list-more"
+          aria-expanded={showAll}
+          onClick={() => setShowAll((open) => !open)}
+        >
+          {showAll ? "Show fewer" : `Show all ${items.length} ${noun}`}
+        </button>
+      )}
+    </>
+  );
 }
 
 interface ServerAuditPanelProps {
@@ -307,8 +345,8 @@ export function ServerAuditPanel({ events }: ServerAuditPanelProps) {
       {events.length === 0 ? (
         <p className="settings-hint t-secondary">No recent audit events.</p>
       ) : (
-        <div className="settings-usage-list">
-          {events.map((event) => {
+        <ShortList items={events} noun="events" limit={8}>
+          {(event) => {
             const actor =
               event.actorDisplayName ?? event.actorUsername ?? "System";
             const target =
@@ -327,8 +365,8 @@ export function ServerAuditPanel({ events }: ServerAuditPanelProps) {
                 </span>
               </div>
             );
-          })}
-        </div>
+          }}
+        </ShortList>
       )}
     </div>
   );
@@ -527,19 +565,19 @@ export function ActiveStreamsPanel({
   return (
     <div className="settings-source glass-rest">
       <div className="settings-sources-head">
-        <span className="settings-sources-title">Revocable stream access</span>
-        <span className="chip">{streams.length} shown</span>
+        <span className="settings-sources-title">Stream links</span>
+        <span className="chip">{streams.length} valid</span>
       </div>
       <p className="settings-hint t-secondary">
-        A finished transfer can still be used for replay or seeking until its link expires.
-        Terminate access to stop future requests; already buffered video may continue.
-        {streams.length === 100 && " Showing the latest 100 valid grants. Terminating one reveals older grants."}
+        Each film someone plays gets its own link, which keeps working for replays until it expires.
+        Terminate one to stop it. Video that has already loaded may keep playing for a moment.
+        {streams.length === 100 && " These are the latest 100. Terminating one reveals an older one."}
       </p>
       {streams.length === 0 ? (
           <p className="settings-hint t-secondary">No valid stream links.</p>
       ) : (
-        <div className="settings-usage-list">
-          {streams.map((stream) => (
+        <ShortList items={streams} noun="links">
+          {(stream) => (
             <div key={stream.id} className="settings-usage-row">
               <span>
                 <strong>{stream.title ?? "Stream session"}</strong>
@@ -568,8 +606,8 @@ export function ActiveStreamsPanel({
                 </button>
               </span>
             </div>
-          ))}
-        </div>
+          )}
+        </ShortList>
       )}
     </div>
   );
@@ -580,6 +618,7 @@ export function RequestQueuePanel({
   onApprove,
   onDeny,
 }: RequestQueuePanelProps) {
+  const [ask, question] = useConfirm();
   return (
     <div className="settings-source glass-rest">
       <div className="settings-sources-head">
@@ -615,13 +654,19 @@ export function RequestQueuePanel({
                   type="button"
                   className="chip"
                   onClick={() => {
-                    const reason = window.prompt(
-                      "Reason for denying (optional):",
-                      "",
-                    );
-                    // Cancel leaves the request untouched; OK (even empty) denies.
-                    if (reason == null) return;
-                    onDeny(request.id, reason);
+                    void ask({
+                      title: "Deny this request?",
+                      body: (
+                        <>
+                          <strong>{request.preview.title}</strong>, asked for by{" "}
+                          {request.requestedByDisplayName ?? "someone"}.
+                        </>
+                      ),
+                      note: "Reason (optional)",
+                      action: "Deny request",
+                    }).then((reason) => {
+                      if (reason != null) onDeny(request.id, reason);
+                    });
                   }}
                 >
                   Deny
@@ -631,6 +676,7 @@ export function RequestQueuePanel({
           ))}
         </div>
       )}
+      {question}
     </div>
   );
 }
@@ -650,6 +696,7 @@ export function PasswordPanel({
       <div className="settings-source-row">
         <input
           type="password"
+          autoComplete="current-password"
           value={draft.currentPassword}
           onChange={(event) =>
             onDraftChange((current) => ({
@@ -663,6 +710,7 @@ export function PasswordPanel({
       <div className="settings-source-row">
         <input
           type="password"
+          autoComplete="new-password"
           value={draft.newPassword}
           onChange={(event) =>
             onDraftChange((current) => ({
@@ -674,6 +722,7 @@ export function PasswordPanel({
         />
         <input
           type="password"
+          autoComplete="new-password"
           value={draft.confirmPassword}
           onChange={(event) =>
             onDraftChange((current) => ({
@@ -702,6 +751,9 @@ export function SessionsPanel({
   onRevokeAll,
 }: SessionsPanelProps) {
   const activeSessions = sessions.filter((session) => session.active);
+  // This device first, then the others still signed in, then the ended ones.
+  const rank = (session: ServerSessionEntry) => (session.current ? 0 : session.active ? 1 : 2);
+  const ordered = [...sessions].sort((a, b) => rank(a) - rank(b));
   return (
     <div className="settings-source glass-rest">
       <div className="settings-sources-head">
@@ -718,8 +770,8 @@ export function SessionsPanel({
       {sessions.length === 0 ? (
         <p className="settings-hint t-secondary">No sessions found.</p>
       ) : (
-        <div className="settings-usage-list">
-          {sessions.map((session) => (
+        <ShortList items={ordered} noun="devices">
+          {(session) => (
             <div key={session.id} className="settings-usage-row">
               <span>
                 <strong>{sessionUserAgentLabel(session.userAgent)}</strong>
@@ -747,10 +799,40 @@ export function SessionsPanel({
                 )}
               </span>
             </div>
-          ))}
-        </div>
+          )}
+        </ShortList>
       )}
     </div>
+  );
+}
+
+/** The setup link as a picture for the phone's camera. Drawn on this device:
+ *  the key in it goes nowhere else. */
+function SetupQrCode({ url }: { url: string }) {
+  const [image, setImage] = useState<string | null>(null);
+  useEffect(() => {
+    let left = false;
+    setImage(null);
+    QRCode.toDataURL(url, { width: 180, margin: 1, color: { dark: "#111827", light: "#ffffff" } })
+      .then((dataURL) => {
+        if (!left) setImage(dataURL);
+      })
+      .catch(() => {
+        // The key can still be typed in.
+      });
+    return () => {
+      left = true;
+    };
+  }, [url]);
+  if (image == null) return null;
+  return (
+    <img
+      className="settings-totp-qr"
+      src={image}
+      width={180}
+      height={180}
+      alt="QR code for your authenticator app"
+    />
   );
 }
 
@@ -787,10 +869,14 @@ export function TotpPanel({
       {!status.enabled && enrollment != null && (
         <div className="settings-fields">
           <p className="settings-hint t-secondary">
-            Add this key to your authenticator app, then enter its current code.
+            Scan this with the authenticator app on your phone, or type the key in. Then enter the
+            code the app shows.
           </p>
-          <code className="settings-server-code">{enrollment.secret}</code>
-          <a className="chip" href={enrollment.otpauthUrl}>Open authenticator app</a>
+          <SetupQrCode url={enrollment.otpauthUrl} />
+          <code className="settings-server-code">
+            {enrollment.secret.match(/.{1,4}/g)?.join(" ") ?? enrollment.secret}
+          </code>
+          <a className="chip" href={enrollment.otpauthUrl}>Open the app on this device</a>
           <input
             inputMode="numeric"
             maxLength={6}

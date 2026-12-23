@@ -31,6 +31,7 @@ import {
   Share2,
   SkipForward,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Star,
   ThumbsDown,
@@ -69,6 +70,7 @@ export type IconName =
   | "share"
   | "captions"
   | "cast"
+  | "phone"
   | "audio"
   | "check"
   | "copy"
@@ -122,6 +124,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   share: Share2,
   captions: Captions,
   cast: Cast,
+  phone: Smartphone,
   audio: AudioLines,
   check: Check,
   help: CircleHelp,

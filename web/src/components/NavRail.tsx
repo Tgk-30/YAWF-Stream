@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Views/Shell/NavRail.swift.
+// Port of Sources/YAWFStream/Views/Shell/NavRail.swift.
 //
 // Breakpoint-aware primary navigation: compact rail on tablets, labeled rail on
 // wide desktop, and a five-item bottom bar on phones with a More drawer.
@@ -11,6 +11,7 @@ import { useSimpleMode } from "../store/AppStore";
 import type { LocalProfile } from "../storage/ProfileRegistry";
 import { isImageAvatar } from "../data/profileAvatars";
 import {
+  useIsKidProfile,
   useServerProfiles,
   useServerSession,
 } from "../lib/ServerSessionContext";
@@ -30,11 +31,20 @@ const SIMPLE_MODE_HIDDEN: ReadonlySet<string> = new Set([
   "calendar",
 ]);
 
+// The server refuses these on a kids profile, which only browses titles within
+// its age limit.
+const KID_HIDDEN: ReadonlySet<string> = new Set(["search", "assistant", "calendar"]);
+
+/** The modes that decide which screens exist. */
+export interface ScreenModes {
+  serverMode: boolean;
+  simpleMode: boolean;
+  isKid?: boolean;
+}
+
 /** True when a screen is hidden from the nav under the current modes. */
-export function isScreenHidden(
-  id: ScreenId,
-  opts: { serverMode: boolean; simpleMode: boolean },
-): boolean {
+export function isScreenHidden(id: ScreenId, opts: ScreenModes): boolean {
+  if (opts.isKid === true && KID_HIDDEN.has(id)) return true;
   if (opts.serverMode && SERVER_MODE_HIDDEN.has(id)) return true;
   if (opts.simpleMode && SIMPLE_MODE_HIDDEN.has(id)) return true;
   return false;
@@ -53,7 +63,7 @@ export function shouldShowProfileSwitch(opts: {
 /** Pure, testable nav filter for the current modes. */
 export function visibleNavItems(
   items: readonly RailItem[],
-  opts: { serverMode: boolean; simpleMode: boolean },
+  opts: ScreenModes,
 ): RailItem[] {
   return items.filter((item) => !isScreenHidden(item.id, opts));
 }
@@ -180,6 +190,9 @@ interface NavRailProps {
   calendarBadgeCount?: number;
   /** Resolved interface locale used for navigation labels. */
   interfaceLocale?: string;
+  /** The TV app's "Phone remote" entry, which shows the pairing code. Absent
+   *  everywhere else, so the entry only appears on TVs. */
+  onShowPhoneRemote?: () => void;
 }
 
 export function shouldRenderNavGroup(
@@ -219,6 +232,7 @@ export function NavRail({
   calendarBadgeCount = 0,
   inert = false,
   interfaceLocale = "en",
+  onShowPhoneRemote,
 }: NavRailProps) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreSheetRef = useModalA11y<HTMLDivElement>(
@@ -251,6 +265,7 @@ export function NavRail({
   const serverMode = isServerMode();
   const simpleMode = useSimpleMode();
   const session = useServerSession();
+  const isKid = useIsKidProfile();
   const profiles = useServerProfiles();
   const navCustom = { order: navOrder, hidden: navHidden };
   const localize = (item: RailItem): RailItem => ({
@@ -268,11 +283,11 @@ export function NavRail({
   });
   const navItems = visibleNavItems(
     applyNavCustomization(NAV_ITEMS, navCustom),
-    { serverMode, simpleMode },
+    { serverMode, simpleMode, isKid },
   ).map(localize);
   const moreItems = visibleNavItems(
     applyNavCustomization(MOBILE_MORE_ITEMS, navCustom),
-    { serverMode, simpleMode },
+    { serverMode, simpleMode, isKid },
   ).map(localize);
   const moreSelected = moreItems.some((item) => item.id === selected);
   // Show the switcher only in Server Mode with a handler AND more than one
@@ -299,6 +314,7 @@ export function NavRail({
     <nav
       className="nav-rail"
       aria-label="Primary"
+      lang={interfaceLocale}
       ref={(element) => element?.toggleAttribute("inert", inert)}
     >
       <button
@@ -330,7 +346,9 @@ export function NavRail({
       {GROUPS.filter((group) => shouldRenderNavGroup(group, navItems, showProfileSwitch)).map(
         (group) => (
         <div key={group} className="nav-rail-section" data-group={group}>
-          <div className="nav-rail-group-label">{group}</div>
+          <div className="nav-rail-group-label">
+            {translate(interfaceLocale, `nav.group.${group.toLowerCase()}` as Parameters<typeof translate>[1], group)}
+          </div>
           {group === "Account" && showProfileSwitch && (
             <button
               type="button"
@@ -358,7 +376,24 @@ export function NavRail({
                   )}
                 </span>
               </span>
-              <span className="nav-rail-label">Switch</span>
+              <span className="nav-rail-label">{translate(interfaceLocale, "nav.switch", "Switch")}</span>
+            </button>
+          )}
+          {group === "Account" && onShowPhoneRemote != null && (
+            <button
+              type="button"
+              className="nav-rail-btn"
+              data-mobile="false"
+              onClick={() => {
+                setMoreOpen(false);
+                onShowPhoneRemote();
+              }}
+              title="Phone remote"
+            >
+              <span className="nav-rail-icon">
+                <Icon name="phone" size={20} />
+              </span>
+              <span className="nav-rail-label">{translate(interfaceLocale, "nav.phoneRemote", "Remote")}</span>
             </button>
           )}
           {navItems.filter((item) => item.group === group).map((item) => (
@@ -387,7 +422,7 @@ export function NavRail({
         <span className="nav-rail-icon">
           <Icon name="more" size={20} filled={moreSelected} />
         </span>
-        <span className="nav-rail-label">More</span>
+        <span className="nav-rail-label">{translate(interfaceLocale, "nav.more", "More")}</span>
       </button>
 
       {moreOpen && (
@@ -401,7 +436,7 @@ export function NavRail({
           tabIndex={-1}
         >
           <div className="nav-rail-more-head">
-            <span>More</span>
+            <span>{translate(interfaceLocale, "nav.more", "More")}</span>
             <button
               type="button"
               className="nav-rail-more-close"

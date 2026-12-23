@@ -149,15 +149,15 @@ export function BrowserUpdateBanner({
   return (
     <aside className="browser-update-banner" role="status" aria-live="polite">
       <div className="browser-update-banner-body">
-        <strong>Different web app build available</strong>
+        <strong>An app update is ready</strong>
         <p>
-          Web version {currentVersion} is open. The server is offering a different app build.
-          Save any unsaved changes before updating. Reloading does not clear saved profiles or offline files.
+          Updating reloads this page, so save any changes first. You stay signed in, and nothing
+          you saved is lost. You&rsquo;re on version {currentVersion}.
         </p>
         {status != null && <span className="browser-update-banner-status">{status}</span>}
       </div>
       <div className="browser-update-banner-actions">
-        <button type="button" className="btn btn-primary" disabled={applying} onClick={applyUpdate}>
+        <button type="button" className="btn btn-prominent" disabled={applying} onClick={applyUpdate}>
           {applying ? "Preparing…" : "Update app"}
         </button>
         <button

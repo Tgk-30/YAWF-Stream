@@ -1,21 +1,40 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   createTVRemoteSession,
+  fetchTVRemoteSession,
   revokeTVRemoteSession,
 } from "../lib/serverApi";
 import { isServerMode } from "../lib/serverMode";
 import {
+  acknowledgedRemoteSequence,
   setTVRemoteSession,
   useTVRemoteSession,
 } from "../lib/tvRemoteSession";
+import { useModalA11y } from "./useModalA11y";
 import "./TVRemote.css";
 
-export function TVPairingDock({ covered = false }: { covered?: boolean }) {
+const PAIRED_CHECK_MS = 2_000;
+
+/** Keeps the TV's phone-remote session alive, and shows its one-time pairing
+ *  code in a dialog when the nav rail's "Phone remote" opens it. Nothing is
+ *  drawn while it is closed, so it never sits over the TV screens. */
+export function TVPairingDock({
+  covered = false,
+  open = false,
+  onClose,
+}: {
+  covered?: boolean;
+  open?: boolean;
+  onClose: () => void;
+}) {
   const session = useTVRemoteSession();
   const [error, setError] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(true);
   const [expiredSessionId, setExpiredSessionId] = useState<string | null>(null);
+  const [pairedSessionId, setPairedSessionId] = useState<string | null>(null);
   const newCodeHintId = useId();
+  const titleId = useId();
+  const showing = open && !covered;
+  const dialogRef = useModalA11y<HTMLDivElement>(onClose, showing);
   const refreshInFlight = useRef(false);
   const pairingDeadline = session == null ? NaN : Date.parse(session.pairingExpiresAt);
   const codeExpired = session != null && (
@@ -56,70 +75,99 @@ export function TVPairingDock({ covered = false }: { covered?: boolean }) {
     return () => window.clearTimeout(timer);
   }, [codeExpired, pairingDeadline, session]);
 
+  // A server restart drops every remote session. Check this one when the
+  // dialog opens so the TV never shows a code that can no longer pair, and keep
+  // checking so it says when a phone has used the code.
   useEffect(() => {
-    if (covered) setCollapsed(true);
-  }, [covered]);
+    if (!showing || session == null) return;
+    let current = true;
+    let timer: number | undefined;
+    const check = async () => {
+      try {
+        const state = await fetchTVRemoteSession(session.id, acknowledgedRemoteSequence(session.id));
+        if (!current) return;
+        setPairedSessionId(state.paired ? session.id : null);
+      } catch (reason) {
+        if (!current) return;
+        if (reason instanceof Error && (reason as Error & { status?: number }).status === 404) {
+          setTVRemoteSession(null);
+          return;
+        }
+      }
+      timer = window.setTimeout(() => void check(), PAIRED_CHECK_MS);
+    };
+    void check();
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [session, showing]);
 
-  // Keep the session active for an already paired phone, but never draw the
-  // dock over Detail or a modal that owns input.
-  if (covered) return null;
+  // Detail, the player and other overlays own the screen: close rather than
+  // reopen over them later. The session itself stays for a paired phone.
+  useEffect(() => {
+    if (covered && open) onClose();
+  }, [covered, open, onClose]);
 
-  if (!isServerMode()) {
-    return (
-      <aside className="tv-pairing-dock glass-raised">
-        TV mode needs Server Mode. Open this screen from your YAWF Stream server.
-      </aside>
-    );
-  }
+  if (!showing) return null;
+  const paired = session != null && pairedSessionId === session.id;
 
   return (
-    <aside
-      className={`tv-pairing-dock glass-raised${collapsed ? " is-collapsed" : ""}`}
-      aria-label="Phone remote pairing"
-    >
-      <button
-        type="button"
-        className="tv-pairing-toggle"
-        onClick={() => setCollapsed((value) => !value)}
-        aria-expanded={!collapsed}
+    <div className="tv-pairing-scrim">
+      <div
+        ref={dialogRef}
+        className="tv-pairing-dock glass-raised"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
       >
-        {collapsed ? "Show phone remote code" : "Hide phone remote code"}
-      </button>
-      {!collapsed && (
-        <>
-          <span className="tv-pairing-eyebrow">Phone remote</span>
-          {session != null ? (
-            <>
-              {codeExpired ? (
-                <p role="status">The pairing code has expired.</p>
-              ) : (
-                <>
-                  <strong className="tv-pairing-code">{session.pairingCode}</strong>
-                  <p>Open <b>/remote</b> on your phone and enter this one-time code.</p>
-                </>
-              )}
-              <p id={newCodeHintId}>Creating a new code disconnects any paired phone.</p>
-              <button
-                type="button"
-                className="btn"
-                aria-describedby={newCodeHintId}
-                onClick={() => void refresh()}
-              >
-                New code
-              </button>
-            </>
-          ) : error == null ? (
-            <p>Creating a private pairing code…</p>
-          ) : (
-            <>
-              <p role="alert">{error}</p>
-              <button type="button" className="btn" onClick={() => void refresh()}>
-                Retry
-              </button>
-            </>
-          )}
-        </>
-      )}
-    </aside>
+        <h2 id={titleId} className="tv-pairing-eyebrow">Phone remote</h2>
+        {!isServerMode() ? (
+          <p>TV mode needs Server Mode. Open this screen from your YAWF Stream server.</p>
+        ) : session != null ? (
+          <>
+            {paired ? (
+              <>
+                <strong className="tv-pairing-paired" role="status">Your phone is paired</strong>
+                <p>Start a film, then use the phone to pause, skip or stop it.</p>
+              </>
+            ) : codeExpired ? (
+              <p role="status">The pairing code has expired.</p>
+            ) : (
+              <>
+                <strong className="tv-pairing-code">{session.pairingCode}</strong>
+                <p>Open <b>/remote</b> on your phone and enter this one-time code.</p>
+              </>
+            )}
+            <p id={newCodeHintId}>
+              {paired
+                ? "Pairing another phone disconnects this one."
+                : "Creating a new code disconnects any paired phone."}
+            </p>
+            <button
+              type="button"
+              className="btn"
+              aria-describedby={newCodeHintId}
+              onClick={() => void refresh()}
+            >
+              {paired ? "Pair another phone" : "New code"}
+            </button>
+          </>
+        ) : error == null ? (
+          <p>Creating a private pairing code…</p>
+        ) : (
+          <>
+            <p role="alert">{error}</p>
+            <button type="button" className="btn" onClick={() => void refresh()}>
+              Retry
+            </button>
+          </>
+        )}
+        <button type="button" className="btn tv-pairing-close" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </div>
   );
 }

@@ -15,9 +15,11 @@ import {
   type DebridRow,
 } from "../data/debridLibrary";
 import { EmptyState } from "../components/EmptyState";
+import { useConfirm } from "../components/useConfirm";
 import { Icon } from "../components/Icon";
 import { ErrorNote } from "../components/ErrorNote";
 import { Spinner } from "../components/Spinner";
+import { countOf } from "../lib/countOf";
 import { isTauri } from "../lib/tauri";
 import "./LibraryScreens.css";
 import "./DebridLibrary.css";
@@ -52,7 +54,7 @@ function formatAdded(iso: string | null): string {
 }
 
 export function DebridLibrary() {
-  const { services, navigate } = useAppStore();
+  const { services, openSettingsSection } = useAppStore();
   const { state, reload } = useDebridLibrary(services.debrid);
 
   const [query, setQuery] = useState("");
@@ -61,6 +63,7 @@ export function DebridLibrary() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [ask, question] = useConfirm();
   const [renderedRowCount, setRenderedRowCount] = useState(TABLE_PAGE_SIZE);
 
   const tauri = isTauri();
@@ -107,6 +110,20 @@ export function DebridLibrary() {
 
   async function deleteRows(rows: DebridRow[]) {
     if (services.debrid == null || rows.length === 0) return;
+    // Deleting reaches the provider account, so it is asked for by name first.
+    const one = rows.length === 1;
+    const answer = await ask({
+      title: one ? "Delete this torrent?" : `Delete ${rows.length} torrents?`,
+      body: (
+        <>
+          {one && <strong>{rows[0]!.torrent.name}</strong>}
+          {one ? " will be removed" : "They will be removed"} from your debrid
+          account, not only from this list.
+        </>
+      ),
+      action: "Delete",
+    });
+    if (answer == null) return;
     setBusy(true);
     setActionError(null);
     try {
@@ -126,7 +143,7 @@ export function DebridLibrary() {
       reload();
       if (failures.length > 0) {
         setActionError(
-          `${failures.length} item(s) could not be deleted: ${failures[0]}`,
+          `${countOf(failures.length, "item")} could not be deleted: ${failures[0]}`,
         );
       }
     } finally {
@@ -191,7 +208,7 @@ export function DebridLibrary() {
             <button
               type="button"
               className="btn btn-prominent"
-              onClick={() => navigate("settings")}
+              onClick={() => openSettingsSection("debrid")}
             >
               <Icon name="settings" size={15} />
               Open settings
@@ -440,6 +457,8 @@ export function DebridLibrary() {
           )}
         </>
       )}
+
+      {question}
 
       {dialogOpen && (
         <Suspense fallback={<Spinner variant="overlay" />}>

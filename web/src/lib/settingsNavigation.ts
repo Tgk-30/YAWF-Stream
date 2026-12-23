@@ -1,4 +1,6 @@
+/** A page in Settings. "assistant" is the AI part of the API keys page. */
 export type SettingsSection =
+  | "assistant"
   | "keys"
   | "debrid"
   | "sources"

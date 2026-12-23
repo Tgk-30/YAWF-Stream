@@ -311,9 +311,9 @@ describe("ProfilePicker edit mode", () => {
     await user.click(screen.getByRole("button", { name: "Manage profiles" }));
     await user.click(screen.getByRole("button", { name: "Set PIN for Alice" }));
 
-    expect(
-      screen.getByText("A household gate - it asks for a PIN to switch into this profile. It is not encryption and does not protect your data files."),
-    ).toBeInTheDocument();
+    const copy = screen.getByText(/The app asks for this PIN before anyone can switch to/);
+    expect(copy).toHaveTextContent("Alice");
+    expect(copy).toHaveTextContent("doesn't encrypt anything");
     await user.type(screen.getByLabelText("New PIN (4-6 digits)"), "1234");
     await user.type(screen.getByLabelText("Confirm PIN"), "1234");
     await user.click(screen.getByRole("button", { name: "Set PIN" }));

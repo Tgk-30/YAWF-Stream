@@ -152,7 +152,7 @@ describe("InstallPrompt", () => {
     deviceKindMock.mockReturnValue("ios");
     render(<InstallPrompt onDismiss={() => {}} />);
     expect(screen.getByText("Install YAWF Stream")).toBeInTheDocument();
-    expect(screen.getByText(/Tap the Share button/)).toBeInTheDocument();
+    expect(screen.getByText(/^Tap Share/)).toBeInTheDocument();
     expect(screen.getByText("Add to Home Screen")).toBeInTheDocument();
     // No one-tap install on iOS - Safari has no beforeinstallprompt.
     expect(

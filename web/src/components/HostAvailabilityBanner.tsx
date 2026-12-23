@@ -47,9 +47,10 @@ export function HostAvailabilityBanner() {
         message:
           error instanceof DOMException && error.name === "AbortError"
             ? "The server did not respond before the connection timed out."
-            : error instanceof Error
+            : error instanceof Error && !(error instanceof TypeError)
               ? error.message
-              : "The server could not be reached.",
+              : // The browser's own words here are "Failed to fetch".
+                "The server could not be reached.",
       });
     } finally {
       window.clearTimeout(timeout);

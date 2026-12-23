@@ -87,6 +87,8 @@ describe("TraktConnectDialog", () => {
     await flush();
 
     expect(auth.startDeviceAuth).toHaveBeenCalledWith("client");
+    // Over the page: inside the settings card, its glass blur confined it.
+    expect(screen.getByRole("dialog").parentElement?.parentElement).toBe(document.body);
     expect(screen.getByLabelText("Trakt device code")).toHaveTextContent("ABCD-EFGH");
     expect(screen.getByRole("link", { name: "https://trakt.tv/activate" })).toHaveAttribute(
       "href",
@@ -329,7 +331,7 @@ describe("TraktConnectDialog", () => {
 
   it("forwards outside click to onClose and keeps close button behavior explicit", async () => {
     const onClose = vi.fn();
-    const { container } = render(
+    render(
       <TraktConnectDialog
         clientId="client"
         clientSecret="secret"
@@ -344,7 +346,7 @@ describe("TraktConnectDialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeInTheDocument();
 
-    const backdrop = container.querySelector(".trakt-connect-backdrop");
+    const backdrop = document.querySelector(".trakt-connect-backdrop");
     expect(backdrop).toBeTruthy();
     fireEvent.click(backdrop!);
     expect(onClose).toHaveBeenCalledTimes(2);

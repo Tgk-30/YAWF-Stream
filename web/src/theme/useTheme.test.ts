@@ -142,6 +142,17 @@ describe("useTheme", () => {
     expect(root.style.getPropertyValue("--accent-secondary-rgb")).toBe("140, 133, 250");
   });
 
+  it("deepens a named accent for the light theme and restores it for a dark one", () => {
+    const root = document.documentElement;
+    const { rerender } = renderHook((props) => useTheme(props), {
+      initialProps: settings({ appearanceAccent: "amber", theme: "light" }),
+    });
+    expect(root.style.getPropertyValue("--accent")).toBe("rgb(140, 84, 8)");
+    expect(root.style.getPropertyValue("--accent-rgb")).toBe("140, 84, 8");
+    rerender(settings({ appearanceAccent: "amber", theme: "midnight" }));
+    expect(root.style.getPropertyValue("--accent")).toBe("rgb(250, 184, 92)");
+  });
+
   it("computes the three glass-blur vars from appearanceBlur (clamped)", () => {
     renderHook(() => useTheme(settings({ appearanceBlur: 20 })));
     const root = document.documentElement;

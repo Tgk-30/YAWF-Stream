@@ -27,7 +27,9 @@ import {
 import { testDebridToken, testOmdbKey, testTmdbKey } from "../lib/onboardingValidation";
 import { ensureDefaultProfile } from "../storage/ProfileRegistry";
 import { Icon, type IconName } from "./Icon";
+import { useModalA11y } from "./useModalA11y";
 import { useDirectTorrentAvailable } from "../lib/ServerSessionContext";
+import "./Select.css";
 import "./FirstRunWizard.css";
 
 interface Persona {
@@ -76,7 +78,15 @@ const PERSONAS: Persona[] = [
   },
 ];
 
-/** Validate a web destination and add HTTPS when the user typed a bare host. */
+/** How long to wait for a typed server address to open. */
+const SERVER_OPEN_TIMEOUT_MS = 8_000;
+
+/** A name or address that only works at home. Nobody can get a certificate for
+ * one, so a server there answers on plain HTTP. */
+const HOME_HOST =
+  /^(?:localhost|[^.:[\]]+|.+\.(?:local|lan|home|internal|home\.arpa)|(?:(?:127|10)\.\d+|192\.168|169\.254|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d+\.\d+|\[(?:::1|f[cd][\da-f:]+|fe80:[\da-f:]+)\])$/i;
+
+/** Validate a web destination. A bare address gets HTTPS, or HTTP at home. */
 function normalizeServerDestination(raw: string): string | null {
   const value = raw.trim();
   if (value.length === 0) return null;
@@ -94,8 +104,11 @@ function normalizeServerDestination(raw: string): string | null {
     }
   }
 
-  const destination = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+  let destination = /^https?:\/\//i.test(value) ? value : `https://${value}`;
   try {
+    if (destination !== value && HOME_HOST.test(new URL(destination).hostname)) {
+      destination = `http://${value}`;
+    }
     const parsed = new URL(destination);
     if (
       (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
@@ -132,30 +145,78 @@ interface CompletionRetry {
   onSuccess: () => void;
 }
 
-export function FirstRunWizard({
-  onDone,
-  forced = false,
-}: {
+type WizardStep =
+  | "choose"
+  | "connect"
+  | "quick"
+  | "host"
+  | "catalog"
+  | "streaming"
+  | "ai"
+  | "skip-confirm";
+
+/** Where Escape and Back lead from each step, as its own Back button does. */
+const PREVIOUS_STEP: Partial<Record<WizardStep, WizardStep>> = {
+  connect: "choose",
+  quick: "choose",
+  host: "choose",
+  catalog: "choose",
+  streaming: "catalog",
+  ai: "streaming",
+  "skip-confirm": "choose",
+};
+
+interface FirstRunWizardProps {
   onDone: () => void;
   /** Mandatory mode: the launch found no catalog key or no debrid token.
    * Skipping is hidden, while Quick setup remains an explicit acknowledged
    * escape that records the user's choice not to configure credentials. */
   forced?: boolean;
+}
+
+export function FirstRunWizard({
+  onClose,
+  ...props
+}: FirstRunWizardProps & {
+  /** Set when setup opens over the running app. It is then a dialog: Tab stays
+   *  in it, and Escape or Back leaves it a step at a time. */
+  onClose?: () => void;
 }) {
-  const { settings, services, updateSettings, navigate } = useAppStore();
+  const [step, setStep] = useState<WizardStep>("choose");
+  const ref = useModalA11y<HTMLDivElement>(() => {
+    const previous = PREVIOUS_STEP[step];
+    if (previous != null) setStep(previous);
+    else onClose?.();
+  }, onClose != null);
+  const steps = <FirstRunSteps {...props} step={step} setStep={setStep} />;
+  if (onClose == null) return steps;
+  return (
+    <div
+      ref={ref}
+      className="first-run-layer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Set up YAWF Stream"
+      tabIndex={-1}
+    >
+      {steps}
+    </div>
+  );
+}
+
+function FirstRunSteps({
+  onDone,
+  forced = false,
+  step,
+  setStep,
+}: FirstRunWizardProps & {
+  step: WizardStep;
+  setStep: (step: WizardStep) => void;
+}) {
+  const { settings, services, updateSettings, navigate, openSettingsSection } = useAppStore();
   const directTorrentAvailable = useDirectTorrentAvailable();
   // Match Settings and the native server bridge, not a desktop-shaped browser UA.
   const desktopHostAvailable = isDesktopTauri();
-  const [step, setStep] = useState<
-    | "choose"
-    | "connect"
-    | "quick"
-    | "host"
-    | "catalog"
-    | "streaming"
-    | "ai"
-    | "skip-confirm"
-  >("choose");
   // Debrid entry carried from the streaming step into the optional AI step, so
   // both land in the single final settings write.
   const [collectedDebrid, setCollectedDebrid] = useState<DebridTokenEntry | null>(
@@ -262,7 +323,8 @@ export function FirstRunWizard({
     });
     await persistCompletion([markOnboardingComplete], () => {
       // Advanced and host asked for Settings, land them there once keys are in.
-      if (exitPersona !== "device") navigate("settings");
+      if (exitPersona === "host") openSettingsSection("install");
+      else if (exitPersona !== "device") navigate("settings");
       onDone();
     });
   }
@@ -359,8 +421,9 @@ export function FirstRunWizard({
             setStep("catalog");
             return;
           }
-          void finish(true, () => navigate("settings"));
+          void finish(true, () => openSettingsSection("install"));
         }}
+        forced={forced}
       />
     );
   }
@@ -441,7 +504,13 @@ export function FirstRunWizard({
                 <span className="first-run-choice-head">
                   <span className="first-run-choice-title">{p.title}</span>
                   {p.badge != null && (
-                    <span className="first-run-choice-badge">{p.badge}</span>
+                    <span
+                      className={
+                        "first-run-choice-badge" + (p.recommended ? "" : " is-caution")
+                      }
+                    >
+                      {p.badge}
+                    </span>
                   )}
                 </span>
                 <span className="first-run-choice-copy">{p.copy}</span>
@@ -733,7 +802,7 @@ function CatalogStep({
           </button>
         )}
         <p className="first-run-footnote">
-          You can add or change either key any time in Settings → Keys.
+          You can add or change either key any time in Settings → API keys.
         </p>
       </div>
     </div>
@@ -1098,30 +1167,40 @@ function ConnectStep({
   const [error, setError] = useState<string | null>(null);
   const completionSaved = useRef(false);
   const attemptedNavigationOrigin = useRef<string | null>(null);
+  const openTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const recoverPersistedNavigation = (event: PageTransitionEvent) => {
-      const attemptedOrigin = attemptedNavigationOrigin.current;
-      if (!event.persisted || attemptedOrigin == null) return;
-
-      attemptedNavigationOrigin.current = null;
-      setBusy(false);
-
-      const followed = followServerURL();
-      if (followed == null) return;
-      try {
-        if (new URL(followed).origin === attemptedOrigin) {
-          saveServerURL(followed, { follow: false });
-        }
-      } catch {
-        // A malformed or replaced bookmark is not owned by this navigation.
-      }
+      if (event.persisted) releaseNavigation();
     };
 
     globalThis.addEventListener("pageshow", recoverPersistedNavigation);
-    return () =>
+    return () => {
       globalThis.removeEventListener("pageshow", recoverPersistedNavigation);
+      window.clearTimeout(openTimer.current);
+    };
   }, []);
+
+  /** Back on this page after trying to leave it: allow another try, and don't
+   * open that server at the next start. */
+  function releaseNavigation(): boolean {
+    window.clearTimeout(openTimer.current);
+    const attemptedOrigin = attemptedNavigationOrigin.current;
+    if (attemptedOrigin == null) return false;
+
+    attemptedNavigationOrigin.current = null;
+    setBusy(false);
+
+    try {
+      const followed = followServerURL();
+      if (followed != null && new URL(followed).origin === attemptedOrigin) {
+        saveServerURL(followed, { follow: false });
+      }
+    } catch {
+      // A malformed or replaced bookmark is not owned by this navigation.
+    }
+    return true;
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -1148,6 +1227,15 @@ function ConnectStep({
         saveServerURL(destinationOrigin, { follow: true });
         attemptedNavigationOrigin.current = destinationOrigin;
         globalThis.location.assign(destination);
+        // The desktop app shows no error page. When nothing answers it simply
+        // stays here, so say so.
+        openTimer.current = window.setTimeout(() => {
+          if (!releaseNavigation()) return;
+          window.stop();
+          setError(
+            "That server didn't answer. Check the address and that the server is running.",
+          );
+        }, SERVER_OPEN_TIMEOUT_MS);
       } catch {
         attemptedNavigationOrigin.current = null;
         setError("Couldn't open that server. Check the address and try again.");
@@ -1209,7 +1297,15 @@ function ConnectStep({
   );
 }
 
-function HostStep({ onBack, onContinue }: { onBack: () => void; onContinue: () => void }) {
+function HostStep({
+  forced,
+  onBack,
+  onContinue,
+}: {
+  forced?: boolean;
+  onBack: () => void;
+  onContinue: () => void;
+}) {
   const desktop = isDesktopTauri();
   return (
     <div className="first-run">
@@ -1217,7 +1313,11 @@ function HostStep({ onBack, onContinue }: { onBack: () => void; onContinue: () =
         <h1 className="first-run-title">Host for your household</h1>
         <p className="first-run-sub">
           {desktop
-            ? "This computer can serve YAWF Stream to your other devices. Open Settings → Install & setup to start hosting and get a link + QR code to share."
+            ? `This computer can serve YAWF Stream to your other devices. ${
+                forced
+                  ? "First add this computer's own keys. Settings then opens at Install & setup, where you start hosting and get a link + QR code to share."
+                  : "Open Settings → Install & setup to start hosting and get a link + QR code to share."
+              }`
             : "Hosting runs in the released macOS and Linux desktop apps or via Docker on a server. Windows remains held until its signing gate passes."}
         </p>
         <div className="first-run-actions">
@@ -1225,7 +1325,7 @@ function HostStep({ onBack, onContinue }: { onBack: () => void; onContinue: () =
             Back
           </button>
           <button type="button" className="first-run-primary" onClick={onContinue}>
-            Open Settings
+            {forced ? "Continue" : "Open Settings"}
           </button>
         </div>
       </div>

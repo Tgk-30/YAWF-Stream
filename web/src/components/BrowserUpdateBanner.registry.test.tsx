@@ -46,7 +46,7 @@ it.each(["detail-player", "detail-player-sources", "local-player"])("blocks same
   const original = window.history.state;
   await show();
   try {
-    window.history.replaceState({ debridStreamerNavigation: 1, depth: 1, route: "discover", browseContext: null,
+    window.history.replaceState({ yawfStreamNavigation: 1, depth: 1, route: "discover", browseContext: null,
       detailItem: { id: "fixture", type: "movie", title: "Fixture" }, layer,
       localFilePlayer: layer === "local-player" ? { path: "fixture.mp4", title: "Fixture" } : null }, "");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Update app" })); await Promise.resolve(); });
@@ -60,7 +60,7 @@ it("blocks owned navigation committed to history during deferred preparation", a
   await show(); fireEvent.click(screen.getByRole("button", { name: "Update app" }));
   await waitFor(() => expect(prepare).toHaveBeenCalledTimes(1));
   try {
-    window.history.replaceState({ debridStreamerNavigation: 1, depth: 1, route: "discover", browseContext: null,
+    window.history.replaceState({ yawfStreamNavigation: 1, depth: 1, route: "discover", browseContext: null,
       detailItem: { id: "fixture", type: "movie", title: "Fixture" }, layer: "detail-player", localFilePlayer: null }, "");
     await act(async () => release());
     expect(reload).not.toHaveBeenCalled();

@@ -226,8 +226,13 @@ describe("Library - folders + grid filtering", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Action" })).toBeInTheDocument();
 
+    expect(screen.getByRole("button", { name: "All saved" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Sci-Fi" })).toHaveAttribute("aria-pressed", "false");
+
     // Selecting "Sci-Fi" narrows to that folder's entries.
     await userEvent.click(screen.getByRole("button", { name: "Sci-Fi" }));
+    expect(screen.getByRole("button", { name: "Sci-Fi" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "All saved" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByText("card:Blade Runner")).toBeInTheDocument();
     expect(screen.queryByText("card:Die Hard")).not.toBeInTheDocument();
     expect(

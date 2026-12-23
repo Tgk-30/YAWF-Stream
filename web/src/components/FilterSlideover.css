@@ -9,7 +9,6 @@
   z-index: 40;
   background: rgba(8, 10, 20, 0.76);
   backdrop-filter: blur(18px) saturate(1.35);
-  -webkit-backdrop-filter: blur(18px) saturate(1.35);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.22s ease;
@@ -35,6 +34,11 @@
     -28px 0 70px rgba(0, 0, 0, 0.42),
     inset 1px 0 0 rgba(255, 255, 255, 0.1);
   transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* Solid in the light theme: light glass over the dark scrim turned grey. */
+:root[data-theme="light"] .fs-panel {
+  background: linear-gradient(var(--glass-tint-hero), var(--glass-tint-hero)), var(--bg-2);
 }
 .fs-panel.is-open {
   transform: translateX(0);
@@ -153,7 +157,6 @@
   border-top: 0.75px solid var(--glass-border);
   background: var(--glass-tint-control);
   backdrop-filter: blur(18px) saturate(1.25);
-  -webkit-backdrop-filter: blur(18px) saturate(1.25);
 }
 .fs-clear {
   flex: 0 0 auto;

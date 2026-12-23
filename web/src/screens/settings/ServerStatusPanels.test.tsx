@@ -19,6 +19,8 @@ import {
   ServerHealthPanel,
   ServerUsagePanel,
   SessionsPanel,
+  ShortList,
+  TotpPanel,
   type ActiveStreamSession,
   type EffectiveCredential,
   type ServerAuditEvent,
@@ -43,6 +45,32 @@ describe("formatShortDate", () => {
     const formatted = formatShortDate("2026-06-01T12:30:00.000Z");
     expect(formatted).toMatch(/Jun/);
     expect(formatted).toMatch(/:30/);
+  });
+});
+
+describe("ShortList", () => {
+  const rows = (count: number) => Array.from({ length: count }, (_, i) => `row ${i + 1}`);
+  const list = (count: number) => (
+    <ShortList items={rows(count)} noun="links">
+      {(row) => <div key={row}>{row}</div>}
+    </ShortList>
+  );
+
+  it("shows the first five and opens the rest on request", async () => {
+    render(list(27));
+    expect(screen.getAllByText(/^row/)).toHaveLength(5);
+    const more = screen.getByRole("button", { name: "Show all 27 links" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await user.click(more);
+    expect(screen.getAllByText(/^row/)).toHaveLength(27);
+    await user.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(screen.getAllByText(/^row/)).toHaveLength(5);
+  });
+
+  it("doesn't hide a single row behind a button", () => {
+    render(list(6));
+    expect(screen.getAllByText(/^row/)).toHaveLength(6);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });
 
@@ -72,7 +100,7 @@ describe("ServerAuditPanel", () => {
 
     expect(screen.getByText("server")).toBeInTheDocument();
     expect(screen.getByText("by System")).toBeInTheDocument();
-    expect(screen.getByText("Server Maintenance")).toBeInTheDocument();
+    expect(screen.getByText("Server maintenance")).toBeInTheDocument();
   });
 
   it("formats explicit target pair values", () => {
@@ -246,23 +274,20 @@ describe("RequestQueuePanel", () => {
     expect(onDeny).not.toHaveBeenCalled();
   });
 
-  it("denies with prompt value and cancels when prompt is dismissed", async () => {
+  it("asks before denying and passes the reason along", async () => {
     const onApprove = vi.fn();
     const onDeny = vi.fn();
-    const promptSpy = vi.spyOn(window, "prompt");
-
     render(<RequestQueuePanel requests={[request]} onApprove={onApprove} onDeny={onDeny} />);
 
-    promptSpy.mockReturnValueOnce(null);
     await user.click(screen.getByRole("button", { name: "Deny" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(onDeny).not.toHaveBeenCalled();
 
-    promptSpy.mockReturnValueOnce("not needed");
     await user.click(screen.getByRole("button", { name: "Deny" }));
+    await user.type(screen.getByLabelText("Reason (optional)"), "not needed{Enter}");
     expect(onDeny).toHaveBeenCalledWith("r1", "not needed");
     expect(onApprove).not.toHaveBeenCalled();
-
-    promptSpy.mockRestore();
   });
 
   it("renders no pending requests state", () => {
@@ -530,5 +555,28 @@ describe("ServerUsagePanel", () => {
 
     expect(screen.getByText("0 B")).toBeInTheDocument();
     expect(screen.getByText("Never")).toBeInTheDocument();
+  });
+});
+
+describe("TotpPanel", () => {
+  it("gives a code to scan and a key that can be read while typing", async () => {
+    const url = "otpauth://totp/YAWF%20Stream:owner?secret=ABCDEFGHIJKLMNOP&issuer=YAWF%20Stream";
+    render(
+      <TotpPanel
+        status={{ enabled: false } as ComponentProps<typeof TotpPanel>["status"]}
+        enrollment={{ secret: "ABCDEFGHIJKLMNOP", otpauthUrl: url }}
+        code=""
+        currentPassword=""
+        busy={false}
+        onCodeChange={() => {}}
+        onCurrentPasswordChange={() => {}}
+        onEnroll={() => {}}
+        onConfirm={() => {}}
+        onDisable={() => {}}
+      />,
+    );
+    expect(screen.getByText("ABCD EFGH IJKL MNOP")).toBeInTheDocument();
+    const image = await screen.findByRole("img", { name: "QR code for your authenticator app" });
+    expect(image.getAttribute("src")).toMatch(/^data:image\/png/);
   });
 });

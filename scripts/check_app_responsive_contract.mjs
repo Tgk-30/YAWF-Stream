@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -333,8 +333,10 @@ const phoneSearchCss = atRuleBlock(
 );
 const globalSearchBaseRule = ruleBlock(globalSearchCss, ".global-search");
 const phoneSearchRule = ruleBlock(phoneSearchCss, ".global-search");
-const phoneAppContentRule = ruleBlock(
-  atRuleBlock(appCss, "@media (max-width: 699px), (max-width: 950px) and (max-height: 500px) {"),
+const phoneAppCss = atRuleBlock(appCss, "@media (max-width: 699px), (max-width: 950px) and (max-height: 500px) {");
+const phoneAppContentRule = ruleBlock(phoneAppCss, ".app-content");
+const phoneDynamicAppContentRule = ruleBlock(
+  atRuleBlock(phoneAppCss, "@supports (height: 100dvh) {"),
   ".app-content",
 );
 const phoneProfileCss = atRuleBlock(
@@ -453,8 +455,12 @@ check(
     /position:\s*sticky/.test(phoneSearchRule) &&
     /top:\s*var\(--sp-sm\);/.test(phoneSearchRule) &&
     !/--safe-area-top/.test(phoneSearchRule) &&
-    /padding-top:\s*var\(--safe-area-top\);/.test(phoneAppContentRule) &&
-    /scroll-padding-top:\s*var\(--safe-area-top\);/.test(phoneAppContentRule),
+    // The phone scrollport moves below a native (Android app) status bar and
+    // pads only whatever safe-area inset that move did not already consume.
+    /--app-content-safe-top-consumed:\s*var\(--native-safe-area-top\);/.test(phoneAppContentRule) &&
+    /margin-top:\s*var\(--app-content-safe-top-consumed\);/.test(phoneAppContentRule) &&
+    /padding-top:\s*calc\(var\(--safe-area-top\)\s*-\s*var\(--app-content-safe-top-consumed\)\);/.test(phoneAppContentRule) &&
+    /scroll-padding-top:\s*calc\(var\(--safe-area-top\)\s*-\s*var\(--app-content-safe-top-consumed\)\);/.test(phoneAppContentRule),
   "GlobalSearch.css must preserve the local phone sticky gap inside the already-inset app scrollport, while absolute fine-pointer tablet search keeps its consumed-inset correction.",
 );
 
@@ -677,9 +683,9 @@ check(
 check(
   "phone profile action stays viewport-fixed while content scrolls",
   /position:\s*fixed;/.test(phoneProfileRule) &&
-    /top:\s*max\(var\(--sp-md\),\s*var\(--safe-area-top\)\);/.test(phoneProfileRule) &&
+    /top:\s*calc\(var\(--safe-area-top\)\s*\+\s*var\(--sp-md\)\);/.test(phoneProfileRule) &&
     !/--app-content-safe-top-consumed/.test(phoneProfileRule),
-  "ProfileMenu.css must fix the phone and short-landscape action to the viewport and use the full trusted top inset, leaving the desktop/tablet consumed-inset rule unchanged.",
+  "ProfileMenu.css must fix the phone and short-landscape action to the viewport and sit below the full trusted top inset like the search field, leaving the desktop/tablet consumed-inset rule unchanged.",
 );
 
 check(
@@ -831,7 +837,9 @@ check(
 check(
   "legacy WebViews receive viewport fallbacks before dynamic viewport units",
   /\.full-viewport-boot\s*\{[\s\S]{0,180}min-height:\s*100vh;\s*min-height:\s*100dvh;/.test(appCss) &&
-    /@media\s*\(max-width:\s*699px\),\s*\(max-width:\s*950px\)\s*and\s*\(max-height:\s*500px\)[\s\S]{0,320}\.app-content\s*\{[\s\S]{0,260}height:\s*100vh;\s*height:\s*100dvh;/.test(appCss) &&
+    /height:\s*calc\(100vh - var\(--app-content-safe-top-consumed\)\);/.test(phoneAppContentRule) &&
+    !/100dvh/.test(phoneAppContentRule) &&
+    /height:\s*calc\(100dvh - var\(--app-content-safe-top-consumed\)\);/.test(phoneDynamicAppContentRule) &&
     // Two webview surfaces and the native pause surface each retain a fallback.
     (playerPauseCss.match(/max-height:\s*calc\(\s*100vh[\s\S]{0,360}max-height:\s*calc\(\s*100dvh/g)?.length ?? 0) === 3 &&
     (playerInfoCss.match(/max-height:\s*calc\(100vh[\s\S]{0,240}max-height:\s*calc\(100dvh/g)?.length ?? 0) === 2 &&
@@ -844,8 +852,20 @@ check(
 
 check(
   "production transforms target the five-year Android WebView floor",
-  /build:\s*\{[\s\S]{0,320}target:\s*["']chrome90["'][\s\S]{0,160}cssTarget:\s*["']chrome90["']/.test(viteConfig),
-  "Vite must target Chrome 90 for both JavaScript and CSS so WebView 91 keeps legacy media-query syntax.",
+  /build:\s*\{[\s\S]{0,900}target:\s*["']chrome90["'][\s\S]{0,160}cssTarget:\s*\[\s*["']chrome90["']\s*,\s*["']safari14["']\s*\]/.test(viteConfig),
+  "Vite must target Chrome 90 for JavaScript and CSS so WebView 91 keeps legacy media-query syntax, plus Safari 14 for the desktop app's WebKit.",
+);
+
+// Lightning CSS keeps only one of `backdrop-filter` and `-webkit-backdrop-filter`
+// when a rule writes both, which left Chromium with no blur. Stylesheets write
+// the standard property and the Safari CSS target adds the prefixed copy.
+const handWrittenWebkitBlur = readdirSync(join(root, "web/src"), { recursive: true })
+  .filter((file) => String(file).endsWith(".css"))
+  .filter((file) => /-webkit-backdrop-filter\s*:/.test(read(join("web/src", String(file)))));
+check(
+  "stylesheets leave the prefixed blur to the CSS minifier",
+  handWrittenWebkitBlur.length === 0,
+  `Write only backdrop-filter; found -webkit-backdrop-filter in ${handWrittenWebkitBlur.join(", ")}.`,
 );
 
 check(

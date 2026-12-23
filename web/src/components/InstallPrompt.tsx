@@ -72,8 +72,11 @@ export function InstallPrompt({ onDismiss }: { onDismiss: () => void }) {
         {kind === "ios" ? (
           <ol className="install-prompt-steps">
             <li>
-              Tap the Share button <Icon name="share" size={13} /> in
-              Safari&rsquo;s toolbar.
+              {/* Apple's own picture for Share: an arrow leaving a box. Safari on
+                  newer iPhones keeps it in a menu that opens from the address
+                  bar: "..." on iOS 26, lines at its left end on iOS 27. */}
+              Tap Share <Icon name="upload" size={13} /> in Safari. If you
+              don&rsquo;t see it, open the menu at the address bar.
             </li>
             <li>
               Scroll and tap <strong>Add to Home Screen</strong>.

@@ -105,20 +105,3 @@ export function buildDiagnosticsReport(context: DiagnosticsContext) {
     events: recentDiagnostics(),
   };
 }
-
-export function downloadDiagnosticsReport(report: unknown): void {
-  const blob = new Blob([`${JSON.stringify(report, null, 2)}\n`], {
-    type: "application/json",
-  });
-  const url = URL.createObjectURL(blob);
-  try {
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `yawf-stream-diagnostics-${new Date()
-      .toISOString()
-      .replace(/[:.]/g, "-")}.json`;
-    anchor.click();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}

@@ -51,12 +51,16 @@ vi.mock("../store/AppStore", () => ({
 let mockServerURL: string | null = null;
 let mockServerURLSource: string | null = null;
 let mockServerMode = false;
+let mockBundledAndroidApp = false;
 const saveServerURL = vi.fn();
 
+let mockDesktopHome: string | null = null;
 vi.mock("../lib/serverMode", () => ({
   isServerMode: () => mockServerMode,
   configuredServerURL: () => mockServerURL,
   configuredServerURLSource: () => mockServerURLSource,
+  desktopLocalModeURL: () => mockDesktopHome,
+  isBundledAndroidApp: () => mockBundledAndroidApp,
   saveServerURL: (v: string | null) => saveServerURL(v),
 }));
 
@@ -75,6 +79,7 @@ const revealInFileManager = vi.fn();
 vi.mock("../lib/tauri", () => ({
   isTauri: () => mockIsTauri,
   isDesktopTauri: () => mockIsDesktopTauri,
+  listExternalPlayers: async () => [],
   desktopServerStatus: () => desktopServerStatus(),
   startDesktopServer: () => startDesktopServer(),
   stopDesktopServer: () => stopDesktopServer(),
@@ -192,6 +197,23 @@ describe("Settings · Desktop uninstall guidance", () => {
     expect(screen.queryByText("Uninstalling this Android app does not delete your server profile or its saved server data.") != null).toBe(connected);
   });
 
+  it("gives the Android TV app Android uninstall guidance, not browser app guidance", () => {
+    mockDeviceKind = "android";
+    mockAndroidAppUi = false;
+    mockIsDesktopTauri = false;
+    mockServerURL = "https://server.example";
+    window.YawfAndroidTV = { play: vi.fn(), stop: vi.fn() };
+    try {
+      renderAt();
+      expect(screen.getByText("To uninstall YAWF Stream, open Android Settings, choose Apps, then YAWF Stream and Uninstall.")).toBeInTheDocument();
+      expect(screen.getByText("Uninstalling this Android app does not delete your server profile or its saved server data.")).toBeInTheDocument();
+      expect(screen.queryByText(/Installed as a browser app/)).not.toBeInTheDocument();
+      expect(getAppInstallInfo).not.toHaveBeenCalled();
+    } finally {
+      delete window.YawfAndroidTV;
+    }
+  });
+
   it("renders Windows uninstall guidance and opens the Windows app settings URI", async () => {
     const user = userEvent.setup();
     renderAt();
@@ -205,7 +227,7 @@ describe("Settings · Desktop uninstall guidance", () => {
     getAppInstallInfo.mockResolvedValueOnce({
       os: "macos",
       format: "macos-app",
-      appBundlePath: "/Applications/DebridStreamer.app",
+      appBundlePath: "/Applications/YAWF Stream.app",
       appimagePath: null,
     });
     const mac = renderAt();
@@ -216,7 +238,7 @@ describe("Settings · Desktop uninstall guidance", () => {
       os: "linux",
       format: "linux-appimage",
       appBundlePath: null,
-      appimagePath: "/tmp/DebridStreamer.AppImage",
+      appimagePath: "/tmp/YAWF.Stream_amd64.AppImage",
     });
     renderAt();
     expect(await screen.findByRole("button", { name: "Reveal AppImage" })).toBeInTheDocument();
@@ -234,6 +256,18 @@ describe("Settings · Desktop uninstall guidance", () => {
     // (kebab-cased productName), not the verbatim-name .deb FILENAME.
     expect(await screen.findByText("sudo apt remove yawf-stream")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy command" })).toBeInTheDocument();
+  });
+});
+
+describe("Settings · Downloads folder", () => {
+  it("is only offered where the desktop app downloads, not on a server", () => {
+    const local = renderAt("playback");
+    expect(screen.getByLabelText("Downloads folder")).toBeInTheDocument();
+    local.unmount();
+    mockServerMode = true;
+    renderAt("playback");
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Downloads folder")).toBeNull();
   });
 });
 
@@ -439,6 +473,26 @@ describe("Settings · Updates", () => {
 // ============================================================================
 
 describe("Settings · Install (setup paths)", () => {
+  it("shows the Android TV app as installed, with no browser install steps or update claim", () => {
+    mockDeviceKind = "android";
+    mockAndroidAppUi = false;
+    mockIsTauri = false;
+    mockIsDesktopTauri = false;
+    window.YawfAndroidTV = { play: vi.fn(), stop: vi.fn() };
+    try {
+      renderAt("install");
+      expect(screen.getByText("Android TV app installed")).toBeInTheDocument();
+      expect(screen.getByText("YAWF Stream is installed on this TV.")).toBeInTheDocument();
+      expect(screen.getAllByText("Installed Android TV app").length).toBeGreaterThan(0);
+      expect(screen.queryByText("Install on Android")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Install app from Chrome or Edge/)).not.toBeInTheDocument();
+      // The TV app has no in-app updater to point at.
+      expect(screen.queryByRole("button", { name: "Open Help & updates" })).not.toBeInTheDocument();
+    } finally {
+      delete window.YawfAndroidTV;
+    }
+  });
+
   it("shows installed update guidance instead of browser installation inside the Android app", async () => {
     const user = userEvent.setup();
     mockDeviceKind = "android";
@@ -669,7 +723,7 @@ describe("Settings · DesktopHostPanel", () => {
     renderAt("install");
     expect(await screen.findByText("One-time owner setup URL")).toBeInTheDocument();
     expect(
-      screen.getByText(/Use this first-run link to create the owner account/),
+      screen.getByText(/Open this first to create the owner account/),
     ).toBeInTheDocument();
   });
 
@@ -692,6 +746,35 @@ describe("Settings · DesktopHostPanel", () => {
     expect(openExternalURL).toHaveBeenCalledWith("http://127.0.0.1:43110");
   });
 
+  it("swaps the setup link for the household link once there is an owner", async () => {
+    const running = {
+      ...statusBase,
+      running: true,
+      url: "http://127.0.0.1:43110",
+      urls: ["http://127.0.0.1:43110"],
+      lan_urls: ["http://192.168.1.5:43110"],
+      share_url: null,
+    };
+    desktopServerStatus
+      .mockResolvedValueOnce({ ...running, setup_url: "http://192.168.1.5:43110?setup=key" })
+      .mockResolvedValue({ ...running, setup_url: null });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderAt("install");
+      expect(await screen.findByText("One-time owner setup URL")).toBeInTheDocument();
+      expect(screen.getByText("http://192.168.1.5:43110?setup=key")).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(await screen.findByText("Link to your server")).toBeInTheDocument();
+      expect(screen.getByText("http://192.168.1.5:43110")).toBeInTheDocument();
+      expect(screen.queryByText(/setup=key/)).not.toBeInTheDocument();
+      const asked = desktopServerStatus.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(desktopServerStatus.mock.calls.length).toBe(asked);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops hosting via the Stop button", async () => {
     desktopServerStatus.mockResolvedValue({
       ...statusBase,
@@ -711,6 +794,27 @@ describe("Settings · DesktopHostPanel", () => {
     await user.click(stopBtn);
     await waitFor(() => expect(stopDesktopServer).toHaveBeenCalled());
     expect(await screen.findByText("Stopped.")).toBeInTheDocument();
+  });
+
+  it("says why the first start takes long, instead of looking stuck", async () => {
+    startDesktopServer.mockReturnValue(new Promise(() => {}));
+    renderAt("install");
+    await screen.findByText("Host from this desktop");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Start hosting" }));
+    expect(screen.getByRole("button", { name: "Starting" })).toBeDisabled();
+    expect(screen.getByText(/The first time takes longer/)).toBeInTheDocument();
+  });
+
+  it("picks up a start that was still going when the screen was opened", async () => {
+    desktopServerStatus
+      .mockResolvedValueOnce({ ...statusBase, starting: true, detail: "Starting." })
+      .mockResolvedValueOnce({ ...statusBase, starting: true, detail: "Starting." })
+      .mockResolvedValue({
+        ...statusBase, running: true, url: "http://127.0.0.1:43110", urls: ["http://127.0.0.1:43110"], detail: "Hosting.",
+      });
+    renderAt("install");
+    expect(await screen.findByRole("button", { name: "Starting" })).toBeDisabled();
+    expect(await screen.findByText("Running", {}, { timeout: 4_000 })).toBeInTheDocument();
   });
 
   it("surfaces a start error", async () => {
@@ -788,7 +892,7 @@ describe("Settings · DesktopHostPanel", () => {
     });
     renderAt("install");
     expect(
-      await screen.findByText(/I could not detect a LAN address/),
+      await screen.findByText(/No home network address was found/),
     ).toBeInTheDocument();
   });
 
@@ -852,7 +956,7 @@ describe("Settings · ServerConnectionPanel connect", () => {
   });
 
   it("shows the owner-setup message when the server reports setupRequired", async () => {
-    stubReload();
+    const reload = stubReload();
     global.fetch = vi.fn(async () => ({
       ok: true,
       status: 200,
@@ -867,6 +971,8 @@ describe("Settings · ServerConnectionPanel connect", () => {
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
 
     expect(await screen.findByText(/Owner setup will open next/)).toBeInTheDocument();
+    // Let the delayed reload land here, not in the next test.
+    await waitFor(() => expect(reload).toHaveBeenCalled());
   });
 
   it("surfaces a failed health probe", async () => {
@@ -883,8 +989,32 @@ describe("Settings · ServerConnectionPanel connect", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
 
-    expect(await screen.findByText(/Server check failed \(502\)\./)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/did not answer like a YAWF Stream server \(502\)\./),
+    ).toBeInTheDocument();
     expect(saveServerURL).not.toHaveBeenCalled();
+  });
+
+  it("opens the server in the Android app instead of reloading its own page", async () => {
+    mockBundledAndroidApp = true;
+    const reload = stubReload();
+    const assign = vi.fn();
+    Object.assign(window.location, { assign });
+    global.fetch = vi.fn(async () => Response.error()) as unknown as typeof fetch;
+    try {
+      renderAt("install");
+      fireEvent.click(await screen.findByRole("button", { name: /Connect to server/ }));
+      fireEvent.change(screen.getByPlaceholderText("https://stream.example.com"), {
+        target: { value: "192.168.1.9:43110" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+      expect(await screen.findByText("Opening the server…")).toBeInTheDocument();
+      expect(assign).toHaveBeenCalledExactlyOnceWith("http://192.168.1.9:43110");
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      mockBundledAndroidApp = false;
+    }
   });
 
   it("rejects an empty URL before any fetch", async () => {
@@ -916,5 +1046,24 @@ describe("Settings · ServerConnectionPanel connect", () => {
     expect(
       screen.getByText(/opened directly from the server/),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use Local Mode" })).toBeDisabled();
+  });
+
+  it("lets the desktop app leave a server's pages for its own", async () => {
+    mockServerURL = "https://same.example.com";
+    mockServerURLSource = "same-origin";
+    mockDesktopHome = "tauri://localhost/#yawf-local-mode";
+    const assign = vi.fn();
+    const original = window.location;
+    try {
+      renderAt("install");
+      fireEvent.click(await screen.findByRole("button", { name: /Connect to server/ }));
+      Object.defineProperty(window, "location", { configurable: true, value: { ...original, assign } });
+      fireEvent.click(screen.getByRole("button", { name: "Use Local Mode" }));
+      expect(assign).toHaveBeenCalledWith("tauri://localhost/#yawf-local-mode");
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: original });
+      mockDesktopHome = null;
+    }
   });
 });

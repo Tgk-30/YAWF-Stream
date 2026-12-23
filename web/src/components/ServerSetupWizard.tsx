@@ -13,6 +13,7 @@
 // few server-setup additions in FirstRunWizard.css.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { copyText } from "../lib/copyText";
 import QRCode from "qrcode";
 import {
   saveServerSharedCredential,
@@ -45,6 +46,7 @@ import {
   stepIndex,
   type ServerSetupStep,
 } from "../lib/serverSetupSteps";
+import "./Select.css";
 import "./FirstRunWizard.css";
 
 // Maps a credential-provider value (from serverSetupCredentials) to its
@@ -523,7 +525,7 @@ function InviteStep({
   async function copy() {
     if (inviteURL == null) return;
     try {
-      await navigator.clipboard.writeText(inviteURL);
+      await copyText(inviteURL);
       if (mounted.current) setCopied(true);
     } catch {
       if (mounted.current) setError("Clipboard is unavailable in this session.");

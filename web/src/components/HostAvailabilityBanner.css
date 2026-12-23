@@ -4,7 +4,8 @@
   gap: var(--sp-lg);
   width: 100%;
   padding: var(--sp-md) var(--sp-lg);
-  color: var(--text-primary);
+  /* Dark in every theme, so its text is light in every theme. */
+  color: #fff;
   background: rgba(76, 25, 32, 0.96);
   border: 1px solid rgba(252, 165, 165, 0.58);
   border-radius: var(--r-md);
@@ -27,7 +28,7 @@
 
 .host-availability p {
   margin: calc(3px * var(--density-scale)) 0 0;
-  color: var(--text-secondary);
+  color: rgba(255, 255, 255, 0.84);
   font-size: 0.82rem;
   line-height: 1.35;
 }
@@ -53,5 +54,11 @@
   .host-availability {
     align-items: flex-start;
     gap: var(--sp-sm);
+  }
+}
+
+@media (pointer: coarse) {
+  .host-availability-retry {
+    min-height: 44px;
   }
 }

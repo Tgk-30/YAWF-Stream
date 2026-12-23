@@ -24,7 +24,11 @@
       (function () {
         try {
           var VALID = ["aurora", "light", "midnight", "sunset"];
-          var raw = localStorage.getItem("debridstreamer.settings.v1");
+          // The second key is where builds from before the YAWF Stream rename
+          // saved settings; the app moves it to the first on its next read.
+          var raw =
+            localStorage.getItem("yawf-stream.settings.v1") ||
+            localStorage.getItem("debridstreamer.settings.v1");
           if (!raw) return;
           var theme = JSON.parse(raw).theme;
           if (VALID.indexOf(theme) === -1) return; // unknown/empty → default

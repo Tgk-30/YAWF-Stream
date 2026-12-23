@@ -51,6 +51,14 @@ describe("RatingControl - 1–10 stars", () => {
     expect(onRate).toHaveBeenLastCalledWith(10);
   });
 
+  it("moves the keyboard focus to the star it chose", () => {
+    render(<RatingControl scale="ten" value={5} onRate={() => {}} />);
+    const five = screen.getByLabelText("5 out of 10");
+    five.focus();
+    fireEvent.keyDown(five, { key: "ArrowRight" });
+    expect(screen.getByLabelText("6 out of 10")).toHaveFocus();
+  });
+
   it("quick-rates with number keys (1–9, and 0 → 10)", () => {
     const onRate = vi.fn();
     render(<RatingControl scale="ten" value={5} onRate={onRate} />);
@@ -134,7 +142,13 @@ describe("RatingControl - clear", () => {
     const { rerender } = render(
       <RatingControl scale="ten" value={7} onRate={() => {}} onClear={onClear} />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    const clear = screen.getByRole("button", { name: "Clear" });
+    // After the stars, so rating a title doesn't push them down the page.
+    expect(
+      screen.getByRole("radiogroup").compareDocumentPosition(clear) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await userEvent.click(clear);
     expect(onClear).toHaveBeenCalledTimes(1);
 
     // Not rated yet → no Clear.

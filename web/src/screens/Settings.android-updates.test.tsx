@@ -21,6 +21,7 @@ vi.mock("../lib/serverMode", () => ({
   isServerMode: () => false,
   configuredServerURL: () => null,
   configuredServerURLSource: () => null,
+  desktopLocalModeURL: () => null,
   saveServerURL: vi.fn(),
 }));
 

@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./SpotlightTour.css";
+import { useBackDismiss } from "./backDismiss";
 
 export interface TourStep {
   /** CSS selector for the element to spotlight (e.g. `[data-screen="search"]`).
@@ -85,6 +86,8 @@ export function SpotlightTour({
     else setI((n) => Math.min(n + 1, steps.length - 1));
   }, [isLast, onDone, steps.length]);
   const back = useCallback(() => setI((n) => Math.max(n - 1, 0)), []);
+
+  useBackDismiss(onDone);
 
   // Keyboard: → next, ← back, Esc skip. (Enter is NOT hijacked, so it activates
   // whichever tour button - Back/Next/Skip - the user has focused.)

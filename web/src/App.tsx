@@ -6,7 +6,7 @@
 // overlay that mounts over the content area whenever a media item is selected.
 
 import "./theme/theme.css";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NavRail, isScreenHidden, type ScreenId } from "./components/NavRail";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { episodesAiredSince } from "./data/calendar";
@@ -69,15 +69,12 @@ import { LocalProfilePicker } from "./components/LocalProfilePicker";
 import { isSmartPreloadEnabled, whenIdle } from "./lib/smartPreload";
 import { setIdleGateSuppressed, usePlayerMounted } from "./lib/attention";
 import { isLocalProfileUnlocked, useAppStore } from "./store/AppStore";
+import { useCastLive } from "./lib/castLive";
 import { useServerSession } from "./lib/ServerSessionContext";
 import { isServerMode } from "./lib/serverMode";
 import { isTauri } from "./lib/tauri";
 import { getStore } from "./storage";
 import { getAutoEnterProfileId } from "./storage/ProfileRegistry";
-import {
-  startDownloadsRuntime,
-  stopDownloadsRuntime,
-} from "./services/downloads";
 import {
   devBypassesOnboarding,
   hasQuickSetupAcknowledgement,
@@ -161,6 +158,9 @@ const WelcomeGuide = lazy(() =>
 );
 const KeyboardShortcuts = lazy(() =>
   import("./components/KeyboardShortcuts").then((m) => ({ default: m.KeyboardShortcuts })),
+);
+const CastDock = lazy(() =>
+  import("./components/CastControls").then((m) => ({ default: m.CastDock })),
 );
 const InstallPrompt = lazy(() =>
   import("./components/InstallPrompt").then((m) => ({ default: m.InstallPrompt })),
@@ -343,6 +343,7 @@ export function App() {
   const {
     route,
     navigate,
+    openSettingsSection,
     detailItem,
     detailPlayerOpen,
     localFilePlayer,
@@ -359,8 +360,10 @@ export function App() {
     multiUserEnabled = false,
     profiles = [],
     switchLocalProfile,
+    refreshContinueWatching,
   } = useAppStore();
   const session = useServerSession();
+  const isKid = session?.isKid === true;
   const mainContentRef = useRouteScrollReset(
     route,
     isServerMode()
@@ -368,6 +371,13 @@ export function App() {
       : `local:${activeProfile?.id ?? ""}`,
   );
   const playerMounted = usePlayerMounted();
+  // A TV keeps playing after the player is closed, so its controls move here.
+  const castLive = useCastLive();
+  const showCastDock = castLive && !playerMounted;
+  // The TV's place was saved as it played. Show it once the TV is done.
+  useEffect(() => {
+    if (castLive) return () => void refreshContinueWatching();
+  }, [castLive, refreshContinueWatching]);
   const interfaceLocale = resolveInterfaceLocale(settings.interfaceLanguage);
   const routeTitle = translate(
     interfaceLocale,
@@ -491,6 +501,7 @@ export function App() {
   // survives updates) but that were never actually configured. Opened from the
   // setup card below or via ⌘K ("Run guided setup") through `ds:open-first-run`.
   const [firstRunOpen, setFirstRunOpen] = useState(false);
+  const closeWizard = () => setFirstRunOpen(false);
   useEffect(() => {
     const openWizard = () => setFirstRunOpen(true);
     window.addEventListener("ds:open-first-run", openWizard);
@@ -500,6 +511,8 @@ export function App() {
   // App-wide keyboard-shortcuts reference, opened from ⌘K (no persistence - it's
   // a reference, not a one-time greeting).
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [phoneRemoteOpen, setPhoneRemoteOpen] = useState(false);
+  const closePhoneRemote = useCallback(() => setPhoneRemoteOpen(false), []);
   useEffect(() => {
     const open = () => setShortcutsOpen(true);
     window.addEventListener("ds:open-shortcuts", open);
@@ -537,16 +550,10 @@ export function App() {
     !isServerMode() &&
     (!services.debrid?.hasServices ||
       (services.indexers?.activeIndexers?.length ?? 0) === 0);
-  const showSetupNudge =
-    needsSetup &&
-    !nudgeDismissed &&
-    route !== "settings" &&
-    detailItem == null &&
-    browseContext == null &&
-    !welcomeGuideOpen &&
-    !tierWelcomeOpen &&
-    !firstRunOpen &&
-    !shortcutsOpen;
+  // Stays under the windows it opens, so closing one returns to its button.
+  const onPlainPage =
+    route !== "settings" && detailItem == null && browseContext == null;
+  const showSetupNudge = needsSetup && !nudgeDismissed && onPlainPage;
 
   // Mobile-browser "add to home screen" card. Eligibility is static for the
   // session (platform + display-mode don't change mid-run); dismissal persists.
@@ -571,9 +578,7 @@ export function App() {
     installEligible &&
     !installDismissed &&
     !showSetupNudge &&
-    route !== "settings" &&
-    detailItem == null &&
-    browseContext == null &&
+    onPlainPage &&
     !welcomeGuideOpen &&
     !tierWelcomeOpen &&
     !firstRunOpen &&
@@ -608,8 +613,20 @@ export function App() {
   // before the user opens the Downloads screen.
   useEffect(() => {
     if (!isTauri() || isServerMode()) return;
-    const manager = startDownloadsRuntime(getStore(), services.debrid);
-    return () => stopDownloadsRuntime(manager);
+    const store = getStore();
+    let stop: (() => void) | null = null;
+    let left = false;
+    // Loaded here because only the desktop app downloads: every browser would
+    // otherwise fetch this code at startup.
+    void import("./services/downloads").then((downloads) => {
+      if (left) return;
+      const manager = downloads.startDownloadsRuntime(store, services.debrid);
+      stop = () => downloads.stopDownloadsRuntime(manager);
+    });
+    return () => {
+      left = true;
+      stop?.();
+    };
     // activeProfile?.id is in the deps so a Local Mode profile switch rebinds
     // the runtime to the NEW profile's Store. Without it, two profiles sharing
     // one debrid token keep services.debrid referentially identical, the effect
@@ -621,12 +638,12 @@ export function App() {
   // to Simple while on Assistant/Debrid, or is in Server Mode), redirect to
   // Discover so they're never stranded on a now-unreachable screen.
   useEffect(() => {
-    if (isScreenHidden(route, { serverMode: isServerMode(), simpleMode })) {
+    if (isScreenHidden(route, { serverMode: isServerMode(), simpleMode, isKid })) {
       // Replace (not push): this is a forced correction, so pressing Back must
       // not restore the hidden route and bounce here again in a loop.
       navigate("discover", { replace: true });
     }
-  }, [route, simpleMode, navigate]);
+  }, [route, simpleMode, isKid, navigate]);
 
   // The global quick-search field is shown on browse screens but not Settings
   // (ContentView.showsGlobalSearch); the dedicated Search screen has its own
@@ -655,8 +672,12 @@ export function App() {
   }, [route, routeTitle]);
 
   return (
-    // Only the floating install prompt needs extra bottom scroll clearance.
-    <div className="app" data-install-prompt={showInstallPrompt || undefined}>
+    // Floating bottom cards need extra bottom scroll clearance.
+    <div
+      className="app"
+      data-install-prompt={showInstallPrompt || undefined}
+      data-cast-dock={showCastDock || undefined}
+    >
       <a className="skip-to-content" href="#main-content">
         {translate(interfaceLocale, "common.skipContent", "Skip to content")}
       </a>
@@ -678,13 +699,14 @@ export function App() {
         navHidden={settings.appearanceNavHidden}
         calendarBadgeCount={calendarBadgeCount}
         interfaceLocale={interfaceLocale}
+        onShowPhoneRemote={isTVMode() ? () => setPhoneRemoteOpen(true) : undefined}
       />
 
       <main ref={mainContentRef} id="main-content" className="app-content" tabIndex={-1}>
         <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {routeTitle} {routePageLabel}
         </span>
-        {showsGlobalSearch && <GlobalSearch />}
+        {showsGlobalSearch && !isKid && <GlobalSearch />}
         {showsGlobalSearch && (
           <ProfileMenu
             onSwitchProfile={() => setProfilePickerOpen(true)}
@@ -711,9 +733,12 @@ export function App() {
             the compositor and completes reliably even if rAF is throttled, and it
             sidesteps the AnimatePresence exit-wait that stalls on these heavy,
             nested-motion screens. Suspense stays inside so a lazy screen shows the
-            spinner within the frame. */}
+            spinner within the frame.
+            The viewer is part of the key: a screen keeps what it loaded, so
+            without it a child who took over from an adult still saw the
+            adult's rows, films above the child's age limit included. */}
         <div
-          key={route}
+          key={isServerMode() ? `${session?.profileId ?? ""}:${route}` : route}
           className="route-frame"
           tabIndex={-1}
           aria-label={`${routeTitle} ${routePageLabel}`}
@@ -788,7 +813,7 @@ export function App() {
       <LocalPlayerHost />
       {isTVMode() && (
         <Suspense fallback={null}>
-          <TVPairingDock covered={
+          <TVPairingDock open={phoneRemoteOpen} onClose={closePhoneRemote} covered={
             detailItem != null || browseContext != null || localFilePlayer != null ||
             welcomeGuideOpen || tierWelcomeOpen || firstRunOpen || shortcutsOpen ||
             profilePickerOpen || launchPickerOpen || localProfileLocked
@@ -825,7 +850,7 @@ export function App() {
         {welcomeGuideOpen && (
           <WelcomeGuide
             onClose={closeWelcomeGuide}
-            onOpenSettings={() => navigate("settings")}
+            onOpenSettings={() => openSettingsSection("debrid")}
           />
         )}
 
@@ -836,13 +861,19 @@ export function App() {
         )}
 
         {tierWelcomeOpen && (
-          <TierOnboarding onDone={() => setTierWelcomeOpen(false)} />
+          <TierOnboarding replay onDone={() => setTierWelcomeOpen(false)} />
         )}
 
         {/* Re-run of the first-run persona wizard (full-screen; closes on done or
             skip - the wizard persists its own onboarding_completed flag). */}
-        {firstRunOpen && <FirstRunWizard onDone={() => setFirstRunOpen(false)} />}
+        {firstRunOpen && <FirstRunWizard onDone={closeWizard} onClose={closeWizard} />}
       </Suspense>
+
+      {showCastDock && (
+        <Suspense fallback={null}>
+          <CastDock />
+        </Suspense>
+      )}
 
       {showInstallPrompt && (
         <Suspense fallback={null}>
@@ -856,6 +887,7 @@ export function App() {
         autoCheck={settings.autoUpdateChecks}
         autoInstall={settings.autoInstallUpdates}
         networkMode={settings.networkMode}
+        watching={playerMounted || detailPlayerOpen || localFilePlayer != null || castLive}
       />
       <BrowserUpdateBanner
         autoCheck={settings.autoUpdateChecks}

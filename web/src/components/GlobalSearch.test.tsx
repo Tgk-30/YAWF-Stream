@@ -71,8 +71,13 @@ describe("GlobalSearch responsive positioning contract", () => {
     const mobileAppRule = appCss.match(
       /@media\s*\(max-width:\s*699px\),\s*\(max-width:\s*950px\)\s*and\s*\(max-height:\s*500px\)\s*\{[\s\S]*?\.app-content\s*\{([^}]+)\}/,
     )?.[1] ?? "";
-    expect(mobileAppRule).toMatch(/padding-top:\s*var\(--safe-area-top\);/);
-    expect(mobileAppRule).toMatch(/scroll-padding-top:\s*var\(--safe-area-top\);/);
+    // The scrollport starts below the Android app's native status bar (0px in
+    // browsers) and pads only the remaining safe area, so margin plus padding
+    // still equals --safe-area-top and the sticky gap sits below it.
+    expect(mobileAppRule).toMatch(/--app-content-safe-top-consumed:\s*var\(--native-safe-area-top\);/);
+    expect(mobileAppRule).toMatch(/margin-top:\s*var\(--app-content-safe-top-consumed\);/);
+    expect(mobileAppRule).toMatch(/(?<!scroll-)padding-top:\s*calc\(var\(--safe-area-top\) - var\(--app-content-safe-top-consumed\)\);/);
+    expect(mobileAppRule).toMatch(/scroll-padding-top:\s*calc\(var\(--safe-area-top\) - var\(--app-content-safe-top-consumed\)\);/);
     expect(mobileRule).not.toContain("--app-content-safe-top-consumed");
     expect(mobileRule).toContain("max(var(--sp-lg), var(--safe-area-right))");
     expect(mobileRule).toContain("max(var(--sp-lg), var(--safe-area-left))");

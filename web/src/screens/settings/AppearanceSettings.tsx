@@ -25,7 +25,7 @@ import {
   isScreenHidden,
   type ScreenId,
 } from "../../components/NavRail";
-import { ACCENTS, THEMES } from "../../theme/themes";
+import { accentChannels, ACCENTS, themeById, THEMES } from "../../theme/themes";
 import { Field, SegmentedControl } from "./SettingsControls";
 
 interface AppearanceProfile {
@@ -379,12 +379,16 @@ export const AppearanceSettings = memo(function AppearanceSettings({
                 <i />
               </span>
               <span className="appearance-style-copy">
-                <strong>{profile.label}</strong>
+                {/* The badge sits beside the name and wraps under it when the
+                    card is narrow, instead of covering a long name. */}
+                <span className="appearance-style-name">
+                  <strong>{profile.label}</strong>
+                  {profile.id === "default-cinema" && (
+                    <span className="appearance-style-default">Default</span>
+                  )}
+                </span>
                 <small>{profile.description}</small>
               </span>
-              {profile.id === "default-cinema" && (
-                <span className="appearance-style-default">Default</span>
-              )}
               {active && <Icon name="check" size={15} />}
             </button>
           );
@@ -455,12 +459,17 @@ export const AppearanceSettings = memo(function AppearanceSettings({
         <div className="accent-grid" role="radiogroup" aria-label="Accent color">
           {ACCENTS.map((accent) => {
             const active = draft.appearanceAccent === accent.id;
+            const channels = accentChannels(accent.id, draft.theme);
+            // "Theme" previews the theme's own accent, not the one in use now.
+            const preview = channels
+              ? `rgb(${channels.rgb})`
+              : themeById(draft.theme).swatchAccent;
             return (
               <button
                 key={accent.id}
                 type="button"
                 className={`accent-swatch${active ? " is-active" : ""}`}
-                style={{ "--accent-preview": accent.color } as CSSProperties}
+                style={{ "--accent-preview": preview } as CSSProperties}
                 onClick={() =>
                   applyAppearance({ appearanceAccent: accent.id as AppearanceAccent })
                 }
@@ -596,7 +605,7 @@ export const AppearanceSettings = memo(function AppearanceSettings({
           <label className="settings-field">
             <span className="settings-field-label">
               <strong>Start on</strong>
-              <span className="t-secondary">: the screen shown at launch.</span>
+              <span className="t-secondary">The screen shown at launch.</span>
             </span>
             <select
               aria-label="Start screen"
