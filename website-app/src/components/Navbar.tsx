@@ -92,17 +92,18 @@ export default function Navbar() {
         initial={reduced ? { opacity: 0 } : { y: -24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: reduced ? 0.15 : 0.5, ease: EASE_EXPO, delay: reduced ? 0 : 0.2 }}
-        className="fixed inset-x-0 top-4 z-50 flex justify-center px-4"
+        className="fixed inset-x-0 top-4 z-50 flex justify-center px-4 max-[359px]:px-2"
       >
         <nav
           className={cn(
             'flex w-full max-w-[1120px] items-center gap-3 rounded-chip border border-line backdrop-blur-[18px]',
             'transition-[padding,background-color,box-shadow] duration-300 ease-expo',
-            scrolled ? 'bg-[var(--surface-glass-2)] px-5 py-2 shadow-card' : 'bg-[var(--surface-glass)] px-5 py-3',
+            scrolled ? 'bg-[var(--surface-glass-2)] py-2 shadow-card' : 'bg-[var(--surface-glass)] py-3',
+            'px-5 max-[359px]:gap-2 max-[359px]:px-3',
           )}
           aria-label="Main navigation"
         >
-          <Link to="/" className="group flex shrink-0 items-center gap-2.5" aria-label="YAWF Stream - home">
+          <Link to="/" className="group flex shrink-0 items-center gap-2.5 max-[359px]:gap-1.5" aria-label="YAWF Stream - home">
             <RingMark size={30} />
             <span className="font-display text-[1.05rem] font-semibold tracking-[-0.02em] text-ink-1">
               YAWF <span className="text-brand">Stream</span>
@@ -140,7 +141,7 @@ export default function Navbar() {
               target="_blank"
               rel="noreferrer"
               aria-label="YAWF Stream on GitHub"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-[var(--surface-glass)] text-ink-2 transition-colors duration-150 hover:border-line-strong hover:text-brand"
+              className="tap-area flex h-9 w-9 items-center justify-center rounded-full border border-line bg-[var(--surface-glass)] text-ink-2 transition-colors duration-150 hover:border-line-strong hover:text-brand"
             >
               <Github className="h-4 w-4" />
             </a>
@@ -154,7 +155,7 @@ export default function Navbar() {
               aria-expanded={menuOpen}
               aria-controls="mobile-navigation-dialog"
               onClick={() => setMenuOpen((v) => !v)}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-[var(--surface-glass)] text-ink-1 lg:hidden"
+              className="tap-area flex h-9 w-9 items-center justify-center rounded-full border border-line bg-[var(--surface-glass)] text-ink-1 lg:hidden"
             >
               {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>

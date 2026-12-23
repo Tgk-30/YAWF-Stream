@@ -7,7 +7,7 @@ import { asset } from '@/lib/asset';
 const RESUME = [
   { title: 'Night Signal', img: asset('poster-01.jpg'), meta: '42 min left', progress: 0.34 },
   { title: 'Orbital', img: asset('poster-03.jpg'), meta: '1:08 left', progress: 0.67 },
-  { title: 'Ember Road', img: asset('poster-05.jpg'), meta: '18 min left', progress: 0.82 },
+  { title: 'Westbound Static', img: asset('poster-05.jpg'), meta: '18 min left', progress: 0.82 },
 ];
 
 const STATS = [
@@ -19,11 +19,11 @@ const STATS = [
 
 const IMPORT_LINES = [
   'night-signal.2024.2160p.mkv',
-  'paper-harvest.2023.1080p.mkv',
+  'the-last-relay.2023.1080p.mkv',
   'orbital.2025.2160p.mkv',
-  'the-clockwork-sea.2022.1080p.mkv',
-  'ember-road.2023.2160p.mkv',
-  'the-last-relay.2024.1080p.mkv',
+  'ember-road.2022.1080p.mkv',
+  'westbound-static.2023.2160p.mkv',
+  'the-glass-vault.2024.1080p.mkv',
 ];
 
 /** expo count-up on scroll into view (1.2s) */

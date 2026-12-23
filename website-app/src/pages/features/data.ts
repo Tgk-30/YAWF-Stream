@@ -1,5 +1,6 @@
 import { asset } from '@/lib/asset';
-/** Invented poster metadata - all titles are fictional, no real IP. */
+import { POSTER_TITLES } from '@/lib/posterTitles';
+/** Invented poster metadata - all films are fictional, no real IP. */
 
 export interface PosterMeta {
   src: string;
@@ -13,7 +14,7 @@ export interface PosterMeta {
 export const POSTER_META: PosterMeta[] = [
   {
     src: asset('poster-01.jpg'),
-    title: 'Night Signal',
+    title: POSTER_TITLES[0],
     year: 2024,
     rating: 8.1,
     genre: 'noir thriller · 1h 58m',
@@ -21,15 +22,15 @@ export const POSTER_META: PosterMeta[] = [
   },
   {
     src: asset('poster-02.jpg'),
-    title: 'Paper Harvest',
+    title: POSTER_TITLES[1],
     year: 2023,
     rating: 7.6,
     genre: 'cozy autumn mystery · 1h 44m',
-    synopsis: "A small town's harvest festival hides a forty-year-old secret in the raffle drum.",
+    synopsis: 'A letter turns up inside a second-hand book, forty years late - and the bookshop wants it answered.',
   },
   {
     src: asset('poster-03.jpg'),
-    title: 'Orbital',
+    title: POSTER_TITLES[2],
     year: 2025,
     rating: 8.4,
     genre: 'space opera · 2h 21m',
@@ -37,42 +38,42 @@ export const POSTER_META: PosterMeta[] = [
   },
   {
     src: asset('poster-04.jpg'),
-    title: 'The Clockwork Sea',
+    title: POSTER_TITLES[3],
     year: 2022,
     rating: 7.9,
     genre: 'animated family · 1h 37m',
-    synopsis: 'A tide-locked inventor builds a boat that sails time instead of water.',
+    synopsis: 'A lantern-keeper and a lost girl follow a glowing path that only lights up for kindness.',
   },
   {
     src: asset('poster-05.jpg'),
-    title: 'Ember Road',
+    title: POSTER_TITLES[4],
     year: 2023,
     rating: 7.7,
     genre: 'road-trip drama · 2h 04m',
-    synopsis: 'Four estranged siblings, one borrowed van, three thousand miles of unfinished business.',
+    synopsis: 'Four estranged siblings, one borrowed car, three thousand miles of unfinished business.',
   },
   {
     src: asset('poster-06.jpg'),
-    title: 'The Last Relay',
+    title: POSTER_TITLES[5],
     year: 2024,
     rating: 8.2,
     genre: 'heist · 1h 51m',
-    synopsis: 'Retired con artists reunite for one final job: stealing back their own legend.',
+    synopsis: 'Five retired thieves reunite for one final job: a vault built out of mirrors and light.',
   },
   {
     src: asset('poster-07.jpg'),
-    title: 'Deep Field',
+    title: POSTER_TITLES[6],
     year: 2025,
     rating: 8.8,
     genre: 'nature documentary · 1h 29m',
-    synopsis: 'One valley, filmed across every season for eleven years. Worth every minute.',
+    synopsis: 'The deep sea makes its own light. Eleven years of filming, and worth every minute.',
   },
   {
     src: asset('poster-08.jpg'),
-    title: 'Copper Noir',
+    title: POSTER_TITLES[7],
     year: 2024,
     rating: 7.5,
     genre: 'sci-fi puzzle · 1h 56m',
-    synopsis: "A detective wakes up inside the case she's solving - and she's the suspect.",
+    synopsis: 'A man wakes up in a maze of mirrors, and only one of the reflections is lying.',
   },
 ];

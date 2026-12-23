@@ -108,7 +108,7 @@ export default function TerminalBlock({ lines, className, title = 'terminal' }: 
           onClick={copy}
           aria-label="Copy commands"
           className={cn(
-            'ml-auto inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-1 font-mono text-[0.75rem] text-ink-3',
+            'tap-area ml-auto inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-1 font-mono text-[0.75rem] text-ink-3',
             'transition-colors duration-150 hover:border-line-strong hover:text-brand',
             copied && 'border-[rgba(var(--brand-rgb),0.5)] text-brand',
           )}

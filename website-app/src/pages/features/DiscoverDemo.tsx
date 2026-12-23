@@ -67,7 +67,7 @@ export default function DiscoverDemo() {
             <span className="h-2 w-2 rounded-full bg-[rgba(var(--accent-rgb),0.6)]" />
             <span className="h-2 w-2 rounded-full bg-[rgba(var(--warm-rgb),0.6)]" />
             <span className="mx-auto flex h-5 w-1/2 items-center justify-center rounded bg-bg-0 font-mono text-[0.625rem] tracking-[0.04em] text-ink-3">
-              debridstreamer.local/discover
+              yawf.local/discover
             </span>
             <span className="w-8" />
           </div>

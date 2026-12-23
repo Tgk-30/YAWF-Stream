@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import RingMark from '@/components/RingMark';
 import { GhostButton, PrimaryButton } from '@/components/Buttons';
@@ -21,16 +22,17 @@ export default function ClosingCta() {
       <div className="relative mx-auto max-w-[820px] px-6 text-center">
         <h2 className="display-l font-display">
           {words.map((word, i) => (
-            <motion.span
-              key={word}
-              className="inline-block will-change-transform"
-              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 40, filter: 'blur(8px)' }}
-              whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              viewport={{ once: true, amount: 0.75 }}
-              transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.09 }}
-            >
-              {word}{' '}
-            </motion.span>
+            <Fragment key={word}>
+              <motion.span
+                className="inline-block will-change-transform"
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 40, filter: 'blur(8px)' }}
+                whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                viewport={{ once: true, amount: 0.75 }}
+                transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.09 }}
+              >
+                {word}
+              </motion.span>{' '}
+            </Fragment>
           ))}
           <motion.span
             className="text-gradient inline-block will-change-transform"

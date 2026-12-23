@@ -80,7 +80,7 @@ export default function PlayerDemo() {
           <div className="flex items-center gap-2.5">
             <MonitorPlay className="h-4 w-4 text-brand" />
             <p className="font-mono text-[0.6875rem] tracking-[0.04em] text-ink-2">
-              now playing · <span className="text-ink-1">The Last Relay</span>
+              now playing · <span className="text-ink-1">The Glass Vault</span>
             </p>
           </div>
           <div className="flex gap-1.5">

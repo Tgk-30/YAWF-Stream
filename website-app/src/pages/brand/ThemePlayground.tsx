@@ -28,7 +28,6 @@ import Chip from '@/components/Chip';
 import { GhostButton, PrimaryButton } from '@/components/Buttons';
 import { ControlFlash } from '@/pages/brand/shared';
 import { copyWithToast, EASE_EXPO } from '@/pages/brand/utils';
-import { asset } from '@/lib/asset';
 
 export type PlaygroundKey = 'preset' | 'name' | 'radius' | 'glow' | 'fonts';
 
@@ -214,7 +213,7 @@ export default function ThemePlayground({ highlight, onHighlight }: PlaygroundPr
           transition={{ duration: reduced ? 0.2 : 0.6, ease: EASE_EXPO }}
           className="glass-panel mx-auto mt-12 max-w-[1100px] rounded-stage p-5 md:p-7"
         >
-          <div className="grid gap-6 lg:grid-cols-[2fr_3fr]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[2fr_3fr]">
             {/* ── controls (40%) ── */}
             <div className="flex flex-col gap-4">
               {/* 1 - preset cards */}
@@ -391,7 +390,7 @@ export default function ThemePlayground({ highlight, onHighlight }: PlaygroundPr
               </Control>
 
               {/* status + reset */}
-              <div className="mt-1 flex items-center justify-between gap-3 px-1">
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1">
                 <p className="brandpg-status truncate font-mono text-[0.75rem] tracking-[0.04em] text-ink-3">{status}</p>
                 <button
                   type="button"
@@ -481,7 +480,7 @@ export default function ThemePlayground({ highlight, onHighlight }: PlaygroundPr
                       { label: 'cached', variant: 'dim' },
                     ]}
                     size="38 GB"
-                    href={asset('download')}
+                    href="/download"
                     className="px-3.5 py-3"
                   />
                   <StreamRow
@@ -492,7 +491,7 @@ export default function ThemePlayground({ highlight, onHighlight }: PlaygroundPr
                       { label: 'RD', variant: 'dim' },
                     ]}
                     size="8 GB"
-                    href={asset('download')}
+                    href="/download"
                     className="px-3.5 py-3"
                   />
                   <GlassCard beam={false} className="flex items-center justify-between gap-3 p-3.5 hover:-translate-y-0">

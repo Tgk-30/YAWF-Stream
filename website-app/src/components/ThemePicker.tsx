@@ -45,7 +45,7 @@ export default function ThemePicker({ className }: { className?: string }) {
         aria-haspopup="menu"
         aria-controls="theme-preset-menu"
         onClick={() => setOpen((v) => !v)}
-        className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-[var(--surface-glass)] transition-colors duration-150 hover:border-line-strong hover:bg-[var(--surface-glass-2)]"
+        className="tap-area flex h-9 w-9 items-center justify-center rounded-full border border-line bg-[var(--surface-glass)] transition-colors duration-150 hover:border-line-strong hover:bg-[var(--surface-glass-2)]"
       >
         {/* live swatch: current preset triad */}
         <span className="flex h-4 w-4 overflow-hidden rounded-full border border-line-strong">
@@ -86,7 +86,7 @@ export default function ThemePicker({ className }: { className?: string }) {
                     triggerRef.current?.focus();
                   }}
                   className={cn(
-                    'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-150',
+                    'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left [@media(pointer:coarse)]:py-3.5 transition-colors duration-150',
                     'hover:bg-[var(--surface-glass-2)]',
                     active && 'bg-[var(--surface-glass)]',
                   )}

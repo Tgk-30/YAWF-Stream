@@ -227,7 +227,7 @@ function SnapCarousel({ className }: { className?: string }) {
           </div>
         ))}
       </div>
-      <div className="mt-4 flex items-center justify-center gap-2.5">
+      <div className="mt-4 flex items-center justify-center gap-2.5 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:gap-[38px]">
         {FRAMES.map((frame, i) => (
           <button
             key={frame.id}
@@ -235,7 +235,7 @@ function SnapCarousel({ className }: { className?: string }) {
             aria-label={`Show ${frame.id} screenshot`}
             onClick={() => goTo(i)}
             className={cn(
-              'h-1.5 rounded-full transition-all duration-300',
+              'tap-area h-1.5 rounded-full transition-all duration-300',
               active === i ? 'w-6 bg-brand shadow-glow-brand' : 'w-1.5 bg-ink-3 hover:bg-ink-2',
             )}
           />

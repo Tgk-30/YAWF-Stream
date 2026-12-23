@@ -2,20 +2,8 @@ import { useRef } from 'react';
 import { gsap, useGSAP } from '@/lib/gsap';
 import { usePrefersReducedMotion } from '@/lib/motion';
 import BackgroundVideo from '@/components/BackgroundVideo';
+import CascadeChars from '@/components/CascadeChars';
 import { asset } from '@/lib/asset';
-
-/** Chars wrapped in overflow-hidden masks for the cascade (parent carries text styles). */
-function CascadeChars({ text }: { text: string }) {
-  return (
-    <>
-      {[...text].map((c, i) => (
-        <span key={i} className="char-mask" aria-hidden="true">
-          <span className={c === ' ' ? 'char char-space' : 'char'}>{c === ' ' ? '\u00a0' : c}</span>
-        </span>
-      ))}
-    </>
-  );
-}
 
 /**
  * Section 1 - Features hero: 62vh cinema-grain band, char cascade headline,
@@ -72,9 +60,9 @@ export default function FeaturesHero() {
       <div className="relative z-10 mx-auto max-w-[980px] px-6 pb-16 pt-[calc(var(--nav-offset)+56px)] text-center">
         <p className="f-eyebrow eyebrow">{'// FEATURES'}</p>
 
-        <h1 aria-label="Nine ways it earns the couch." className="display-xl mt-6 font-display">
+        <h1 aria-label="Eight ways it earns the couch." className="display-xl mt-6 font-display">
           <span className="f-line-1 block" aria-hidden="true">
-            <CascadeChars text="Nine ways it" />
+            <CascadeChars text="Eight ways it" />
           </span>
           <span className="f-line-2 block text-gradient" aria-hidden="true">
             <CascadeChars text="earns the couch." />

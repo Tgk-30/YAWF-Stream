@@ -1,4 +1,7 @@
-/** Invented titles for the fictional posters (poster-01…08). No real IP. */
+import { asset } from '@/lib/asset';
+import { POSTER_TITLES } from '@/lib/posterTitles';
+
+/** The fictional posters (poster-01…08). No real IP. */
 export interface PosterInfo {
   /** 1-based poster index → /poster-0{n}.jpg */
   n: number;
@@ -9,16 +12,16 @@ export interface PosterInfo {
 }
 
 export const POSTERS: PosterInfo[] = [
-  { n: 1, title: 'Night Signal', genre: 'noir thriller', rating: 16 },
-  { n: 2, title: 'Ember Road', genre: 'road-trip drama', rating: 7 },
-  { n: 3, title: 'Glass Harbor', genre: 'cozy mystery', rating: 0 },
-  { n: 4, title: 'Sundown Parade', genre: 'animated family', rating: 0 },
-  { n: 5, title: 'The Last Relay', genre: 'space opera', rating: 16 },
-  { n: 6, title: 'Paper Comet', genre: 'nature doc', rating: 7 },
-  { n: 7, title: 'Orbital', genre: 'sci-fi puzzle', rating: 13 },
-  { n: 8, title: 'The Quiet Array', genre: 'heist', rating: 18 },
+  { n: 1, title: POSTER_TITLES[0], genre: 'noir thriller', rating: 16 },
+  { n: 2, title: POSTER_TITLES[1], genre: 'cozy mystery', rating: 7 },
+  { n: 3, title: POSTER_TITLES[2], genre: 'space opera', rating: 13 },
+  { n: 4, title: POSTER_TITLES[3], genre: 'animated family', rating: 0 },
+  { n: 5, title: POSTER_TITLES[4], genre: 'road-trip drama', rating: 13 },
+  { n: 6, title: POSTER_TITLES[5], genre: 'heist', rating: 16 },
+  { n: 7, title: POSTER_TITLES[6], genre: 'nature doc', rating: 0 },
+  { n: 8, title: POSTER_TITLES[7], genre: 'sci-fi puzzle', rating: 18 },
 ];
 
-export const posterSrc = (n: number) => `/poster-0${n}.jpg`;
+export const posterSrc = (n: number) => asset(`poster-0${n}.jpg`);
 
 export const ratingLabel = (rating: number) => (rating === 0 ? 'ALL' : `${rating}+`);

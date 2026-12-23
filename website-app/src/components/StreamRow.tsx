@@ -35,7 +35,7 @@ export default function StreamRow({ icon, title, meta, size, href, className }: 
       </span>
 
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-body text-[1rem] font-semibold leading-[1.6] text-ink-1">
+        <span className="block font-body text-[1rem] font-semibold leading-[1.6] text-ink-1">
           {title}
         </span>
         <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">

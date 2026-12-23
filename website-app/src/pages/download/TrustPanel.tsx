@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Apple, Check, Clock, Fingerprint, PackageCheck, ShieldCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -37,17 +38,17 @@ export default function TrustPanel() {
         <div>
           <h2 className="display-m font-display">
             {TITLE_WORDS.map((word, i) => (
-              <motion.span
-                key={word}
-                className="inline-block will-change-transform"
-                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 28, filter: 'blur(6px)' }}
-                whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                viewport={{ once: true, amount: 0.8 }}
-                transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.07 }}
-              >
-                {word}
-                {i < TITLE_WORDS.length - 1 ? ' ' : ''}
-              </motion.span>
+              <Fragment key={word}>
+                <motion.span
+                  className="inline-block will-change-transform"
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, y: 28, filter: 'blur(6px)' }}
+                  whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                  viewport={{ once: true, amount: 0.8 }}
+                  transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.07 }}
+                >
+                  {word}
+                </motion.span>{' '}
+              </Fragment>
             ))}
           </h2>
           <motion.p
@@ -94,10 +95,10 @@ export default function TrustPanel() {
                       <Icon className="h-[18px] w-[18px]" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-body text-[0.95rem] font-semibold leading-snug text-ink-1">
+                      <span className="block font-body text-[0.95rem] font-semibold leading-snug text-ink-1">
                         {row.label}
                       </span>
-                      <span className="block truncate font-mono text-[0.75rem] tracking-[0.04em] text-ink-3 opacity-0 transition-opacity duration-200 group-hover/row:opacity-100">
+                      <span className="block font-mono text-[0.75rem] tracking-[0.04em] text-ink-3 transition-opacity duration-200 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100">
                         {row.note}
                       </span>
                     </span>

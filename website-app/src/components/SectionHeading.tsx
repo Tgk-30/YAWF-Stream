@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -62,18 +63,18 @@ export default function SectionHeading({
       <h2 className="display-l mt-4 font-display">
         {words
           ? words.map((word, i) => (
-              <motion.span
-                key={`${word}-${i}`}
-                className="inline-block will-change-transform"
-                custom={i}
-                variants={wordVariants}
-                initial="hidden"
-                whileInView="show"
-                viewport={{ once: true, amount: 0.8 }}
-              >
-                {word}
-                {i < words.length - 1 ? ' ' : ''}
-              </motion.span>
+              <Fragment key={`${word}-${i}`}>
+                <motion.span
+                  className="inline-block will-change-transform"
+                  custom={i}
+                  variants={wordVariants}
+                  initial="hidden"
+                  whileInView="show"
+                  viewport={{ once: true, amount: 0.8 }}
+                >
+                  {word}
+                </motion.span>{' '}
+              </Fragment>
             ))
           : (
             <motion.span

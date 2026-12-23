@@ -20,7 +20,7 @@ const sandbox = {
     userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)",
   },
   window: {
-    __DEBRIDSTREAMER_WEBSITE_TEST__: true,
+    __YAWF_STREAM_WEBSITE_TEST__: true,
     matchMedia: () => ({ matches: false }),
     setTimeout,
   },
@@ -44,7 +44,7 @@ sandbox.window.document = sandbox.document;
 vm.createContext(sandbox);
 vm.runInContext(source, sandbox, { filename: "website/app.js" });
 
-const site = sandbox.window.DebridStreamerWebsite;
+const site = sandbox.window.YAWFStreamWebsite;
 const failures = [];
 
 function check(name, condition) {
@@ -91,15 +91,15 @@ check(
 const release = {
   assets: [
     asset("latest.json", "latest"),
-    asset("DebridStreamer_0.1.0_aarch64.dmg.sig", "sig"),
-    asset("DebridStreamer_0.1.0_aarch64.app.zip", "appzip"),
-    asset("DebridStreamer_0.1.0_aarch64.dmg", "dmg"),
-    asset("DebridStreamer_0.1.0_x64-setup.exe", "exe"),
-    asset("DebridStreamer_0.1.0_x64_en-US.msi", "msi"),
-    asset("DebridStreamer_0.1.0_amd64.AppImage", "appimage"),
-    asset("DebridStreamer_0.1.0_amd64.deb", "deb"),
-    asset("DebridStreamer_0.1.0_amd64.rpm", "rpm"),
-    asset("DebridStreamer_0.1.0_amd64.tar.gz", "linux-tar"),
+    asset("YAWF.Stream_0.1.0_aarch64.dmg.sig", "sig"),
+    asset("YAWF.Stream_0.1.0_aarch64.app.zip", "appzip"),
+    asset("YAWF.Stream_0.1.0_aarch64.dmg", "dmg"),
+    asset("YAWF.Stream_0.1.0_x64-setup.exe", "exe"),
+    asset("YAWF.Stream_0.1.0_x64_en-US.msi", "msi"),
+    asset("YAWF.Stream_0.1.0_amd64.AppImage", "appimage"),
+    asset("YAWF.Stream_0.1.0_amd64.deb", "deb"),
+    asset("YAWF.Stream_0.1.0_amd64.rpm", "rpm"),
+    asset("YAWF.Stream_0.1.0_amd64.tar.gz", "linux-tar"),
   ],
 };
 
@@ -109,8 +109,8 @@ check("mac best asset prefers dmg", site.bestAsset(release, "mac")?.browser_down
 // Mac never gets the arm64 DMG (and vice-versa).
 const perArchMac = {
   assets: [
-    asset("DebridStreamer_0.7.7_aarch64.dmg", "arm-dmg"),
-    asset("DebridStreamer_0.7.7_x64.dmg", "intel-dmg"),
+    asset("YAWF.Stream_0.7.7_aarch64.dmg", "arm-dmg"),
+    asset("YAWF.Stream_0.7.7_x64.dmg", "intel-dmg"),
   ],
 };
 check(
@@ -123,7 +123,7 @@ check(
 );
 check(
   "mac intel arch is null when only an arm64 build exists",
-  site.macAssetForArch({ assets: [asset("DebridStreamer_0.7.7_aarch64.dmg", "arm-dmg")] }, "intel") === null,
+  site.macAssetForArch({ assets: [asset("YAWF.Stream_0.7.7_aarch64.dmg", "arm-dmg")] }, "intel") === null,
 );
 check("windows best asset prefers msi", site.bestAsset(release, "windows")?.browser_download_url === "msi");
 check("linux best asset prefers AppImage", site.bestAsset(release, "linux")?.browser_download_url === "appimage");
@@ -132,9 +132,9 @@ check(
   site.bestAsset(
     {
       assets: [
-        asset("DebridStreamer_0.1.0_aarch64.app.tar.gz", "app-tar"),
-        asset("DebridStreamer_0.1.0_aarch64.app.zip", "appzip"),
-        asset("DebridStreamer_0.1.0_aarch64.pkg", "pkg"),
+        asset("YAWF.Stream_0.1.0_aarch64.app.tar.gz", "app-tar"),
+        asset("YAWF.Stream_0.1.0_aarch64.app.zip", "appzip"),
+        asset("YAWF.Stream_0.1.0_aarch64.pkg", "pkg"),
       ],
     },
     "mac",
@@ -145,8 +145,8 @@ check(
   site.bestAsset(
     {
       assets: [
-        asset("DebridStreamer_0.1.0_aarch64.app.tar.gz", "app-tar"),
-        asset("DebridStreamer_0.1.0_aarch64.app.zip", "appzip"),
+        asset("YAWF.Stream_0.1.0_aarch64.app.tar.gz", "app-tar"),
+        asset("YAWF.Stream_0.1.0_aarch64.app.zip", "appzip"),
       ],
     },
     "mac",
@@ -156,7 +156,7 @@ check(
   "mac falls back to app tar archive when app zip does not exist",
   site.bestAsset(
     {
-      assets: [asset("DebridStreamer_0.1.0_aarch64.app.tar.gz", "app-tar")],
+      assets: [asset("YAWF.Stream_0.1.0_aarch64.app.tar.gz", "app-tar")],
     },
     "mac",
   )?.browser_download_url === "app-tar",
@@ -165,7 +165,7 @@ check(
   "windows falls back to exe when no msi exists",
   site.bestAsset(
     {
-      assets: [asset("DebridStreamer_0.1.0_x64-setup.exe", "exe")],
+      assets: [asset("YAWF.Stream_0.1.0_x64-setup.exe", "exe")],
     },
     "windows",
   )?.browser_download_url === "exe",
@@ -175,8 +175,8 @@ check(
   site.bestAsset(
     {
       assets: [
-        asset("DebridStreamer_0.1.0_amd64.rpm", "rpm"),
-        asset("DebridStreamer_0.1.0_amd64.deb", "deb"),
+        asset("YAWF.Stream_0.1.0_amd64.rpm", "rpm"),
+        asset("YAWF.Stream_0.1.0_amd64.deb", "deb"),
       ],
     },
     "linux",
@@ -187,8 +187,8 @@ check(
   site.bestAsset(
     {
       assets: [
-        asset("DebridStreamer_0.1.0_amd64.tar.gz", "linux-tar"),
-        asset("DebridStreamer_0.1.0_amd64.rpm", "rpm"),
+        asset("YAWF.Stream_0.1.0_amd64.tar.gz", "linux-tar"),
+        asset("YAWF.Stream_0.1.0_amd64.rpm", "rpm"),
       ],
     },
     "linux",
@@ -198,7 +198,7 @@ check(
   "linux falls back to tar archive when no package exists",
   site.bestAsset(
     {
-      assets: [asset("DebridStreamer_0.1.0_amd64.tar.gz", "linux-tar")],
+      assets: [asset("YAWF.Stream_0.1.0_amd64.tar.gz", "linux-tar")],
     },
     "linux",
   )?.browser_download_url === "linux-tar",
@@ -207,7 +207,7 @@ check(
   "mac app tar archive is not listed as a linux download",
   site.platformAssets(
     {
-      assets: [asset("DebridStreamer_0.1.0_aarch64.app.tar.gz", "app-tar")],
+      assets: [asset("YAWF.Stream_0.1.0_aarch64.app.tar.gz", "app-tar")],
     },
     "linux",
   ).length === 0,

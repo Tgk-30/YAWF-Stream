@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { Fragment, useRef } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Github } from 'lucide-react';
 import { gsap, useGSAP } from '@/lib/gsap';
@@ -54,16 +54,17 @@ export default function FinalCta() {
 
         <h2 className="display-l mt-5 font-display">
           {words.map((word, i) => (
-            <motion.span
-              key={`${word}-${i}`}
-              className="inline-block will-change-transform"
-              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 40, filter: 'blur(8px)' }}
-              whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              viewport={{ once: true, amount: 0.75 }}
-              transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.09 }}
-            >
-              {word}{' '}
-            </motion.span>
+            <Fragment key={`${word}-${i}`}>
+              <motion.span
+                className="inline-block will-change-transform"
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 40, filter: 'blur(8px)' }}
+                whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                viewport={{ once: true, amount: 0.75 }}
+                transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.09 }}
+              >
+                {word}
+              </motion.span>{' '}
+            </Fragment>
           ))}
           <motion.span
             className="text-gradient inline-block will-change-transform"
