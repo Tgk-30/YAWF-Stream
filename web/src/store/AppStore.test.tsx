@@ -175,6 +175,7 @@ vi.mock("../lib/serverMode", () => ({
 import {
   AppStoreProvider,
   isPlayerNavigationPending,
+  readNavigationHistoryEntry,
   useAppActions,
   useAppStore,
   useCachedResolutions,
@@ -727,6 +728,8 @@ describe("initial load / hydration", () => {
     });
     await waitFor(() => expect(rendered.result.current.hydrated).toBe(true));
     expect(loadSettingsFromStore).toHaveBeenCalledTimes(1);
+    // The name given when the viewer was added, not one from their settings.
+    expect(rendered.result.current.settings.userName).toBe("Other");
     registryProfiles.pop();
   });
 
@@ -2444,7 +2447,7 @@ describe("synchronous player navigation guard", () => {
     const original = window.history.state;
     try {
       for (const layer of ["detail-player", "detail-player-sources", "local-player"]) {
-        window.history.replaceState({ debridStreamerNavigation: 1, depth: 1, route: "settings", browseContext: null,
+        window.history.replaceState({ yawfStreamNavigation: 1, depth: 1, route: "settings", browseContext: null,
           detailItem: { id: "fixture", type: "movie", title: "Fixture" }, layer,
           localFilePlayer: layer === "local-player" ? { path: "fixture.mp4", title: "Fixture" } : null }, "");
         expect(isPlayerNavigationPending()).toBe(true);
@@ -2454,15 +2457,24 @@ describe("synchronous player navigation guard", () => {
 
   it("excludes ordinary Detail views and unowned or malformed history entries", () => {
     const original = window.history.state;
-    const owned = { debridStreamerNavigation: 1, depth: 1, route: "settings", browseContext: null,
+    const owned = { yawfStreamNavigation: 1, depth: 1, route: "settings", browseContext: null,
       detailItem: { id: "fixture", type: "movie", title: "Fixture" }, localFilePlayer: null, layer: "detail-player" };
+    const { yawfStreamNavigation: _marker, ...unmarked } = owned;
     try {
-      for (const state of [null, { layer: "detail-player" }, { ...owned, debridStreamerNavigation: 2 },
+      for (const state of [null, { layer: "detail-player" }, { ...owned, yawfStreamNavigation: 2 },
+        { ...unmarked, debridStreamerNavigation: 2 }, { ...owned, yawfStreamNavigation: 2, debridStreamerNavigation: 1 },
         { ...owned, depth: -1 }, { ...owned, route: "unknown" }, { ...owned, localFilePlayer: "invalid" },
         { ...owned, layer: "none" }, { ...owned, layer: "detail-sources" }, { ...owned, layer: "trailer" }]) {
         window.history.replaceState(state, "");
         expect(isPlayerNavigationPending()).toBe(false);
       }
     } finally { window.history.replaceState(original, ""); }
+  });
+
+  it("reads an entry written before the YAWF Stream rename as this app's own", () => {
+    const entry = readNavigationHistoryEntry({ debridStreamerNavigation: 1, depth: 2, route: "watchlist",
+      browseContext: null, detailItem: null, localFilePlayer: null, layer: "none" });
+    expect(entry).toMatchObject({ yawfStreamNavigation: 1, depth: 2, route: "watchlist", browseContext: null,
+      detailItem: null, localFilePlayer: null, layer: "none" });
   });
 });

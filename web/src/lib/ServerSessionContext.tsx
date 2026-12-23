@@ -171,6 +171,12 @@ export function useServerSession(): ServerSession | null {
   return useContext(ServerSessionCtx).session;
 }
 
+/** Whether the person watching is on a kids profile. Search, AI and calendars
+ *  are switched off for those on the server, so the app does not offer them. */
+export function useIsKidProfile(): boolean {
+  return useServerSession()?.isKid === true;
+}
+
 /** Update the in-memory session (e.g. optimistic simpleMode toggle, or a
  *  profile switch). */
 export function useSetServerSession(): (session: ServerSession | null) => void {

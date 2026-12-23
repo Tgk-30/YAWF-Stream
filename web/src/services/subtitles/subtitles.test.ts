@@ -199,7 +199,7 @@ describe("OpenSubtitlesClient", () => {
     expect(client.hasKey).toBe(true);
     await client.search({ imdbId: "tt1" });
     expect(calls[0].headers?.["Api-Key"]).toBe("my-key");
-    expect(calls[0].headers?.["User-Agent"]).toContain("DebridStreamer");
+    expect(calls[0].headers?.["User-Agent"]).toBe("YAWF Stream v2");
   });
 
   it("throws when no key is configured", async () => {
@@ -484,26 +484,24 @@ describe("SubtitleTranslator", () => {
     expect(progress).toHaveBeenCalledWith(1, 1);
   });
 
-  it("leaves cues untranslated when a batch request fails", async () => {
+  it("reports a failed request when it was the only batch", async () => {
     const cues: SubtitleCue[] = [{ start: 0, end: 1000, text: "Hello" }];
     const fetchImpl: FetchImpl = async () => ({
       status: 500,
       text: async () => "boom",
     });
     const translator = new SubtitleTranslator(cfg, fetchImpl);
-    const out = await translator.translate(cues, "Spanish");
-    expect(out[0].text).toBe("Hello"); // best-effort fallback
+    await expect(translator.translate(cues, "Spanish")).rejects.toMatchObject({ status: 500 });
   });
 
-  it("leaves cues untranslated when the provider reply contains no translation text", async () => {
+  it("reports a reply that contains no translation text", async () => {
     const cues: SubtitleCue[] = [{ start: 0, end: 1000, text: "Hello" }];
     const fetchImpl: FetchImpl = async () => ({
       status: 200,
       text: async () => JSON.stringify({ choices: [{ message: {} }] }),
     });
     const translator = new SubtitleTranslator(cfg, fetchImpl);
-    const out = await translator.translate(cues, "Spanish");
-    expect(out[0].text).toBe("Hello");
+    await expect(translator.translate(cues, "Spanish")).rejects.toThrow(/didn't send a translation/);
   });
 
   it("reports unavailable when no key/endpoint is configured", () => {

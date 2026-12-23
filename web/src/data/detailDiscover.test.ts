@@ -694,6 +694,18 @@ describe("useDetail", () => {
     expect(svc.getDetail).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [403, true],
+    [502, false],
+  ])("server mode: a %i means refused is %s", async (status, refused) => {
+    isServerMode.mockReturnValue(true);
+    fetchServerDetail.mockRejectedValue(Object.assign(new Error("no"), { status }));
+    const p = preview({ id: "tmdb-91", type: "movie" });
+    const { result } = renderHook(() => useDetail(p, null));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.refused ?? false).toBe(refused);
+  });
+
   it("preserves resolved server detail across an equivalent cloned preview", async () => {
     isServerMode.mockReturnValue(true);
     const serverData = {

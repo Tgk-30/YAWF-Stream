@@ -1,5 +1,5 @@
 // Mirrors the DB-free assertions of
-//   Tests/DebridStreamerTests/Services/Sync/IMDbCSVSyncServiceTests.swift
+//   Tests/YAWFStreamTests/Services/Sync/IMDbCSVSyncServiceTests.swift
 // and adds focused coverage for the pure parse/slug/fallback-id logic.
 //
 // The Swift import/export-with-database tests (importIdempotent,

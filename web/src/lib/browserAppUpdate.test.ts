@@ -97,7 +97,7 @@ describe("browser app entry update check", () => {
     setNetworkMode("offline");
     const fetchImpl = vi.fn();
     await expect(checkBrowserAppUpdate({ fetchImpl: fetchImpl as typeof fetch }))
-      .rejects.toThrow(/Blocked updates request in offline mode/);
+      .rejects.toThrow(/^Offline mode is on/);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 

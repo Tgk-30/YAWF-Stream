@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Metadata/TMDBService.swift.
+// Port of Sources/YAWFStream/Services/Metadata/TMDBService.swift.
 //
 // A fetch-based TMDB metadata provider. Mirrors the Swift actor's behavior:
 // the same API paths/params, the toMediaPreview/toMediaItem mapping (incl.

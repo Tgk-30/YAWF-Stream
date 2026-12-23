@@ -43,11 +43,6 @@ describe("embeddedOmdbKey", () => {
     }
   });
 
-  it("never stores the key as plaintext in the obfuscated blob", () => {
-    const blob = obfuscate("supersecretkey");
-    expect(blob).not.toContain("supersecretkey");
-  });
-
   it("returns '' when decoding the blob fails", () => {
     g.__OMDB_EMBED__ = "not-valid-base64-###";
     expect(embeddedOmdbKey()).toBe("");

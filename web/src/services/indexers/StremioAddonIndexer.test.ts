@@ -614,8 +614,8 @@ describe("StremioAddonIndexer", () => {
     // No seeders / size text → defaults to 0.
     expect(results[0].seeders).toBe(0);
     expect(results[0].sizeBytes).toBe(0);
-    // Title is built from the hash (primaryTitle + " " + parseSource, both = hash).
-    expect(results[0].title).toBe(`${hash} ${hash}`);
+    // Title falls back to the hash, shown once.
+    expect(results[0].title).toBe(hash);
     // No quality keyword → Unknown.
     expect(results[0].quality).toBe(VQ.unknown);
   });
@@ -634,7 +634,7 @@ describe("StremioAddonIndexer", () => {
 
     const results = await indexer.search("tt1234567", "movie", null, null);
     expect(results).toHaveLength(1);
-    expect(results[0].title).toBe(`${hash} ${hash}`);
+    expect(results[0].title).toBe(hash);
   });
 
   it("parses `Seeders:` and `Size:` style metadata", async () => {
@@ -721,10 +721,8 @@ describe("StremioAddonIndexer", () => {
 
     const results = await indexer.search("tt1234567", "movie", null, null);
     expect(results).toHaveLength(1);
-    // Title starts with the first line, then the newline-collapsed full blob.
-    expect(results[0].title).toBe(
-      "Example.Movie.2026.1080p.x265 Example.Movie.2026.1080p.x265 👤 5 💾 1 GB",
-    );
+    // Title is the newline-collapsed blob, with the first line shown once.
+    expect(results[0].title).toBe("Example.Movie.2026.1080p.x265 👤 5 💾 1 GB");
     // Codec parsed from the collapsed blob.
     expect(results[0].codec).toBe("H.265");
     expect(results[0].sizeBytes).toBe(1_000_000_000);

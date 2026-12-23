@@ -283,30 +283,30 @@ describe("AnthropicProvider.recommend response parsing", () => {
 // MARK: - recommend(): error/malformed-body branches
 
 describe("AnthropicProvider.recommend error handling", () => {
-  it("includes the error body text in an apiError on a non-2xx response", async () => {
+  it("explains a reached limit in plain words", async () => {
     const mock = makeMockFetch(429, "rate limited, slow down");
     const provider = new AnthropicProvider("k", undefined, mock.fetchImpl);
     await expect(provider.recommend("x", [], 5)).rejects.toMatchObject({
       kind: "apiError",
-      message: "rate limited, slow down",
+      message: "Anthropic says you've reached your limit. Check your plan with them, or try again later.",
     });
   });
 
-  it("falls back to 'Anthropic error' when the non-2xx body is empty", async () => {
+  it("says the provider is having trouble when the non-2xx body is empty", async () => {
     const mock = makeMockFetch(500, "");
     const provider = new AnthropicProvider("k", undefined, mock.fetchImpl);
     await expect(provider.recommend("x", [], 5)).rejects.toMatchObject({
       kind: "apiError",
-      message: "Anthropic error",
+      message: "Anthropic is having trouble right now. Try again in a minute.",
     });
   });
 
-  it("falls back to 'Anthropic error' when reading the error body throws", async () => {
+  it("says the provider is having trouble when reading the error body throws", async () => {
     const mock = makeFetchTextThrows(503);
     const provider = new AnthropicProvider("k", undefined, mock.fetchImpl);
     await expect(provider.recommend("x", [], 5)).rejects.toMatchObject({
       kind: "apiError",
-      message: "Anthropic error",
+      message: "Anthropic is having trouble right now. Try again in a minute.",
     });
   });
 
@@ -420,31 +420,31 @@ describe("AnthropicProvider.analyzeTitle", () => {
     expect(mock.hits()).toBe(0);
   });
 
-  it("maps a non-2xx analysis response to an apiError with the body", async () => {
+  it("explains a refused key in plain words", async () => {
     const mock = makeMockFetch(401, "invalid api key");
     const provider = new AnthropicProvider("k", undefined, mock.fetchImpl);
     await expect(provider.analyzeTitle!(analyzeInput)).rejects.toMatchObject({
       kind: "apiError",
-      message: "invalid api key",
+      message: "Anthropic didn't accept the API key. Check it in Settings, under API keys.",
     });
   });
 
-  it("falls back to 'Anthropic error' on an empty non-2xx analysis body", async () => {
+  it("says the provider is having trouble on an empty non-2xx analysis body", async () => {
     const mock = makeMockFetch(500, "");
     const provider = new AnthropicProvider("k", undefined, mock.fetchImpl);
     await expect(provider.analyzeTitle!(analyzeInput)).rejects.toMatchObject({
       kind: "apiError",
-      message: "Anthropic error",
+      message: "Anthropic is having trouble right now. Try again in a minute.",
     });
   });
 
-  it("falls back to 'Anthropic error' when reading a non-2xx analysis body throws", async () => {
+  it("says the provider is having trouble when reading a non-2xx analysis body throws", async () => {
     const mock = makeThrowingTextFetch(502);
     const provider = new AnthropicProvider("k", undefined, mock.fetchImpl);
 
     await expect(provider.analyzeTitle!(analyzeInput)).rejects.toMatchObject({
       kind: "apiError",
-      message: "Anthropic error",
+      message: "Anthropic is having trouble right now. Try again in a minute.",
     });
   });
 

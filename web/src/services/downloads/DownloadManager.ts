@@ -239,6 +239,8 @@ export class DownloadManager {
   private progressUnlisten: (() => void) | null = null;
   private queueUnlisten: (() => void) | null = null;
   private readonly launches = new Map<string, AbortController>();
+  /** Files chosen by launches whose row does not name them yet. */
+  private readonly chosenPaths = new Map<string, string>();
   private readonly nativeJobs = new Map<string, "download" | "transcode">();
   private readonly pausing = new Set<string>();
   private readonly optimizingOutputs = new Map<string, string>();
@@ -539,6 +541,7 @@ export class DownloadManager {
         void this.resolveAndStart(record, controller).finally(() => {
           if (this.launches.get(record.jobId) === controller) {
             this.launches.delete(record.jobId);
+            this.chosenPaths.delete(record.jobId);
           }
           void this.pump();
         });
@@ -587,7 +590,10 @@ export class DownloadManager {
       const destPath =
         resumeFromExisting && latest.destPath != null
           ? latest.destPath
-          : rawDownloadPath(directory, latest, stream.fileName);
+          : rawDownloadPath(directory, latest, stream.fileName, (finalPath) =>
+              this.belongsToAnotherDownload(finalPath, record.jobId),
+            );
+      this.chosenPaths.set(record.jobId, destPath);
       if (
         this.bridge.downloadsAvailableSpace != null &&
         latest.episodeId == null &&
@@ -638,6 +644,19 @@ export class DownloadManager {
         await this.fail(record.jobId, errorMessage(error));
       }
     }
+  }
+
+  /** Whether another row in the list has, or is making, the file at this path.
+   *  Letter case is ignored because macOS and Windows ignore it. */
+  private belongsToAnotherDownload(finalPath: string, jobId: string): boolean {
+    const rows = [...this.recordsByJobId.values()]
+      .filter((row) => row.status !== "canceled" && row.destPath != null)
+      .map((row): [string, string] => [row.jobId, row.destPath!]);
+    return [...rows, ...this.chosenPaths].some(
+      ([owner, path]) =>
+        owner !== jobId &&
+        optimizedOutputPath(path, "remux").toLowerCase() === finalPath.toLowerCase(),
+    );
   }
 
   private async handleProgress(progress: DownloadProgress): Promise<void> {

@@ -102,7 +102,8 @@ describe("checkForUpdates (under Tauri)", () => {
       version: "1.2.0",
       currentVersion: "1.1.0",
       body: "Fixes and stuff",
-      downloadAndInstall: vi.fn(),
+      download: vi.fn(),
+      install: vi.fn(),
     });
     const pending = await availableUpdate();
     expect(pending.version).toBe("1.2.0");
@@ -117,7 +118,8 @@ describe("checkForUpdates (under Tauri)", () => {
       version: "2.0.0",
       currentVersion: "1.9.0",
       body: undefined,
-      downloadAndInstall: vi.fn(),
+      download: vi.fn(),
+      install: vi.fn(),
     });
     const pending = await availableUpdate();
     expect(pending.notes).toBeNull();
@@ -127,9 +129,10 @@ describe("checkForUpdates (under Tauri)", () => {
 describe("PendingUpdate.install - progress translation + relaunch", () => {
   it("reports a 0..1 fraction when a content length is known, then relaunches", async () => {
     enterTauri();
-    // downloadAndInstall drives a sequence of progress events through the
+    // download drives a sequence of progress events through the
     // callback the updater passes it; capture the callback and emit events.
-    const downloadAndInstall = vi.fn(
+    const install = vi.fn(async () => {});
+    const download = vi.fn(
       async (cb: (event: unknown) => void) => {
         cb({ event: "Started", data: { contentLength: 100 } });
         cb({ event: "Progress", data: { chunkLength: 25 } });
@@ -141,7 +144,8 @@ describe("PendingUpdate.install - progress translation + relaunch", () => {
       version: "1.2.0",
       currentVersion: "1.1.0",
       body: null,
-      downloadAndInstall,
+      download,
+      install,
     });
     relaunchMock.mockResolvedValue(undefined);
 
@@ -151,13 +155,15 @@ describe("PendingUpdate.install - progress translation + relaunch", () => {
 
     // Started (len>0 → 0), Progress 25/100, Progress 50/100, Finished → 1.
     expect(fractions).toEqual([0, 0.25, 0.5, 1]);
-    expect(downloadAndInstall).toHaveBeenCalledTimes(1);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(install).toHaveBeenCalledTimes(1);
     expect(relaunchMock).toHaveBeenCalledTimes(1);
   });
 
   it("reports null fractions when no content length is sent", async () => {
     enterTauri();
-    const downloadAndInstall = vi.fn(
+    const install = vi.fn(async () => {});
+    const download = vi.fn(
       async (cb: (event: unknown) => void) => {
         cb({ event: "Started", data: { contentLength: 0 } });
         cb({ event: "Progress", data: { chunkLength: 10 } });
@@ -167,7 +173,8 @@ describe("PendingUpdate.install - progress translation + relaunch", () => {
       version: "1.2.0",
       currentVersion: "1.1.0",
       body: null,
-      downloadAndInstall,
+      download,
+      install,
     });
     relaunchMock.mockResolvedValue(undefined);
 
@@ -182,7 +189,8 @@ describe("PendingUpdate.install - progress translation + relaunch", () => {
 
   it("treats a missing contentLength in Started as unknown size", async () => {
     enterTauri();
-    const downloadAndInstall = vi.fn(
+    const install = vi.fn(async () => {});
+    const download = vi.fn(
       async (cb: (event: unknown) => void) => {
         cb({ event: "Started", data: {} });
       },
@@ -191,7 +199,8 @@ describe("PendingUpdate.install - progress translation + relaunch", () => {
       version: "1.2.0",
       currentVersion: "1.1.0",
       body: null,
-      downloadAndInstall,
+      download,
+      install,
     });
     relaunchMock.mockResolvedValue(undefined);
 
@@ -200,13 +209,42 @@ describe("PendingUpdate.install - progress translation + relaunch", () => {
     await pending.install((f) => fractions.push(f));
 
     expect(fractions).toEqual([null]);
-    expect(downloadAndInstall).toHaveBeenCalledTimes(1);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(install).toHaveBeenCalledTimes(1);
     expect(relaunchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before closing the app, once the download is in", async () => {
+    enterTauri();
+    const steps: string[] = [];
+    checkMock.mockResolvedValue({
+      version: "1.2.0",
+      currentVersion: "1.1.0",
+      body: null,
+      download: async () => void steps.push("download"),
+      install: async () => void steps.push("install"),
+    });
+    relaunchMock.mockImplementation(async () => void steps.push("relaunch"));
+
+    const pending = await availableUpdate();
+    await pending.install(undefined, async () => {
+      steps.push("asked");
+      return false;
+    });
+    expect(steps).toEqual(["download", "asked"]);
+
+    steps.length = 0;
+    await pending.install(undefined, async () => {
+      steps.push("asked");
+      return true;
+    });
+    expect(steps).toEqual(["download", "asked", "install", "relaunch"]);
   });
 
   it("install works without an onProgress callback", async () => {
     enterTauri();
-    const downloadAndInstall = vi.fn(
+    const install = vi.fn(async () => {});
+    const download = vi.fn(
       async (cb: (event: unknown) => void) => {
         cb({ event: "Started", data: { contentLength: 100 } });
         cb({ event: "Progress", data: { chunkLength: 100 } });
@@ -217,7 +255,8 @@ describe("PendingUpdate.install - progress translation + relaunch", () => {
       version: "1.2.0",
       currentVersion: "1.1.0",
       body: null,
-      downloadAndInstall,
+      download,
+      install,
     });
     relaunchMock.mockResolvedValue(undefined);
 

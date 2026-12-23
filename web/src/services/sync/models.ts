@@ -1,6 +1,6 @@
 // Port of the value types in
-//   Sources/DebridStreamer/Services/Sync/TraktSyncService.swift and
-//   Sources/DebridStreamer/Services/Sync/IMDbCSVSyncService.swift
+//   Sources/YAWFStream/Services/Sync/TraktSyncService.swift and
+//   Sources/YAWFStream/Services/Sync/IMDbCSVSyncService.swift
 //   (plus UserLibraryEntry.ListType from Models/WatchHistory.swift).
 //
 // Domain-specific models for the sync layer live here. The shared

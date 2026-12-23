@@ -74,14 +74,15 @@ describe("watchProgressMap", () => {
     ]);
     expect(map).toEqual({ a: 0.5, b: 0.3 });
   });
-  it("omits finished, completed, and not-yet-started records", () => {
+  it("omits finished and not-yet-started records, keeping hand-marked ones", () => {
     const map = watchProgressMap([
       hist(50, 100, { mediaId: "resumable" }),
-      hist(50, 100, { mediaId: "done", completed: true }),
+      hist(50, 100, { mediaId: "marked", completed: true }),
+      hist(100, 100, { mediaId: "done", completed: true }),
       hist(98, 100, { mediaId: "basically-over" }), // > 95%
       hist(0, 100, { mediaId: "fresh" }), // 0%
     ]);
-    expect(map).toEqual({ resumable: 0.5 });
+    expect(map).toEqual({ resumable: 0.5, marked: 0.5 });
   });
 });
 

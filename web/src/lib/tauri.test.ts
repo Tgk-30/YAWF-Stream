@@ -301,6 +301,7 @@ describe("openInExternalPlayer", () => {
       url: "http://x/file.mkv",
       preferred: null,
       streamAuthorization: null,
+      startSeconds: null,
     });
   });
 
@@ -312,6 +313,7 @@ describe("openInExternalPlayer", () => {
       url: "http://x/file.mkv",
       preferred: "IINA",
       streamAuthorization: null,
+      startSeconds: null,
     });
   });
 
@@ -324,8 +326,21 @@ describe("openInExternalPlayer", () => {
       url: "https://x/stream",
       preferred: "VLC",
       streamAuthorization: authorization,
+      startSeconds: null,
     });
   });
+
+  it.each([[84.6, 84.6], [Number.NaN, null], [Number.POSITIVE_INFINITY, null]])(
+    "tells the player to start at %s",
+    async (position, startSeconds) => {
+      enterTauri();
+      await openInExternalPlayer("https://x/stream", "VLC", null, position);
+      expect(invokeMock).toHaveBeenCalledWith(
+        "open_in_external_player",
+        expect.objectContaining({ startSeconds }),
+      );
+    },
+  );
 
   it("checks the network gate before opening remote links", async () => {
     const spy = vi.spyOn(networkPolicy, "assertNetworkAllowed");

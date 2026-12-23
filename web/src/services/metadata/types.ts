@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Metadata/MetadataProvider.swift:
+// Port of Sources/YAWFStream/Services/Metadata/MetadataProvider.swift:
 // the MetadataProvider protocol plus its supporting value types, and a
 // TMDBError equivalent (ported from TMDBService.swift).
 

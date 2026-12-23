@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Indexers/YTSIndexer.swift.
+// Port of Sources/YAWFStream/Services/Indexers/YTSIndexer.swift.
 //
 // YTS.mx API indexer for movies. JSON API at https://yts.mx/api. Mirrors the
 // Swift actor: movies-only (returns [] for series), the

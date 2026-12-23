@@ -271,6 +271,39 @@ describe("DownloadManager", () => {
     expect(store.history).toEqual(expect.arrayContaining(["queued", "resolving", "downloading", "optimizing", "completed"]));
   });
 
+  it("gives each copy of a title its own file, so stopping one keeps the others", async () => {
+    const store = new DownloadStore();
+    const native = makeBridge();
+    const movie = {
+      mediaId: "tmdb-1",
+      title: "Inception (2010)",
+      infoHash: "a".repeat(40),
+      mode: "optimized",
+      optimizeProfile: "remux",
+      bytesTotal: 100,
+    } as const;
+    const file = "/Downloads/Inception (2010)/Inception (2010)";
+    const row = (jobId: string, changes: Partial<DownloadRecord>) =>
+      store.saveDownload({ ...makeDownloadRecord({ ...movie, jobId }), ...changes });
+    await row("done", { status: "completed", destPath: `${file}.mkv` });
+    await row("paused", { status: "paused", destPath: `${file} (2).source.mp4` });
+    await row("canceled", { status: "canceled", destPath: `${file} (3).mkv` });
+    const manager = new DownloadManager(store as unknown as Store, resolver(), {
+      bridge: native.bridge,
+    });
+    managers.push(manager);
+    await manager.start();
+    // Both are chosen at once, before either row names its file.
+    await Promise.all([
+      manager.enqueue({ ...movie, jobId: "third" }),
+      manager.enqueue({ ...movie, jobId: "fourth" }),
+    ]);
+    await waitUntil(async () => expect(native.bridge.downloadStart).toHaveBeenCalledTimes(2));
+    expect(
+      vi.mocked(native.bridge.downloadStart).mock.calls.map(([args]) => args.destPath).sort(),
+    ).toEqual([`${file} (3).source.mp4`, `${file} (4).source.mp4`]);
+  });
+
   it("forwards a durable exact file selector when resolving a download", async () => {
     const store = new DownloadStore();
     const native = makeBridge();

@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Indexers/IndexerFactory.swift.
+// Port of Sources/YAWFStream/Services/Indexers/IndexerFactory.swift.
 //
 // Builds the active indexer set from a list of IndexerConfigs (built-in
 // Torrentio/APIBay/YTS/EZTV when enabled, plus priority-sorted external Torznab

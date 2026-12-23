@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/AI/OllamaProvider.swift.
+// Port of Sources/YAWFStream/Services/AI/OllamaProvider.swift.
 //
 // A fetch-based Ollama chat provider. Mirrors the Swift struct: POSTs to the
 // caller-supplied endpoint with a non-streaming chat request, reads
@@ -74,8 +74,11 @@ export class OllamaProvider implements AIAssistantProvider {
     });
 
     if (!(response.status >= 200 && response.status <= 299)) {
-      const errorText = (await response.text().catch(() => "")) || "Ollama error";
-      throw AIAssistantProviderError.apiError(errorText);
+      throw AIAssistantProviderError.fromResponse(
+        "Ollama",
+        response.status,
+        await response.text().catch(() => ""),
+      );
     }
 
     const decoded = JSON.parse(await response.text()) as RawOllamaResponse;
@@ -122,8 +125,11 @@ export class OllamaProvider implements AIAssistantProvider {
     });
 
     if (!(response.status >= 200 && response.status <= 299)) {
-      const errorText = (await response.text().catch(() => "")) || "Ollama error";
-      throw AIAssistantProviderError.apiError(errorText);
+      throw AIAssistantProviderError.fromResponse(
+        "Ollama",
+        response.status,
+        await response.text().catch(() => ""),
+      );
     }
 
     const decoded = JSON.parse(await response.text()) as RawOllamaResponse;

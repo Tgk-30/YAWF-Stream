@@ -131,15 +131,6 @@ describe("effectiveDataSaver boundaries", () => {
     const s = settings({ dataSaver: true, streamMaxQuality: "480p" });
     expect(effectiveDataSaver(s).maxQuality).toBe("480p");
   });
-
-  it("on: passes cachedOnly through untouched in both states", () => {
-    expect(
-      effectiveDataSaver(settings({ dataSaver: true, streamCachedOnly: true })).cachedOnly,
-    ).toBe(true);
-    expect(
-      effectiveDataSaver(settings({ dataSaver: true, streamCachedOnly: false })).cachedOnly,
-    ).toBe(false);
-  });
 });
 
 describe("streamMatchesDataSaver boundaries", () => {

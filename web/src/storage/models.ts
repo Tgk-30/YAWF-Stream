@@ -68,14 +68,16 @@ export function watchProgressPercent(r: WatchHistoryRecord): number {
 }
 
 /** Whether the user has a meaningful resume point (>2% and <95%).
- * Mirrors `WatchHistory.hasResumePoint`. */
+ * Mirrors `WatchHistory.hasResumePoint`. Playback only completes a row at 95%
+ * or later, so a completed row with a resume point was marked watched by hand
+ * and stays resumable. */
 export function hasResumePoint(r: WatchHistoryRecord): boolean {
   const p = watchProgressPercent(r);
   return p > 0.02 && p < 0.95;
 }
 
 /** A { mediaId: fraction } map of resume progress, for "Continue Watching" bars
- * on cards. Includes only incomplete records with a real resume point so a
+ * on cards. Includes only records with a real resume point so a
  * finished or barely-started title shows no bar. With per-episode records the
  * NEWEST one wins per title (was last-iteration-wins, i.e. array-order luck). */
 export function watchProgressMap(
@@ -84,7 +86,7 @@ export function watchProgressMap(
   const map: Record<string, number> = {};
   const newest: Record<string, string> = {};
   for (const r of records) {
-    if (r.completed || r.queuedNext || !hasResumePoint(r)) continue;
+    if (r.queuedNext || !hasResumePoint(r)) continue;
     const prev = newest[r.preview.id];
     if (prev != null && prev.localeCompare(r.lastWatched) >= 0) continue;
     newest[r.preview.id] = r.lastWatched;
@@ -93,7 +95,7 @@ export function watchProgressMap(
   return map;
 }
 
-/** The newest incomplete record (with a real resume point) per media id. The
+/** The newest record with a real resume point per media id. The
  * Continue Watching rail shows ONE card per show - resuming its most recent
  * episode - while the older per-episode records stay in storage and drive the
  * per-episode bars in the episode picker. */
@@ -102,7 +104,7 @@ export function latestResumeByMedia(
 ): Record<string, WatchHistoryRecord> {
   const map: Record<string, WatchHistoryRecord> = {};
   for (const r of records) {
-    if (r.completed || (!r.queuedNext && !hasResumePoint(r))) continue;
+    if (!r.queuedNext && !hasResumePoint(r)) continue;
     const cur = map[r.mediaId];
     if (cur == null || cur.lastWatched.localeCompare(r.lastWatched) < 0) {
       map[r.mediaId] = r;

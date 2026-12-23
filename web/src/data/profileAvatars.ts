@@ -14,6 +14,8 @@
 // exposure as a copy. The archetypes below (wizard, robot, alien, superhero,
 // dragon...) give the same playful pick-a-character feel with none of that.
 //
+// Stay with Emoji 13 or older: Android 11 draws newer ones as an empty box.
+//
 // A profile's avatar may also be a user-supplied image (a data:/http(s):/blob:
 // URL set from the ProfileMenu); these are the built-in choices only.
 
@@ -26,7 +28,7 @@ export const AVATAR_GROUPS: readonly AvatarGroup[] = [
   {
     label: "People",
     emoji: [
-      "😀", "😎", "🤓", "🥳", "😴", "🙃", "🫠", "🤠",
+      "😀", "😎", "🤓", "🥳", "😴", "🙃", "🤩", "🤠",
       "🕵️", "🧑‍🚀", "👩‍🚀", "🧑‍🎤", "👩‍🎨", "🧑‍🍳", "👑", "🥷",
     ],
   },

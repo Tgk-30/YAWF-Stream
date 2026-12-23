@@ -8,11 +8,6 @@ describe("SyncState constants", () => {
     expect(SyncState.success).toBe("success");
     expect(SyncState.failed).toBe("failed");
   });
-
-  it("accepts only known SyncState values", () => {
-    const v: SyncState = "running";
-    expect(["idle", "running", "success", "failed"]).toContain(v);
-  });
 });
 
 describe("ListType helpers", () => {

@@ -87,6 +87,10 @@ describe("networkPolicy", () => {
       expect(err).toBeInstanceOf(NetworkBlockedError);
       expect((err as NetworkBlockedError).category).toBe("metadata");
       expect((err as NetworkBlockedError).mode).toBe("offline");
+      // Search shows this sentence as it is.
+      expect((err as NetworkBlockedError).message).toBe(
+        "Offline mode is on, so the app isn't using the internet. You can change that in Settings, under Privacy.",
+      );
     }
     setNetworkMode("standard");
     expect(() => assertNetworkAllowed("metadata")).not.toThrow();

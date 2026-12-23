@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/AI/AIAssistantProvider.swift (the
+// Port of Sources/YAWFStream/Services/AI/AIAssistantProvider.swift (the
 // AIAssistantProvider protocol, AIAssistantProviderError, and the
 // AIAssistantJSONParser) plus Sources/.../AIUsageCostEstimator.swift.
 //
@@ -93,11 +93,18 @@ type AIAssistantProviderErrorKind =
 
 export class AIAssistantProviderError extends Error {
   readonly kind: AIAssistantProviderErrorKind;
+  /** The provider's HTTP status, when it answered with an error. */
+  readonly status: number | null;
 
-  private constructor(kind: AIAssistantProviderErrorKind, message: string) {
+  private constructor(
+    kind: AIAssistantProviderErrorKind,
+    message: string,
+    status: number | null = null,
+  ) {
     super(message);
     this.name = "AIAssistantProviderError";
     this.kind = kind;
+    this.status = status;
   }
 
   static missingAPIKey(): AIAssistantProviderError {
@@ -112,6 +119,54 @@ export class AIAssistantProviderError extends Error {
   static apiError(message: string): AIAssistantProviderError {
     return new AIAssistantProviderError("apiError", message);
   }
+  /** An error answer from a provider, said in plain words. Providers reply with
+   *  a block of JSON, which used to be shown to the user as it was. */
+  static fromResponse(
+    label: string,
+    status: number,
+    body: string,
+  ): AIAssistantProviderError {
+    return new AIAssistantProviderError(
+      "apiError",
+      providerErrorMessage(label, status, body),
+      status,
+    );
+  }
+}
+
+/** The provider's own sentence from an error body, or "" when there is none. */
+function providerErrorDetail(body: string): string {
+  let detail = "";
+  try {
+    const parsed = JSON.parse(body) as {
+      error?: string | { message?: unknown };
+      message?: unknown;
+    };
+    const error = parsed?.error;
+    const found = typeof error === "string" ? error : error?.message ?? parsed?.message;
+    if (typeof found === "string") detail = found;
+  } catch {
+    // Not JSON. A short plain sentence is worth showing; a web page is not.
+    if (!/[<{]/.test(body)) detail = body;
+  }
+  detail = detail.replace(/\s+/g, " ").trim();
+  return detail.length > 200 ? `${detail.slice(0, 199)}…` : detail;
+}
+
+function providerErrorMessage(label: string, status: number, body: string): string {
+  if (status === 401 || status === 403) {
+    return `${label} didn't accept the API key. Check it in Settings, under API keys.`;
+  }
+  if (status === 402 || status === 429) {
+    return `${label} says you've reached your limit. Check your plan with them, or try again later.`;
+  }
+  if (status >= 500) {
+    return `${label} is having trouble right now. Try again in a minute.`;
+  }
+  const detail = providerErrorDetail(body);
+  return detail.length > 0
+    ? `${label} couldn't answer: ${detail}`
+    : `${label} couldn't answer. Try again.`;
 }
 
 // MARK: - Injectable fetch

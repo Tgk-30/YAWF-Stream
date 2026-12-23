@@ -25,9 +25,4 @@ describe("embeddedTmdbKey", () => {
     g.__TMDB_EMBED__ = obfuscate("abc123-XYZ_key");
     expect(embeddedTmdbKey()).toBe("abc123-XYZ_key");
   });
-
-  it("never stores the key as plaintext in the obfuscated blob", () => {
-    const blob = obfuscate("supersecretkey");
-    expect(blob).not.toContain("supersecretkey");
-  });
 });

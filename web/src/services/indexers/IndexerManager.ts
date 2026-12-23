@@ -1,5 +1,5 @@
 // Port of the `IndexerManager` actor in
-// Sources/DebridStreamer/Services/Indexers/TorrentIndexer.swift.
+// Sources/YAWFStream/Services/Indexers/TorrentIndexer.swift.
 //
 // Aggregates multiple indexers: searches them all concurrently, deduplicates by
 // infoHash (keeping the higher-seeder copy), sorts by quality-then-seeders, and

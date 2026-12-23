@@ -1,4 +1,4 @@
-// Mirrors Tests/DebridStreamerTests/Services/Sync/TraktSyncServiceTests.swift.
+// Mirrors Tests/YAWFStreamTests/Services/Sync/TraktSyncServiceTests.swift.
 //
 // The Swift tests stub the network with a MockURLProtocol whose handler is
 // keyed per session and can branch on a step counter. Here we inject a

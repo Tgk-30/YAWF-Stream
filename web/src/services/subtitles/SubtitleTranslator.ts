@@ -17,8 +17,8 @@
 // concurrency control.
 
 import type { FetchImpl } from "../../lib/http";
-import { resolveFetch } from "../ai/types";
-import { type AIProviderKind, OPENAI_COMPATIBLE } from "../ai/models";
+import { AIAssistantProviderError, resolveFetch } from "../ai/types";
+import { AIProviderKind, OPENAI_COMPATIBLE } from "../ai/models";
 import {
   applyTranslations,
   batchCuesForTranslation,
@@ -186,8 +186,10 @@ export class SubtitleTranslator implements Translator {
       body: call.body,
     });
     if (!(res.status >= 200 && res.status <= 299)) {
-      throw new Error(
-        (await res.text().catch(() => "")) || "AI translation request failed",
+      throw AIAssistantProviderError.fromResponse(
+        AIProviderKind.displayName(this.config.provider),
+        res.status,
+        await res.text().catch(() => ""),
       );
     }
     const text = call.extract(JSON.parse(await res.text()));
@@ -199,7 +201,9 @@ export class SubtitleTranslator implements Translator {
    *
    * Batches are processed with bounded concurrency (default 3) for speed without
    * hammering the provider. A failed batch leaves its cues in the original
-   * language (best-effort) rather than aborting the whole translation. */
+   * language (best-effort) rather than aborting the whole translation. When
+   * nothing at all came back it throws, so the original text is never passed
+   * off as a translation. */
   async translate(
     cues: SubtitleCue[],
     targetLanguage: string,
@@ -209,6 +213,7 @@ export class SubtitleTranslator implements Translator {
     const batches = batchCuesForTranslation(cues);
     const merged = new Map<number, string>();
     let done = 0;
+    let failure: unknown = null;
 
     let cursor = 0;
     const worker = async () => {
@@ -224,8 +229,9 @@ export class SubtitleTranslator implements Translator {
             const sourceIdx = batch.indices[localIdx];
             if (sourceIdx != null) merged.set(sourceIdx, txt);
           }
-        } catch {
+        } catch (error) {
           // Best-effort: leave this batch untranslated.
+          failure ??= error;
         } finally {
           done += 1;
           onProgress?.(done, batches.length);
@@ -238,6 +244,13 @@ export class SubtitleTranslator implements Translator {
       () => worker(),
     );
     await Promise.all(workers);
+    if (batches.length > 0 && merged.size === 0) {
+      throw failure instanceof AIAssistantProviderError
+        ? failure
+        : AIAssistantProviderError.apiError(
+            `${AIProviderKind.displayName(this.config.provider)} didn't send a translation back. Try again.`,
+          );
+    }
     return applyTranslations(cues, merged);
   }
 }

@@ -122,17 +122,23 @@ describe("desktop downloads", () => {
     expect(await db.listDownloads()).toEqual([]);
   });
 
-  it("notifies download subscribers when the queue changes", async () => {
-    const changed = new Promise<DownloadRecord[]>((resolve) => {
-      const unsubscribe = db.subscribeDownloads((records) => {
-        if (records.some((record) => record.jobId === "job-sub")) {
-          unsubscribe();
-          resolve(records);
-        }
-      });
+  it("tells a watcher about every change, not only the first answer", async () => {
+    const answers: string[][] = [];
+    const unsubscribe = db.subscribeDownloads((records) => {
+      answers.push(records.map((record) => `${record.jobId}:${record.status}`));
     });
-    await db.saveDownload(download("job-sub"));
-    await expect(changed).resolves.toMatchObject([{ jobId: "job-sub" }]);
+    try {
+      // The first answer has to arrive before the change, or it proves nothing.
+      await vi.waitFor(() => expect(answers).toEqual([[]]));
+      await db.saveDownload(download("job-sub"));
+      await vi.waitFor(() => expect(answers.at(-1)).toEqual(["job-sub:queued"]));
+      await db.updateDownload("job-sub", { status: "paused" });
+      await vi.waitFor(() => expect(answers.at(-1)).toEqual(["job-sub:paused"]));
+      await db.deleteDownload("job-sub");
+      await vi.waitFor(() => expect(answers.at(-1)).toEqual([]));
+    } finally {
+      unsubscribe();
+    }
   });
 });
 
@@ -355,7 +361,7 @@ describe("watch history", () => {
     expect(await db.getResume("tt1", "s1e1")).toBeNull();
   });
 
-  it("continueWatching is newest-first and only resumable rows (not completed, not zero-progress)", async () => {
+  it("continueWatching is newest-first and only resumable rows (not finished, not zero-progress)", async () => {
     await db.recordHistory({
       mediaId: "tt1",
       preview: preview("tt1"),
@@ -396,7 +402,8 @@ describe("watch history", () => {
       lastWatched: "2024-04-01T00:00:00.000Z",
     });
     const cw = await db.continueWatching();
-    expect(cw.map((r) => r.mediaId)).toEqual(["tt2", "tt1"]);
+    // tt5 was marked watched by hand at 50%, so it keeps its place.
+    expect(cw.map((r) => r.mediaId)).toEqual(["tt5", "tt2", "tt1"]);
   });
 
   it("continueWatching stops its reverse cursor after collecting the requested resumables", async () => {
@@ -1144,6 +1151,33 @@ describe("queued next history", () => {
       durationSeconds: 900, preview: preview("show"),
     });
     expect(row).toMatchObject({ progressSeconds: 90, durationSeconds: 900, queuedNext: false });
+  });
+
+  it("keeps a started queued episode in Continue Watching until it has a real resume point", async () => {
+    await db.recordHistory({ mediaId: "show", episodeId: "s1e3", queuedNext: true, preview: preview("show") });
+    // Played for 4 seconds of 300 and closed: still queued, still listed.
+    const started = await db.recordHistory({
+      mediaId: "show", episodeId: "s1e3", progressSeconds: 4,
+      durationSeconds: 300, preview: preview("show"),
+    });
+    expect(started).toMatchObject({ progressSeconds: 4, queuedNext: true });
+    expect(await db.continueWatching()).toEqual([
+      expect.objectContaining({ episodeId: "s1e3", queuedNext: true }),
+    ]);
+    const resumed = await db.recordHistory({
+      mediaId: "show", episodeId: "s1e3", progressSeconds: 30,
+      durationSeconds: 300, preview: preview("show"),
+    });
+    expect(resumed.queuedNext).toBe(false);
+    expect(await db.continueWatching()).toEqual([
+      expect.objectContaining({ episodeId: "s1e3", queuedNext: false }),
+    ]);
+    await db.recordHistory({ mediaId: "show", episodeId: "s1e3", queuedNext: true, preview: preview("show") });
+    const finished = await db.recordHistory({
+      mediaId: "show", episodeId: "s1e3", progressSeconds: 300,
+      durationSeconds: 300, completed: true, preview: preview("show"),
+    });
+    expect(finished).toMatchObject({ queuedNext: false, completed: true });
   });
 
   it("does not overwrite a real target resume with a later queue", async () => {

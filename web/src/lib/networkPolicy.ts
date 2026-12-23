@@ -1,4 +1,4 @@
-// The single auditable network gate for DebridStreamer's privacy modes.
+// The single auditable network gate for YAWF Stream's privacy modes.
 //
 // There is no central fetch chokepoint in this app: TMDB/OMDb use raw fetch,
 // the player opens debrid CDN URLs directly, the updater goes through a Tauri
@@ -80,16 +80,21 @@ export function isNetworkAllowed(category: NetworkCategory, mode: NetworkMode = 
   return MATRIX[mode][category] === true;
 }
 
-/** Raised when a blocked outbound call is attempted. Callers catch this to show
- *  a calm "unavailable in this privacy mode" state instead of a network error. */
+/** Raised when a blocked outbound call is attempted. Several screens show the
+ *  message of whatever failed, so this one is a sentence for the reader; what was
+ *  blocked is in the other fields. */
 export class NetworkBlockedError extends Error {
   readonly category: NetworkCategory;
   readonly mode: NetworkMode;
+  readonly context: string | undefined;
   constructor(category: NetworkCategory, mode: NetworkMode, context?: string) {
     super(
-      `Blocked ${category} request in ${mode} mode${context ? ` (${context})` : ""}`,
+      mode === "offline"
+        ? "Offline mode is on, so the app isn't using the internet. You can change that in Settings, under Privacy."
+        : "Full Local mode turns this off. You can change that in Settings, under Privacy.",
     );
     this.name = "NetworkBlockedError";
+    this.context = context;
     this.category = category;
     this.mode = mode;
   }

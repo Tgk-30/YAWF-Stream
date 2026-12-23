@@ -2,7 +2,7 @@
 //
 // `getStore()` returns one process-wide storage backend. Local Mode uses the
 // Dexie/IndexedDB store in both a browser and the Tauri webview. Server Mode
-// (opt-in via VITE_DEBRIDSTREAMER_SERVER_URL or saved server URL) uses a
+// (opt-in via VITE_YAWF_SERVER_URL or saved server URL) uses a
 // RemoteStore that talks to the self-hosted API.
 //
 // SECURITY NOTE: secrets (API keys, debrid tokens) are routed through the

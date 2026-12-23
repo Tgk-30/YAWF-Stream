@@ -58,9 +58,14 @@ export interface PendingUpdate {
   /** Release notes, when the `latest.json` carried a `notes` field. */
   notes: string | null;
   /** Download + install the update, then relaunch. `onProgress` (0..1, or null
-   * when the total size is unknown) is called as bytes arrive. Rejects on
-   * failure; on success the app relaunches and this never resolves. */
-  install: (onProgress?: (fraction: number | null) => void) => Promise<void>;
+   * when the total size is unknown) is called as bytes arrive. `mayRestart` is
+   * asked once the download is in: a film can have started meanwhile, and from
+   * there on the app closes. Rejects on failure; on success the app relaunches
+   * and this never resolves. */
+  install: (
+    onProgress?: (fraction: number | null) => void,
+    mayRestart?: () => Promise<boolean>,
+  ) => Promise<void>;
 }
 
 /** A desktop feed check keeps absence, privacy policy, and transport failure
@@ -106,13 +111,13 @@ export async function checkForUpdates(
         version: update.version,
         currentVersion: update.currentVersion,
         notes: update.body ?? null,
-        install: async (onProgress) => {
+        install: async (onProgress, mayRestart) => {
           let downloaded = 0;
           let contentLength = 0;
-          // downloadAndInstall streams progress events; translate them to a 0..1
-          // fraction (or null when the server didn't send a content length).
+          // download streams progress events; translate them to a 0..1 fraction
+          // (or null when the server didn't send a content length).
           try {
-            await update.downloadAndInstall((event) => {
+            await update.download((event) => {
               switch (event.event) {
                 case "Started":
                   contentLength = event.data.contentLength ?? 0;
@@ -129,6 +134,9 @@ export async function checkForUpdates(
                   break;
               }
             });
+            if (mayRestart != null && !(await mayRestart())) return;
+            // On Windows this already closes the app.
+            await update.install();
           } catch (error) {
             recordDiagnostic(
               "update",

@@ -2,6 +2,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { useBackDismiss } from "../components/backDismiss";
 import type { MediaPreview } from "../models/media";
 import { emptyBrowseFilters } from "../data/browse";
 import {
@@ -150,6 +152,41 @@ function HistoryHarness() {
   );
 }
 
+/** A sheet that history does not know, such as More or Playback settings. */
+function Sheet() {
+  const { navigate } = useAppStore();
+  const [open, setOpen] = useState(false);
+  useBackDismiss(() => setOpen(false), open);
+  return (
+    <>
+      <output data-testid="sheet">{open ? "open" : "closed"}</output>
+      <button type="button" onClick={() => setOpen(true)}>open sheet</button>
+      <button type="button" onClick={() => setOpen(false)}>close sheet</button>
+      <button type="button" onClick={() => { setOpen(false); navigate("library"); }}>
+        sheet to library
+      </button>
+    </>
+  );
+}
+
+/** Guided setup: Back leads through its steps before it closes. */
+function Steps() {
+  const [step, setStep] = useState(0);
+  useBackDismiss(() => setStep((s) => s - 1), step > 0);
+  return (
+    <>
+      <output data-testid="step">{step}</output>
+      <button type="button" onClick={() => setStep(3)}>open steps</button>
+    </>
+  );
+}
+
+/** Press Back and wait until history has finished moving. */
+async function pressBack(): Promise<void> {
+  await browserBack();
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+}
+
 async function browserBack(): Promise<void> {
   await act(async () => {
     const popped = new Promise<void>((resolve) => {
@@ -278,7 +315,7 @@ describe("AppStore browser history", () => {
   it("restores the persisted route on a fresh provider mount", async () => {
     window.history.replaceState(
       {
-        debridStreamerNavigation: 1,
+        yawfStreamNavigation: 1,
         depth: 0,
         route: "watchlist",
         browseContext: null,
@@ -366,5 +403,100 @@ describe("AppStore browser history", () => {
     fireEvent.click(screen.getByText("replacement detail"));
     expect(screen.getByTestId("detail")).toHaveTextContent(replacementItem.id);
     expect(screen.getByTestId("detail-sources")).toHaveTextContent("closed");
+  });
+
+  describe("with a sheet open", () => {
+    const renderWithSheet = () => render(
+      <AppStoreProvider><HistoryHarness /><Sheet /></AppStoreProvider>,
+    );
+
+    it("closes the sheet first and leaves the page alone", async () => {
+      renderWithSheet();
+      fireEvent.click(screen.getByText("watchlist"));
+      fireEvent.click(screen.getByText("open sheet"));
+
+      await pressBack();
+      expect(screen.getByTestId("sheet")).toHaveTextContent("closed");
+      expect(screen.getByTestId("route")).toHaveTextContent("watchlist");
+
+      await pressBack();
+      expect(screen.getByTestId("route")).toHaveTextContent("discover");
+    });
+
+    it("closes a sheet over the player without closing the player", async () => {
+      renderWithSheet();
+      fireEvent.click(screen.getByText("detail"));
+      fireEvent.click(screen.getByText("player"));
+      fireEvent.click(screen.getByText("open sheet"));
+
+      await pressBack();
+      expect(screen.getByTestId("sheet")).toHaveTextContent("closed");
+      expect(screen.getByTestId("detail-player")).toHaveTextContent("open");
+
+      await pressBack();
+      expect(screen.getByTestId("detail-player")).toHaveTextContent("closed");
+      expect(screen.getByTestId("detail")).toHaveTextContent(item.id);
+    });
+
+    it("closes a sheet on the first page instead of leaving the app", async () => {
+      renderWithSheet();
+      const entries = window.history.length;
+      fireEvent.click(screen.getByText("open sheet"));
+
+      await pressBack();
+      expect(screen.getByTestId("sheet")).toHaveTextContent("closed");
+      expect(screen.getByTestId("route")).toHaveTextContent("discover");
+      expect(window.history.state.depth).toBe(0);
+      expect(window.history.length).toBeLessThanOrEqual(entries + 1);
+    });
+
+    it("stays in the app while Back walks through a window's steps on the first page", async () => {
+      render(<AppStoreProvider><HistoryHarness /><Steps /></AppStoreProvider>);
+      fireEvent.click(screen.getByText("open steps"));
+      for (const left of ["2", "1", "0"]) {
+        expect(window.history.state.depth).toBe(1);
+        await pressBack();
+        expect(screen.getByTestId("step")).toHaveTextContent(left);
+        expect(screen.getByTestId("route")).toHaveTextContent("discover");
+      }
+      expect(window.history.state.depth).toBe(0);
+    });
+
+    it("adds no extra Back step when the sheet is used to change pages", async () => {
+      renderWithSheet();
+      fireEvent.click(screen.getByText("open sheet"));
+      fireEvent.click(screen.getByText("sheet to library"));
+      expect(screen.getByTestId("route")).toHaveTextContent("library");
+
+      await pressBack();
+      expect(screen.getByTestId("route")).toHaveTextContent("discover");
+      expect(window.history.state.depth).toBe(0);
+    });
+
+    it("still lets a Close button leave its own page while a sheet is open", async () => {
+      renderWithSheet();
+      fireEvent.click(screen.getByText("detail"));
+      fireEvent.click(screen.getByText("sources"));
+      fireEvent.click(screen.getByText("open sheet"));
+      await act(async () => {
+        fireEvent.click(screen.getByText("episodes"));
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+      expect(screen.getByTestId("detail-sources")).toHaveTextContent("closed");
+      expect(screen.getByTestId("detail")).toHaveTextContent(item.id);
+      expect(window.history.state.layer).toBe("none");
+    });
+
+    it("keeps working for the next sheet after one was closed by its button", async () => {
+      renderWithSheet();
+      fireEvent.click(screen.getByText("open sheet"));
+      fireEvent.click(screen.getByText("close sheet"));
+      fireEvent.click(screen.getByText("open sheet"));
+      await pressBack();
+      expect(screen.getByTestId("sheet")).toHaveTextContent("closed");
+      fireEvent.click(screen.getByText("detail"));
+      await pressBack();
+      expect(screen.getByTestId("detail")).toHaveTextContent("none");
+    });
   });
 });

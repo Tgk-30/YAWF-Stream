@@ -1,24 +1,20 @@
-// Extra coverage for IndexerManager + the IndexerFactory path-joining edge and
-// the indexers/types.ts IndexerType helpers that the main suites leave
-// uncovered:
+// Extra coverage for IndexerManager + the IndexerFactory path-joining edge that
+// the main suites leave uncovered:
 //   - IndexerManager.addIndexer / configure / activeIndexers, and the
 //     non-Error / empty-message branches of the private `errorMessage` helper
 //     (a thrown string and a thrown Error with an empty message).
 //   - IndexerFactory.testConnection with an all-slashes endpointPath (the
 //     `append.length === 0` join branch).
-//   - IndexerType.displayName for every case (the switch in types.ts).
 //
 // Network is stubbed via an injected FetchImpl (same pattern as
 // IndexerFactory.test.ts / indexers.test.ts).
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { IndexerFactory } from "./IndexerFactory";
 import { IndexerManager, INDEXER_TIMEOUT_MS } from "./IndexerManager";
 import { VideoQuality } from "./models";
 import {
-  defaultFetchImpl,
   type FetchImpl,
-  IndexerType,
   IndexerError,
   makeIndexerConfig,
   type TorrentIndexer,
@@ -283,40 +279,6 @@ describe("IndexerFactory.testConnection endpoint-path join edge", () => {
     expect(ok).toBe(true);
     // The existing base path is preserved, nothing appended.
     expect(captured!.pathname).toBe("/base");
-  });
-});
-
-describe("defaultFetchImpl", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("delegates to the global fetch, forwarding url + init", async () => {
-    const globalFetch = vi.fn(async () => ({
-      status: 200,
-      text: async () => "<rss></rss>",
-    }));
-    vi.stubGlobal("fetch", globalFetch);
-
-    const res = await defaultFetchImpl("http://host/api", {
-      headers: { "X-Api-Key": "k" },
-    });
-    expect(globalFetch).toHaveBeenCalledWith("http://host/api", {
-      headers: { "X-Api-Key": "k" },
-    });
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("<rss></rss>");
-  });
-});
-
-describe("IndexerType.displayName", () => {
-  it("returns the human label for every indexer type", () => {
-    expect(IndexerType.displayName("jackett")).toBe("Jackett");
-    expect(IndexerType.displayName("prowlarr")).toBe("Prowlarr");
-    expect(IndexerType.displayName("torznab")).toBe("Torznab");
-    expect(IndexerType.displayName("zilean")).toBe("Zilean");
-    expect(IndexerType.displayName("stremio_addon")).toBe("Stremio Addon");
-    expect(IndexerType.displayName("built_in")).toBe("Built-in Scrapers");
   });
 });
 

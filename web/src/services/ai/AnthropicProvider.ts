@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/AI/AnthropicProvider.swift.
+// Port of Sources/YAWFStream/Services/AI/AnthropicProvider.swift.
 //
 // A fetch-based Anthropic Messages provider. Mirrors the Swift struct: the same
 // endpoint/headers/request shape (note `temperature` is intentionally omitted - 
@@ -104,8 +104,11 @@ export class AnthropicProvider implements AIAssistantProvider {
     });
 
     if (!(response.status >= 200 && response.status <= 299)) {
-      const errorText = (await response.text().catch(() => "")) || "Anthropic error";
-      throw AIAssistantProviderError.apiError(errorText);
+      throw AIAssistantProviderError.fromResponse(
+        "Anthropic",
+        response.status,
+        await response.text().catch(() => ""),
+      );
     }
 
     const decoded = JSON.parse(await response.text()) as RawAnthropicResponse;
@@ -170,8 +173,11 @@ export class AnthropicProvider implements AIAssistantProvider {
     });
 
     if (!(response.status >= 200 && response.status <= 299)) {
-      const errorText = (await response.text().catch(() => "")) || "Anthropic error";
-      throw AIAssistantProviderError.apiError(errorText);
+      throw AIAssistantProviderError.fromResponse(
+        "Anthropic",
+        response.status,
+        await response.text().catch(() => ""),
+      );
     }
 
     const decoded = JSON.parse(await response.text()) as RawAnthropicResponse;

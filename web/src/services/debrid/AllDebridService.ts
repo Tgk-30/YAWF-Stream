@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Debrid/AllDebridService.swift.
+// Port of Sources/YAWFStream/Services/Debrid/AllDebridService.swift.
 //
 // fetch-based AllDebrid client. Mirrors the Swift actor: chunked /magnet/instant
 // cache check, /magnet/upload + /magnet/status poll, /link/unlock unrestrict, and
@@ -51,6 +51,10 @@ export class AllDebridService implements DebridService {
   private readonly baseURL = "https://api.alldebrid.com/v4";
   private readonly fetchImpl: FetchImpl;
   private readonly sleep: Sleep;
+  // Client name AllDebrid sees. AllDebrid may hold a sign-in from a "new
+  // location, device or app" until the user confirms it by email, so this
+  // keeps the name existing users' keys were first used with. See
+  // docs/LEGACY_NAMES.md.
   private readonly agent = "DebridStreamer";
 
   constructor(apiToken: string, fetchImpl?: FetchImpl, sleep: Sleep = noopSleep) {

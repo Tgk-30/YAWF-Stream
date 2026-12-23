@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Sync/IMDbCSVSyncService.swift.
+// Port of Sources/YAWFStream/Services/Sync/IMDbCSVSyncService.swift.
 //
 // Ports the PURE HTTP-free CSV logic: the RFC-4180-ish CSV parser/serializer,
 // `normalizedSlug`, `parseCSV`, `exportCSV(mediaItems:)`, and the synthesized

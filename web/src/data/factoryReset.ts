@@ -18,9 +18,10 @@ const PROFILE_REGISTRY_DATABASE = "debridstreamer_profiles";
 const LOCAL_STORAGE_PREFIX = "ds_";
 // The settings store predates the ds_ convention and persists the whole
 // settings blob (which, on web/PWA, is also where secret values may live)
-// under this prefix - see STORAGE_KEY in data/settings.ts. A reset that left
-// it behind would keep API keys on the device while claiming they were erased.
-const LEGACY_LOCAL_STORAGE_PREFIX = "debridstreamer";
+// under these prefixes - see lib/storageKeys.ts. A reset that left it behind
+// would keep API keys on the device while claiming they were erased.
+// The second prefix is where builds from before the YAWF Stream rename saved it.
+const PREFERENCE_PREFIXES = ["yawf-stream.", "debridstreamer."];
 
 async function bestEffortServerSignOut(): Promise<void> {
   const serverURL = configuredServerURL();
@@ -84,8 +85,9 @@ function removeDeviceLocalStorage(): void {
   for (let index = localStorage.length - 1; index >= 0; index -= 1) {
     const key = localStorage.key(index);
     if (
-      key?.startsWith(LOCAL_STORAGE_PREFIX) === true ||
-      key?.startsWith(LEGACY_LOCAL_STORAGE_PREFIX) === true
+      key != null &&
+      (key.startsWith(LOCAL_STORAGE_PREFIX) ||
+        PREFERENCE_PREFIXES.some((prefix) => key.startsWith(prefix)))
     ) {
       localStorage.removeItem(key);
     }

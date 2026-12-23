@@ -42,12 +42,14 @@ export function isTauri(): boolean {
 }
 
 /** Open a direct stream URL in a native external player via the Rust command.
+ * `startSeconds` is where the player should begin (mpv, VLC and IINA can).
  * Resolves to the command's status string. Throws if not running under Tauri
  * (callers should gate on `isDesktopTauri()` first) or if the command fails. */
 export async function openInExternalPlayer(
   url: string,
   preferred?: string | null,
   streamAuthorization?: string | null,
+  startSeconds?: number | null,
 ): Promise<string> {
   if (/^https?:\/\//i.test(url) && !isRequestExempt(url)) {
     assertNetworkAllowed("streaming", "external player");
@@ -62,6 +64,7 @@ export async function openInExternalPlayer(
     url,
     preferred: preferred != null && preferred.length > 0 ? preferred : null,
     streamAuthorization: streamAuthorization ?? null,
+    startSeconds: startSeconds != null && Number.isFinite(startSeconds) ? startSeconds : null,
   });
 }
 
@@ -132,7 +135,7 @@ export async function detectTunnelTools(): Promise<TunnelTools> {
   }
 }
 
-// DLNA casting bridge. The TV fetches the public debrid stream directly; the
+// DLNA casting bridge. The TV fetches the public provider stream directly; the
 // desktop app only discovers renderers and sends UPnP control messages.
 
 export interface CastDevice {
@@ -147,6 +150,8 @@ export interface CastStatus {
   state: string;
   positionSecs: number;
   durationSecs: number;
+  /** The set's own volume. Missing from older apps and from sets that do not say. */
+  volume?: number | null;
 }
 
 export type CastAction = "play" | "pause" | "stop" | "seek";
@@ -294,6 +299,8 @@ export async function mpvStop(): Promise<void> {
 export interface DesktopServerStatus {
   available: boolean;
   running: boolean;
+  /** Launched and not answering yet. Missing from older apps. */
+  starting?: boolean;
   url: string | null;
   urls: string[];
   lan_urls: string[];

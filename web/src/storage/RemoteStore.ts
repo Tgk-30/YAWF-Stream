@@ -496,7 +496,7 @@ export class RemoteStore implements Store, SecretStore {
     if (response.view === "continue-watching") {
       const rows = response.items.slice(0, 20).map(mapHistory);
       return rows
-        .filter((row) => !row.completed && (row.queuedNext || hasResumePoint(row)))
+        .filter((row) => row.queuedNext || hasResumePoint(row))
         .slice(0, normalizedLimit);
     }
 
@@ -504,7 +504,7 @@ export class RemoteStore implements Store, SecretStore {
     // that mixed-version case so recent viewed-only rows cannot hide a resume.
     const rows = await this.listHistory(500);
     return rows
-      .filter((row) => !row.completed && (row.queuedNext || hasResumePoint(row)))
+      .filter((row) => row.queuedNext || hasResumePoint(row))
       .slice(0, normalizedLimit);
   }
 

@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Models/MediaItem.swift, MediaType.swift,
+// Port of Sources/YAWFStream/Models/MediaItem.swift, MediaType.swift,
 // and CastMember.swift (the display-only types the metadata layer produces).
 //
 // Field names are kept aligned with the Swift models so cached JSON and later
