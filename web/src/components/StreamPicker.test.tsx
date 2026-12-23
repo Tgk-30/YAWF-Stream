@@ -23,6 +23,7 @@ import type { StreamRow, StreamsState } from "../data/streams";
 import type { StreamMaxQuality } from "../data/settings";
 import { DebridServiceType, type StreamInfo } from "../services/debrid/models";
 import { TorrentResult } from "../services/indexers/models";
+import { setNetworkMode } from "../lib/networkPolicy";
 
 // --- Mocks --------------------------------------------------------------
 
@@ -153,7 +154,7 @@ describe("StreamPicker", () => {
     );
     expect(screen.getByText("No sources yet")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Open settings/ }));
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith("sources");
   });
 
   it("omits the settings button when no onOpenSettings is given", () => {
@@ -204,6 +205,43 @@ describe("StreamPicker", () => {
     );
     expect(screen.getByText("Can't search for this title yet")).toBeInTheDocument();
     expect(screen.queryByText("No streams found")).toBeNull();
+  });
+
+  it("says Offline mode is why there are no streams, not the sources", async () => {
+    setNetworkMode("offline");
+    const onOpenSettings = vi.fn();
+    try {
+      render(
+        <StreamPicker
+          state={baseState({ rows: [], sourceErrors: [{ indexer: "YTS", error: "blocked" }] })}
+          resolveStream={neverResolve}
+          onPlay={noop}
+          onOpenSettings={onOpenSettings}
+        />,
+      );
+      expect(screen.getByText("Streaming is off in Offline mode")).toBeInTheDocument();
+      expect(screen.queryByText(/couldn't be reached/)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Privacy settings" }));
+      expect(onOpenSettings).toHaveBeenCalledWith("privacy");
+    } finally {
+      setNetworkMode("standard");
+    }
+  });
+
+  it("names a source once even when it was asked twice", () => {
+    render(
+      <StreamPicker
+        state={baseState({
+          rows: [],
+          sourceErrors: ["YTS", "APIBay", "YTS"].map((indexer) => ({ indexer, error: "dns" })),
+        })}
+        resolveStream={neverResolve}
+        onPlay={noop}
+      />,
+    );
+    expect(
+      screen.getByText("2 sources couldn't be reached: YTS, APIBay. Results may be incomplete."),
+    ).toBeInTheDocument();
   });
 
   it("names failed sources under the empty state so empty ≠ exhaustive", () => {
@@ -266,7 +304,7 @@ describe("StreamPicker", () => {
     expect(settings).toBeInTheDocument();
     expect(settings.className).toContain("btn-prominent");
     fireEvent.click(settings);
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith("sources");
   });
 
   it("uses compact settings button when no debrid service is configured", () => {
@@ -282,7 +320,7 @@ describe("StreamPicker", () => {
     const settings = screen.getByRole("button", { name: /Open settings/ });
     expect(settings.className).toBe("btn");
     fireEvent.click(settings);
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith("debrid");
   });
 
   it("lists rows with quality, metadata and the correct cached / will-cache badge", () => {
@@ -355,14 +393,26 @@ describe("StreamPicker", () => {
       />,
     );
     await user.click(screen.getByRole("button", { name: "Direct P2P" }));
-    expect(screen.getByText(/swarm peers can see your server's public IP/i)).toBeInTheDocument();
-    expect(screen.getByText(/network or ISP can identify, block, or throttle/i)).toBeInTheDocument();
-    expect(screen.getByText(/playback depends on seeders/i)).toBeInTheDocument();
-    expect(screen.getByText(/upload data, use disk space/i)).toBeInTheDocument();
-    expect(screen.getByText(/rights to this content/i)).toBeInTheDocument();
+    // A real question box over the page: it takes the keyboard, and backing out
+    // closes only the question.
+    const question = screen.getByRole("alertdialog", { name: "Play with Direct P2P?" });
+    expect(question).toContainElement(document.activeElement as HTMLElement);
+    for (const fact of [
+      /see your server's public IP address/,
+      /provider can spot, block, or slow down/,
+      /depends on others sharing the file/,
+      /uses disk space, and may upload/,
+      /rights to this content/,
+    ]) {
+      expect(question).toHaveTextContent(fact);
+    }
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(resolveStream).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Direct P2P" }));
     const play = screen.getByRole("button", { name: "Play with Direct P2P" });
     expect(play).toBeDisabled();
-    await user.click(screen.getByRole("checkbox", { name: /network, disk, and rights/i }));
+    await user.click(screen.getByRole("checkbox", { name: /I understand/ }));
     await user.click(play);
     await waitFor(() => expect(resolveStream).toHaveBeenCalledWith(row, "direct_torrent"));
     await waitFor(() => expect(onPlay).toHaveBeenCalledTimes(1));
@@ -390,7 +440,7 @@ describe("StreamPicker", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Direct P2P" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /network, disk, and rights/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /I understand/ }));
     fireEvent.click(screen.getByRole("button", { name: "Play with Direct P2P" }));
     await act(async () => {
       await Promise.resolve();
@@ -496,11 +546,12 @@ describe("StreamPicker", () => {
     expect(onOpenSettings).not.toHaveBeenCalled();
   });
 
-  it.each<{ label: string; state: Partial<StreamsState> }>([
-    { label: "no sources", state: { hasIndexers: false } },
-    { label: "missing searchable id", state: { missingImdbId: true } },
-    { label: "failed sources empty state", state: { sourceErrors: [{ indexer: "Test", error: "timed out" }] } },
-  ])("preserves generic Open settings for $label", ({ state }) => {
+  it.each<{ label: string; state: Partial<StreamsState>; section: string }>([
+    { label: "no sources", state: { hasIndexers: false }, section: "sources" },
+    // The missing id comes from the catalog lookup, fixed by a TMDB key.
+    { label: "missing searchable id", state: { missingImdbId: true }, section: "keys" },
+    { label: "failed sources empty state", state: { sourceErrors: [{ indexer: "Test", error: "timed out" }] }, section: "sources" },
+  ])("opens the settings that fix $label", ({ state, section }) => {
     const onOpenSettings = vi.fn();
     const onCheckProvider = vi.fn();
     render(
@@ -514,7 +565,7 @@ describe("StreamPicker", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith(section);
     expect(onCheckProvider).not.toHaveBeenCalled();
   });
 

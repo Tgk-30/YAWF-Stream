@@ -33,18 +33,29 @@ html.mpv-active .embed-player * {
   color: #fff;
   font-family: inherit;
 }
+/* Dark in every theme, like the browser player (see VideoPlayer.css): the
+   light theme's near-black text was unreadable in the settings menu here. */
+:root[data-theme="light"] .embed-player {
+  --text-primary: rgba(235, 238, 245, 0.95);
+  --text-secondary: rgba(235, 238, 245, 0.68);
+  --text-tertiary: rgba(235, 238, 245, 0.52);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-highlight: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
+  --glass-tint-control: rgba(255, 255, 255, 0.05);
+  --glass-tint-control-hover: rgba(255, 255, 255, 0.09);
+  --accent: rgb(140, 133, 250);
+  --accent-rgb: 140, 133, 250;
+}
 .embed-player.is-casting {
   background: #07080e;
 }
-.embed-player.is-casting .embed-stage {
-  background: #07080e;
-}
-.embed-player.is-casting .embed-spinner,
-.embed-player.is-casting .player-pause-overlay,
-.embed-player.is-casting .embed-endcard {
-  display: none;
-}
-.embed-player.is-casting .embed-bottom {
+/* The TV has the film, so its controls take the place of these. The children
+   are named too: the rule above that shows the player over the hidden app sets
+   every one of them visible. */
+html.mpv-active .embed-player.is-casting .embed-bottom,
+html.mpv-active .embed-player.is-casting .embed-bottom * {
   visibility: hidden;
   pointer-events: none;
 }
@@ -83,6 +94,11 @@ html.mpv-active .embed-player * {
 }
 
 /* ── Error + end cards ──────────────────────────────────────────────────────*/
+/* The page is see-through while the engine draws behind it. It never started, so
+   there is nothing behind it. */
+.embed-player.is-failed {
+  background: #05060a;
+}
 .embed-error,
 .embed-endcard {
   position: absolute;
@@ -249,6 +265,10 @@ html.mpv-active .embed-player * {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   color: rgba(255, 255, 255, 0.92);
+  /* The picture shows through here, and a bright one hid white numbers. */
+  text-shadow:
+    0 0 2px rgba(0, 0, 0, 0.95),
+    0 1px 5px rgba(0, 0, 0, 0.85);
   text-align: center;
 }
 .embed-time-toggle {
@@ -274,6 +294,7 @@ html.mpv-active .embed-player * {
   height: 5px;
   border-radius: calc(999px * var(--radius-scale));
   background: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.28);
   transition: height 0.14s ease;
 }
 .embed-scrub:hover .embed-scrub-track {
@@ -582,6 +603,12 @@ html.mpv-active .embed-player * {
 .embed-menu-item.is-active {
   color: rgb(var(--accent-rgb));
 }
+/* The chosen streaming mode, aspect ratio and HDR output. */
+.embed-menu .chip.is-active {
+  border-color: rgba(var(--accent-rgb), 0.68);
+  background: rgba(var(--accent-rgb), 0.24);
+  color: #fff;
+}
 .embed-menu-empty {
   padding: calc(9px * var(--density-scale)) calc(12px * var(--density-scale));
   font-size: 0.8125rem;
@@ -598,7 +625,8 @@ html.mpv-active .embed-player * {
   color: var(--text-secondary);
 }
 .embed-menu-error {
-  color: var(--danger);
+  /* Always on black here, where the light theme's darker red is faint. */
+  color: #ff8f8f;
 }
 .embed-chapter-item {
   gap: calc(16px * var(--density-scale));
@@ -659,6 +687,10 @@ html.mpv-active .embed-player * {
 .embed-setting-toggle > span {
   display: grid;
   gap: calc(3px * var(--density-scale));
+}
+.embed-setting-toggle strong {
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 .embed-setting-toggle small {
   color: var(--text-secondary);

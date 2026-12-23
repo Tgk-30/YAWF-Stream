@@ -337,19 +337,20 @@ describe("translateTrack", () => {
     expect(added.translated).toBe(true);
     expect(added.language).toBe("Spanish");
     expect(added.label).toContain("Spanish (AI)");
-    expect(added.label).toContain("EN");
+    expect(added.label).toContain("from English");
     // The newly-added track becomes active and progress/flag are reset.
     expect(result.current.activeTrackId).toBe(added.id);
     expect(result.current.translatingTrackId).toBeNull();
     expect(result.current.translateProgress).toBeNull();
   });
 
-  it("resets translatingTrackId even when translate rejects", async () => {
+  it("reports a failed translation, adds nothing, and clears the message on the next try", async () => {
     const translator: Translator = {
       available: true,
-      translate: vi.fn(async () => {
-        throw new Error("ai down");
-      }),
+      translate: vi
+        .fn<Translator["translate"]>()
+        .mockRejectedValueOnce(new Error("ai down"))
+        .mockResolvedValueOnce([cue]),
     };
     const client = makeClient();
     const { result } = renderHook(() => useSubtitleTracks(client, translator));
@@ -357,13 +358,17 @@ describe("translateTrack", () => {
       await result.current.loadResult(makeResult({ fileId: "f" }));
     });
     await act(async () => {
-      await expect(
-        result.current.translateTrack("os-f", "Spanish"),
-      ).rejects.toThrow("ai down");
+      await result.current.translateTrack("os-f", "Spanish");
     });
+    expect(result.current.translateError).toBe("ai down");
     expect(result.current.translatingTrackId).toBeNull();
     expect(result.current.translateProgress).toBeNull();
     expect(result.current.tracks).toHaveLength(1);
+    await act(async () => {
+      await result.current.translateTrack("os-f", "Spanish");
+    });
+    expect(result.current.translateError).toBeNull();
+    expect(result.current.tracks).toHaveLength(2);
   });
 });
 

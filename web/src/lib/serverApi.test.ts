@@ -24,7 +24,7 @@ vi.mock("./serverSession", () => ({
 }));
 
 import * as api from "./serverApi";
-import { serverHlsLeaseIdentity, releaseServerHlsGeneration } from "./serverHlsRelease";
+import { closeServerHls, releaseServerHlsGeneration, serverHlsLeaseIdentity, serverStreamSession } from "./serverHlsRelease";
 
 // ── fetch test double ────────────────────────────────────────────────────────
 type FakeResponse = {
@@ -1454,6 +1454,19 @@ describe("exact HLS generation cleanup", () => {
       headers: { "content-type": "application/json", "x-csrf-token": "test-csrf" },
       body: JSON.stringify({ generation: "transcode-actual" }), signal: controller.signal,
     } });
+  });
+
+  it("tells the server a film was closed, and stays quiet when that fails", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    closeServerHls(target);
+    await Promise.resolve();
+    expect(lastCall().init).toMatchObject({ method: "POST", keepalive: true, body: JSON.stringify({ generation: "transcode-actual", closed: true }) });
+  });
+
+  it("names the stream an address belongs to", () => {
+    expect(serverStreamSession(target)).toBe("stream_one");
+    expect(serverStreamSession("https://server.example/api/stream/stream_one")).toBe("stream_one");
+    expect(serverStreamSession("https://provider.example/film.mp4")).toBeNull();
   });
 
   it("does not mutate without current CSRF state", async () => {

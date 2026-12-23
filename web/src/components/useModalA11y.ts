@@ -8,6 +8,7 @@
 // consistent without each one re-implementing the boilerplate.
 
 import { useEffect, useRef } from "react";
+import { useBackDismiss } from "./backDismiss";
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -32,6 +33,9 @@ function focusableChildren(dialog: HTMLElement): HTMLElement[] {
   );
 }
 
+/** Open dialogs, bottom to top. One on top of another gets the keys alone. */
+const stack: { current: boolean }[] = [];
+
 export function useModalA11y<T extends HTMLElement>(
   onClose: () => void,
   // `active` lets a persistently-mounted dialog (visibility toggled by a prop,
@@ -42,7 +46,11 @@ export function useModalA11y<T extends HTMLElement>(
   // the parent. Suspension keeps the parent's original focus-restore target
   // alive while disabling its Escape and Tab handlers.
   suspended = false,
+  // Pages, the player and other layers that open as their own history entry
+  // already close on Back.
+  inPageHistory = false,
 ) {
+  useBackDismiss(onClose, active && !inPageHistory);
   const ref = useRef<T | null>(null);
   // Keep the latest onClose without re-running the effect (and thus re-stealing
   // focus) every render when the caller passes an inline handler.
@@ -50,21 +58,42 @@ export function useModalA11y<T extends HTMLElement>(
   onCloseRef.current = onClose;
   const suspendedRef = useRef(suspended);
   suspendedRef.current = suspended;
+  // A dialog that pauses while a layer opens over it (a title page under the
+  // player) resumes on the control that launched that layer, not its
+  // container, so the remote or keyboard picks up where it left off.
+  const resumeRef = useRef<HTMLElement | null>(null);
+  // Where focus goes when the dialog closes. A pause keeps the original: when
+  // it resumes, focus may be nowhere (or behind it), not on its trigger.
+  const pausedRef = useRef(false);
+  const triggerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!active) return;
-    const previouslyFocused =
-      typeof document !== "undefined"
-        ? (document.activeElement as HTMLElement | null)
-        : null;
+    if (!pausedRef.current) {
+      triggerRef.current = document.activeElement as HTMLElement | null;
+    }
+    pausedRef.current = false;
+    const previouslyFocused = triggerRef.current;
 
     // Focus the dialog container itself (rather than auto-focusing the first
     // control, which could be a destructive button): the dialog is announced,
     // and the next Tab enters its controls.
-    ref.current?.focus?.({ preventScroll: true });
+    const dialog = ref.current;
+    const resume = resumeRef.current;
+    // Track the last control focused inside, since the covering layer may
+    // take focus away first (the Android TV app blurs the page while its
+    // native player is up).
+    let lastInside: HTMLElement | null = null;
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target != null && target !== dialog && dialog?.contains(target)) lastInside = target;
+    };
+    dialog?.addEventListener("focusin", onFocusIn);
+    (dialog?.contains(resume) ? resume : dialog)?.focus({ preventScroll: true });
 
+    stack.push(suspendedRef);
     const onKey = (e: KeyboardEvent) => {
-      if (suspendedRef.current) return;
+      if (stack.filter((s) => !s.current).pop() !== suspendedRef) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         onCloseRef.current();
@@ -99,9 +128,14 @@ export function useModalA11y<T extends HTMLElement>(
     };
     window.addEventListener("keydown", onKey);
     return () => {
+      stack.splice(stack.indexOf(suspendedRef), 1);
       window.removeEventListener("keydown", onKey);
+      dialog?.removeEventListener("focusin", onFocusIn);
+      pausedRef.current = true;
+      const inside = document.activeElement as HTMLElement | null;
+      resumeRef.current = inside !== dialog && dialog?.contains(inside) ? inside : lastInside;
       // Restore focus to the trigger so keyboard users aren't dumped at the top.
-      previouslyFocused?.focus?.({ preventScroll: true });
+      previouslyFocused?.focus({ preventScroll: true });
     };
   }, [active]);
 

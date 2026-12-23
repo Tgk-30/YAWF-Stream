@@ -9,12 +9,10 @@ import { installAttentionGate } from "./lib/attention";
 import { initInstallPromptCapture } from "./lib/installPrompt";
 import { installExternalLinkHandler } from "./lib/externalLinks";
 import { installMobileSafeAreaInsets } from "./lib/mobileSafeArea";
-import { consumeAndroidLocalModeEntry, followServerURL } from "./lib/serverMode";
-import {
-  installTVSpatialNavigation,
-  isPhoneRemoteRoute,
-  isTVMode,
-} from "./lib/tvMode";
+import { installSoftKeyboardWatch } from "./lib/softKeyboard";
+import { consumeLocalModeEntry, followServerURL } from "./lib/serverMode";
+import { deviceKind } from "./lib/platform";
+import { isPhoneRemoteRoute, isTVMode } from "./lib/tvMode";
 import { PhoneRemote } from "./components/PhoneRemote";
 import { installStaleAssetFailureCapture } from "./lib/staleAssetRecovery";
 
@@ -26,7 +24,7 @@ installStaleAssetFailureCapture();
 // origin. Follow that choice across launches: when the app boots back on its
 // own origin (tauri://localhost, dev server, the local install), go straight to
 // the remembered server instead of asking for the address every launch.
-consumeAndroidLocalModeEntry();
+consumeLocalModeEntry();
 try {
   const follow = followServerURL();
   if (follow != null && new URL(follow).origin !== window.location.origin) {
@@ -38,7 +36,10 @@ try {
 
 if (isTVMode()) {
   document.documentElement.dataset.tvMode = "true";
-  installTVSpatialNavigation();
+  // TV-only styles and D-pad navigation load here, outside the startup
+  // download every other platform shares.
+  void import("./components/TVMode.css");
+  void import("./lib/tvSpatialNavigation").then(({ installTVSpatialNavigation }) => installTVSpatialNavigation());
 }
 
 const failureLog: string[] = [];
@@ -71,6 +72,20 @@ installAttentionGate();
 // Start mirroring before React mounts; the first native result arrives
 // asynchronously, then refreshes are serialized across rotations and resizes.
 installMobileSafeAreaInsets();
+installSoftKeyboardWatch();
+
+// Newer Android app versions let the page keep the status bar readable on a
+// light theme. Nothing loads where the app does not offer it.
+if ("__YAWF_SYSTEM_BARS__" in window) {
+  void import("./lib/androidSystemBars").then(({ installAndroidSystemBars }) => installAndroidSystemBars());
+}
+
+// iPhone and iPad only let a film start by itself on an element that a tap
+// unlocked. Keep a few ready, because a source can take longer than Safari waits.
+if (deviceKind() === "ios") {
+  void import("./lib/tapPreparedVideo").then(({ prepareVideosOnTap }) => prepareVideosOnTap());
+  void import("./lib/safariEdges").then(({ installSafariEdges }) => installSafariEdges());
+}
 
 // Capture beforeinstallprompt before React mounts - Chromium can fire it
 // before the first component effect runs.

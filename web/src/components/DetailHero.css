@@ -153,6 +153,11 @@
 .detail-hero-meta {
   font-size: 0.875rem;
   font-weight: 500;
+}
+/* The hero art is always dark, so these rows keep light text in the Daylight
+   theme too, where the inherited text color is near black. */
+.detail-hero-ratings,
+.detail-hero-meta {
   color: rgba(255, 255, 255, 0.84);
 }
 .detail-hero-rating {
@@ -186,8 +191,20 @@
 .detail-hero-ratings .omdb-rating-value {
   font-size: 0.75rem;
 }
+/* The art behind is dark in every theme, so these keep the light tints the
+   light themes darken for white panels. */
+.detail-hero-ratings .omdb-rating-imdb .omdb-rating-value {
+  color: #ffd27a;
+}
+.detail-hero-ratings .omdb-rating-rt .omdb-rating-value {
+  color: #ff9f9f;
+}
+.detail-hero-ratings .omdb-rating-meta .omdb-rating-value {
+  color: #86e8ac;
+}
 .detail-hero-ratings .omdb-rating-label {
   font-size: 0.59375rem;
+  color: rgba(255, 255, 255, 0.68);
 }
 
 .detail-hero-genres {
@@ -231,28 +248,54 @@
   font-weight: 700;
 }
 .detail-watch,
+.detail-library,
 .detail-request,
+.detail-download,
 .detail-watched {
   padding: calc(15px * var(--density-scale)) calc(26px * var(--density-scale));
   font-size: 1rem;
+  color: rgba(255, 255, 255, 0.92);
   background: rgba(255, 255, 255, 0.12);
   border-color: rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(12px);
 }
 .detail-watch:hover,
-.detail-request:not(:disabled):hover,
+.detail-library:not([aria-disabled="true"]):hover,
+.detail-request:not(:disabled):not([aria-disabled="true"]):hover,
+.detail-download:not(:disabled):hover,
 .detail-watched:hover {
   background: rgba(255, 255, 255, 0.2);
 }
 .detail-watch.is-on,
+.detail-library.is-on,
 .detail-request.is-on,
 .detail-watched.is-on {
   border-color: rgba(var(--accent-rgb), 0.6);
   color: var(--accent);
   background: rgba(var(--accent-rgb), 0.14);
 }
-.detail-request:disabled {
+.detail-request:disabled,
+.detail-request[aria-disabled="true"],
+.detail-library[aria-disabled="true"] {
   cursor: default;
+}
+/* Busy but still focusable, so a TV remote keeps its place: looks like
+   .btn:disabled. */
+.detail-request[aria-disabled="true"],
+.detail-library[aria-disabled="true"] {
+  opacity: 0.62;
+}
+/* "Approved" is information, not an unavailable action. */
+.detail-request.is-on:disabled,
+.detail-request.is-on[aria-disabled="true"] {
+  opacity: 1;
+}
+/* Daylight's accent is a deep violet that disappears on the dark hero. */
+:root[data-theme="light"] .detail-watch.is-on,
+:root[data-theme="light"] .detail-library.is-on,
+:root[data-theme="light"] .detail-request.is-on,
+:root[data-theme="light"] .detail-watched.is-on {
+  color: rgb(196, 190, 255);
 }
 
 /* Thumbs up / down - a subtle segmented glass control feeding the taste profile. */
@@ -265,7 +308,6 @@
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.18);
   backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
 }
 .detail-taste-btn {
   display: inline-grid;
@@ -333,7 +375,10 @@
 
   .detail-play,
   .detail-watch,
-  .detail-request {
+  .detail-library,
+  .detail-request,
+  .detail-download,
+  .detail-watched {
     flex: 1 1 130px;
     justify-content: center;
     padding: calc(12px * var(--density-scale)) calc(16px * var(--density-scale));

@@ -3,6 +3,7 @@ import { deviceKind } from "./platform";
 import { isTauri } from "./tauri";
 
 const MAX_EXTERNAL_PLAYER_URL_BYTES = 8 * 1024;
+const MAX_POSITION_MS = 2_147_483_647;
 const SERVER_PLAYER_BRIDGE_NAME = "__YAWF_SERVER_PLAYER__";
 const SERVER_CAPABILITY_PATH = /^(?:\/[A-Za-z0-9._~-]{1,64})*\/api\/external-stream\/[A-Za-z0-9_-]{1,120}\/[A-Za-z0-9_-]{32,128}$/;
 
@@ -139,6 +140,13 @@ export function canonicalServerCapability(raw: string): string {
   return canonical;
 }
 
+/** The start position Android players read: whole milliseconds in a positive
+ * 32-bit integer. Zero and unknown both mean "let the player decide". */
+export function playerPositionMs(seconds: number | null | undefined): number | null {
+  const milliseconds = Math.floor((seconds ?? 0) * 1000);
+  return milliseconds > 0 && milliseconds <= MAX_POSITION_MS ? milliseconds : null;
+}
+
 /** A remote handoff is available only when Android injected the
  * origin-attested WebMessageListener object and the current same-origin target
  * is the existing cookie-free external-stream capability route. */
@@ -157,16 +165,24 @@ export function isAndroidServerExternalPlayerEligible(rawUrl: string | null): bo
 /** Ask the native WebView host to confirm and launch a same-origin Server Mode
  * capability. Aborting posts a fixed cancel action and removes the document's
  * listener. The handoff callback runs only at the native challenge boundary,
- * immediately before the acknowledgement that permits ACTION_VIEW.
+ * immediately before the acknowledgement that permits ACTION_VIEW. The start
+ * position is read after it, once local playback has stopped.
  */
 export async function openAndroidServerExternalPlayer(
   rawUrl: string,
   ownsRequest: () => boolean,
   signal: AbortSignal,
   onHandoff: () => void,
+  getPositionSeconds?: () => number | null,
 ): Promise<string | null> {
   const remote = await import("./androidServerExternalPlayer");
-  return remote.openAndroidServerExternalPlayer(rawUrl, ownsRequest, signal, onHandoff);
+  return remote.openAndroidServerExternalPlayer(
+    rawUrl,
+    ownsRequest,
+    signal,
+    onHandoff,
+    getPositionSeconds,
+  );
 }
 
 /** Open Android's ACTION_VIEW chooser for a cookie-free stream capability.
@@ -175,6 +191,7 @@ export async function openAndroidServerExternalPlayer(
 export async function openAndroidExternalPlayer(
   rawUrl: string,
   ownsRequest: () => boolean,
+  positionSeconds?: number | null,
 ): Promise<string | null> {
   if (!isAndroidExternalPlayerEligible()) {
     throw new Error("The native player chooser is available only from the bundled Android app.");
@@ -189,7 +206,11 @@ export async function openAndroidExternalPlayer(
   const { invoke } = await import("@tauri-apps/api/core");
   if (!ownsRequest()) return null;
   try {
-    const status = await invoke<string>("mobile_open_external_player", { url });
+    const positionMs = playerPositionMs(positionSeconds);
+    const status = await invoke<string>("mobile_open_external_player", {
+      url,
+      ...(positionMs == null ? null : { positionMs }),
+    });
     return ownsRequest() ? status : null;
   } catch {
     throw new Error("The Android player chooser could not be opened.");

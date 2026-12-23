@@ -35,6 +35,7 @@ import {
 } from "../lib/renderPlayer";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openInExternalPlayer } from "../lib/tauri";
+import { externalPlayerError } from "./player/externalPlayerError";
 import {
   findPreferredLanguageMatch,
   normalizeLanguagePreference,
@@ -62,7 +63,8 @@ import { cuesToVTT } from "../services/subtitles/cues";
 import { Icon } from "./Icon";
 import { predictEpisodeEnd, type EndPrediction } from "../lib/endPredictor";
 import type { ServerTranscodeQuality } from "../lib/serverApi";
-import { CastControls } from "./CastControls";
+import { CastControls, CastPlaceholder } from "./CastControls";
+import type { CastHandback } from "../lib/cast";
 import { CaptionsMenu } from "./player/CaptionsMenu";
 import { useSubtitleTracks } from "./player/useSubtitleTracks";
 import { PlayerInfoPopover } from "./player/PlayerInfoPopover";
@@ -76,6 +78,7 @@ import {
   scrobblePlaybackStop,
   type TraktScrobbleContext,
 } from "../data/traktScrobble";
+import "./Select.css";
 import "./EmbeddedPlayer.css";
 
 interface PlaybackHandoffState {
@@ -93,6 +96,9 @@ interface NativeRecoverySnapshot {
 
 interface Props {
   url: string;
+  /** Address a TV can open, when that is not this one: Server Mode keeps its own
+   * behind the sign-in. Null when there is none. */
+  castUrl?: string | null;
   title: string;
   /** Optional secondary line (e.g. "S2 · E5 · Episode title"). */
   subtitle?: string | null;
@@ -103,6 +109,8 @@ interface Props {
   sourceFileName?: string | null;
   /** Short-lived server stream capability, passed outside the media URL. */
   playbackAuthorization?: string;
+  /** The other player chosen in Settings, for when this one cannot play it. */
+  preferredPlayer?: string;
   startPositionSeconds?: number;
   /** Runtime state passed during an optimized-to-native backend switch. */
   sourceSwitchState?: PlaybackHandoffState | null;
@@ -257,7 +265,7 @@ const VIDEO_MARGIN_BOTTOM = 0;
  *  and no fallback. If we're still pre-first-frame this long after loadfile, we
  *  treat it as a native failure and hand off to the webview HLS transcode. This
  *  is the backstop; an mpv end-file ERROR event closes the common case faster.
- *  25s (not 10): a high-bitrate 4K debrid stream through a home-server proxy
+ *  25s (not 10): a high-bitrate 4K provider stream through a home-server proxy
  *  legitimately needs longer to probe and fill before the first frame, and the
  *  timer is re-armed whenever demuxer data is still flowing, so this only ever
  *  fires for genuinely dead streams. */
@@ -575,11 +583,13 @@ function chapterIndexAt(pos: number, chapters: readonly Chapter[]): number {
 
 export function EmbeddedPlayer({
   url,
+  castUrl: givenCastUrl,
   title,
   subtitle,
   nowPlaying,
   sourceFileName,
   playbackAuthorization,
+  preferredPlayer,
   startPositionSeconds = 0,
   sourceSwitchState = null,
   timelineOffsetSeconds = 0,
@@ -754,6 +764,20 @@ export function EmbeddedPlayer({
   const wasCastSuspendedRef = useRef(false);
   const castSuspendedRef = useRef(castSuspended);
   const pausedBeforeCastRef = useRef(false);
+  const castHandbackRef = useRef<CastHandback | null>(null);
+  // A TV given the original file counts from the start of the film; one given
+  // this player's own window counts from the start of that window.
+  const castUrl = givenCastUrl === undefined ? url : givenCastUrl;
+  const castOffset = () => (castUrl === url ? 0 : timelineOffsetRef.current);
+  const reportFromTv = (at: number, length: number) => {
+    const offset = castUrl === url ? timelineOffsetRef.current : 0;
+    return [at + offset, reportedDuration() || length + offset, prefsRef.current] as const;
+  };
+  const seekToRef = useRef<(to: number) => void>(() => {});
+  const changeCastPlayback = useCallback((suspended: boolean, handback?: CastHandback) => {
+    castHandbackRef.current = handback ?? null;
+    setCastSuspended(suspended);
+  }, []);
   menuOpenRef.current =
     menu != null || detailsSection != null || captionsSearchOpen;
   const chaptersRef = useRef(chapters);
@@ -881,7 +905,16 @@ export function EmbeddedPlayer({
       pausedBeforeCastRef.current = pausedRef.current;
       void setProperty("pause", true).catch(() => {});
     } else if (!castSuspended && wasCastSuspendedRef.current) {
-      if (!pausedBeforeCastRef.current) {
+      const handback = castHandbackRef.current;
+      castHandbackRef.current = null;
+      if (handback != null) {
+        seekToRef.current(handback.positionSecs - castOffset());
+        pausedRef.current = pausedBeforeCastRef.current || handback.byTv;
+        ownedPausedRef.current = pausedRef.current;
+        setPaused(pausedRef.current);
+      }
+      // Ended at the TV: whoever did that is not sitting here.
+      if (!pausedBeforeCastRef.current && handback?.byTv !== true) {
         void setProperty("pause", false).catch(() => {});
       }
     }
@@ -1721,6 +1754,8 @@ export function EmbeddedPlayer({
     void command("seek", [next, "absolute"]);
   }, [url]);
 
+  seekToRef.current = seekTo;
+
   const relSeek = useCallback(
     (delta: number) => {
       seekTo(posRef.current + delta);
@@ -2012,7 +2047,8 @@ export function EmbeddedPlayer({
         );
       });
     }
-    if (startedRef.current && effectiveLocalDuration() > 0) {
+    // The TV is further on than this player, and reports its own place.
+    if (startedRef.current && !castSuspendedRef.current && effectiveLocalDuration() > 0) {
       onProgress?.(
         reportedPosition(),
         reportedDuration(),
@@ -2047,9 +2083,9 @@ export function EmbeddedPlayer({
         if (!ownsRequest()) return;
         setPaused(true);
         await callback();
-      } catch {
+      } catch (error) {
         if (ownsRequest()) {
-          setExternalHandoffError("The external player could not be opened. Try again.");
+          setExternalHandoffError(externalPlayerError(error));
         }
       } finally {
         if (ownsRequest()) {
@@ -2104,6 +2140,8 @@ export function EmbeddedPlayer({
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (castSuspendedRef.current) return;
+      // The cast picker is open over the player and has the keys.
+      if (document.querySelector(".cast-picker") != null) return;
       // Escape owns the player-level dismissal ladder. Capture it before a
       // hidden chrome control or the transparent native-video surface can let
       // the WebView's default Escape handling consume the first press.
@@ -2236,7 +2274,7 @@ export function EmbeddedPlayer({
 
   if (error) {
     return createPortal(
-      <div className="embed-player show-controls">
+      <div className="embed-player show-controls is-failed">
         <div className="embed-stage" />
         <div className="embed-error" role="alert">
           <Icon name="info" size={26} className="t-warning" />
@@ -2286,19 +2324,16 @@ export function EmbeddedPlayer({
                   try {
                     await openInExternalPlayer(
                       url,
-                      undefined,
+                      preferredPlayer,
                       playbackAuthorization,
+                      posRef.current,
                     );
                     onClose(); // handed off - close the built-in player.
                   } catch (err) {
                     // The fallback failed too (no external player, not under
                     // Tauri): keep the card open and tell the user, don't
                     // silently vanish.
-                    setError(
-                      `No external player available either - install mpv or VLC. (${
-                        err instanceof Error ? err.message : String(err)
-                      })`,
-                    );
+                    setError(externalPlayerError(err));
                   }
                 })();
               }}
@@ -2357,7 +2392,9 @@ export function EmbeddedPlayer({
         onDoubleClick={castSuspended ? undefined : handleStageDoubleClick}
       />
 
-      {buffering && !ended && !paused && (
+      {castSuspended && <CastPlaceholder />}
+
+      {buffering && !ended && !paused && !castSuspended && (
         <div className="embed-spinner" aria-label="Buffering">
           <span />
         </div>
@@ -2365,7 +2402,7 @@ export function EmbeddedPlayer({
 
       {/* Up-next can arm during verified credits, but generic predictions wait
           for real EOF before any automatic transition. */}
-      {upNextState != null && onPlayNext != null && (
+      {upNextState != null && onPlayNext != null && !castSuspended && (
         <div className="embed-endcard" role="dialog" aria-label={`Next episode: ${nextLabel ?? "Up next"}`}>
           <span className="embed-endcard-eyebrow">Up next</span>
           {nextLabel && <span className="embed-endcard-title">{nextLabel}</span>}
@@ -2379,7 +2416,7 @@ export function EmbeddedPlayer({
           <button type="button" className="btn" onClick={dismissUpNext}>Dismiss</button>
         </div>
       )}
-      {ended && upNextState == null && (
+      {ended && upNextState == null && !castSuspended && (
         <div className="embed-endcard">
           <button type="button" className="btn btn-prominent" onClick={togglePause}>
             <Icon name="refresh" size={16} />
@@ -2388,7 +2425,7 @@ export function EmbeddedPlayer({
         </div>
       )}
 
-      {paused && !ended && menu == null && detailsSection == null && !scrubbing && (
+      {paused && !castSuspended && !ended && menu == null && detailsSection == null && !scrubbing && (
         <PlayerPauseOverlay
           title={title}
           nowPlaying={nowPlaying}
@@ -2539,9 +2576,19 @@ export function EmbeddedPlayer({
 
             <div className="embed-buttons-right">
               <CastControls
-                media={{ url, title, subtitleUrl: activeSubtitleUrl }}
+                media={{
+                  url: castUrl ?? "",
+                  title,
+                  subtitleUrl: activeSubtitleUrl,
+                  key: `${title}\n${subtitle ?? ""}`,
+                  onProgress: (at, length) => onProgress?.(...reportFromTv(at, length)),
+                  onEnded: onEnded == null
+                    ? undefined
+                    : (at, length) => onEnded(...reportFromTv(at, length)),
+                }}
+                startSeconds={() => posRef.current + castOffset()}
                 buttonClassName="embed-icon-btn"
-                onLocalPlaybackChange={setCastSuspended}
+                onLocalPlaybackChange={changeCastPlayback}
               />
               {onPlayNext != null && (
                 <button
@@ -2906,6 +2953,7 @@ export function EmbeddedPlayer({
                   <button
                     type="button"
                     className={`chip${videoAspect === value ? " is-active" : ""}`}
+                    aria-pressed={videoAspect === value}
                     onClick={() => applyVideoAspect(value)}
                     key={value}
                   >
@@ -2962,6 +3010,7 @@ export function EmbeddedPlayer({
                   <button
                     type="button"
                     className={`chip${hdrPolicy === value ? " is-active" : ""}`}
+                    aria-pressed={hdrPolicy === value}
                     onClick={() =>
                       applyHdrPolicy(value as "auto" | "preserve" | "tone-map")
                     }

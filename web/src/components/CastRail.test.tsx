@@ -3,10 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-vi.mock("./Icon", () => ({
-  Icon: () => <span data-testid="icon" />,
-}));
-
 import { CastRail } from "./CastRail";
 import type { CastMember } from "../models/media";
 
@@ -29,12 +25,11 @@ describe("CastRail", () => {
     expect(screen.getByText("John Roe")).toBeInTheDocument();
   });
 
-  it("renders a photo when profileURL exists and a placeholder icon when it does not", () => {
+  it("renders a photo when there is one and the person's initials when there is not", () => {
     render(<CastRail cast={cast} />);
     const img = screen.getByRole("img", { name: "Jane Doe" });
     expect(img).toHaveAttribute("src", "/jane.jpg");
-    // The member without a photo shows a placeholder icon.
-    expect(screen.getByTestId("icon")).toBeInTheDocument();
+    expect(screen.getByText("JR")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("replaces a failed profile photo with the existing placeholder", () => {

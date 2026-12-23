@@ -328,6 +328,23 @@ describe("EmbeddedPlayer playback controls", () => {
     expect(screen.getByRole("status")).not.toHaveClass("embed-menu-error");
   });
 
+  it("marks the chosen aspect ratio and HDR output", async () => {
+    render(<EmbeddedPlayer url="https://server.example/movie.mkv" title="Movie" onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const wide = screen.getByRole("button", { name: "16:9" });
+    expect(screen.getAllByRole("button", { name: "Auto", pressed: true })).toHaveLength(2);
+    expect(wide).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(wide);
+
+    await waitFor(() => expect(wide).toHaveAttribute("aria-pressed", "true"));
+    expect(wide).toHaveClass("is-active");
+    expect(screen.getAllByRole("button", { name: "Auto", pressed: true })).toHaveLength(1);
+    // The class alone did nothing here: the menu had no style for it.
+    const css = readFileSync("src/components/EmbeddedPlayer.css", "utf8");
+    expect(css).toMatch(/\.embed-menu \.chip\.is-active \{[^}]*background:/);
+  });
+
   it("does not offer an active external-player action without an owned callback", () => {
     render(
       <EmbeddedPlayer
@@ -435,7 +452,7 @@ describe("EmbeddedPlayer playback controls", () => {
 
   it("surfaces external handoff failures and allows a retry", async () => {
     const onOpenExternalPlayer = vi.fn()
-      .mockRejectedValueOnce(new Error("missing app"))
+      .mockRejectedValueOnce("No supported player")
       .mockResolvedValueOnce(undefined);
     render(
       <EmbeddedPlayer
@@ -448,7 +465,7 @@ describe("EmbeddedPlayer playback controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Open in external player" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The external player could not be opened. Try again.",
+      "No other player could be opened. Install VLC, IINA or mpv, then try again.",
     );
     const retry = screen.getByRole("button", { name: "Open in external player" });
     expect(retry).toBeEnabled();
@@ -1317,6 +1334,106 @@ describe("EmbeddedPlayer playback controls", () => {
   });
 });
 
+describe("EmbeddedPlayer under the cast picker", () => {
+  it("leaves Escape and Space to the picker instead of closing or pausing", async () => {
+    const onClose = vi.fn();
+    render(<EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={onClose} />);
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    renderPlayerMock.setProperty.mockClear();
+    const picker = document.createElement("section");
+    picker.className = "cast-picker";
+    document.body.append(picker);
+    try {
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      fireEvent.keyDown(document.body, { key: " " });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(renderPlayerMock.setProperty).not.toHaveBeenCalledWith("pause", expect.anything());
+    } finally {
+      picker.remove();
+    }
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("EmbeddedPlayer while a TV has the film", () => {
+  const media = { url: "https://example.test/movie.mkv", title: "Movie", key: "Movie\n" };
+  const idle: castModule.CastState = {
+    phase: "idle", devices: [], device: null, status: null, volume: 50, error: null, media: null, handback: null,
+  };
+
+  it.each([
+    [{ key: "Movie\n", positionSecs: 191, byTv: false }, true],
+    [{ key: "Movie\n", positionSecs: 191, byTv: true }, false],
+  ])("hides its own screens, then carries on from the TV's place (%o)", async (handback, playsOn) => {
+    let castState = idle;
+    const spy = vi.spyOn(castModule, "useCastState").mockImplementation(() => castState);
+    try {
+      const player = () => <EmbeddedPlayer url={media.url} title="Movie" onClose={() => {}} />;
+      const { rerender } = render(player());
+      await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+      emitProperty("duration", 300);
+      emitProperty("time-pos", 101);
+
+      castState = {
+        ...idle,
+        phase: "casting",
+        media,
+        device: { id: "tv", name: "Living Room TV", avControlUrl: "", renderingControlUrl: null, location: "" },
+        status: { state: "PLAYING", positionSecs: 101, durationSecs: 300 },
+      };
+      rerender(player());
+      emitProperty("pause", true);
+      expect(screen.getByText("Showing on Living Room TV")).toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Paused:/), "the film is playing, just not here").toBeNull();
+
+      renderPlayerMock.command.mockClear();
+      renderPlayerMock.setProperty.mockClear();
+      castState = { ...idle, handback };
+      rerender(player());
+      expect(renderPlayerMock.command).toHaveBeenCalledWith("seek", [191, "absolute"]);
+      if (playsOn) expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("pause", false);
+      else {
+        expect(renderPlayerMock.setProperty).not.toHaveBeenCalledWith("pause", false);
+        expect(screen.getByLabelText(/^Paused:/)).toBeInTheDocument();
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("does not save its own older place over the TV's when closed", async () => {
+    const casting: castModule.CastState = {
+      ...idle,
+      phase: "casting",
+      media,
+      device: { id: "tv", name: "Living Room TV", avControlUrl: "", renderingControlUrl: null, location: "" },
+      status: { state: "PLAYING", positionSecs: 191, durationSecs: 300 },
+    };
+    const onProgress = vi.fn();
+    const onClose = vi.fn();
+    const spy = vi.spyOn(castModule, "useCastState").mockReturnValue(casting);
+    try {
+      render(<EmbeddedPlayer url={media.url} title="Movie" onProgress={onProgress} onClose={onClose} />);
+      await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+      emitProperty("duration", 300);
+      onProgress.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: /^Close/ }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onProgress).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("keeps its controls hidden under the TV's, against the rule that shows the player", () => {
+    const css = readFileSync("src/components/EmbeddedPlayer.css", "utf8");
+    expect(css).toMatch(
+      /html\.mpv-active \.embed-player\.is-casting \.embed-bottom,\s*html\.mpv-active \.embed-player\.is-casting \.embed-bottom \*\s*\{[^}]*visibility:\s*hidden/,
+    );
+  });
+});
+
 describe("EmbeddedPlayer popover material", () => {
   it("player popovers must not sample live video through a backdrop blur", () => {
     render(
@@ -1695,7 +1812,7 @@ describe("EmbeddedPlayer decode-failure fallback", () => {
     expect("https://stream.example/api/stream/stream_123").not.toContain(authorization);
   });
 
-  it("passes stream authorization to the external-player error fallback", async () => {
+  it("opens the player chosen in Settings from the error card, with the stream authorization and place", async () => {
     renderPlayerMock.command.mockRejectedValue(new Error("load failed"));
     const authorization = `Bearer ${"A".repeat(43)}`;
     render(
@@ -1703,6 +1820,8 @@ describe("EmbeddedPlayer decode-failure fallback", () => {
         url="https://stream.example/api/stream/stream_0123456789abcdef0123456789abcdef"
         title="Server stream"
         playbackAuthorization={authorization}
+        preferredPlayer="VLC"
+        startPositionSeconds={84}
         onClose={() => {}}
       />,
     );
@@ -1716,8 +1835,9 @@ describe("EmbeddedPlayer decode-failure fallback", () => {
     await waitFor(() =>
       expect(openInExternalPlayerMock).toHaveBeenCalledWith(
         "https://stream.example/api/stream/stream_0123456789abcdef0123456789abcdef",
-        undefined,
+        "VLC",
         authorization,
+        84,
       ),
     );
   });
@@ -2021,123 +2141,6 @@ describe("EmbeddedPlayer post-start stall recovery", () => {
       await vi.advanceTimersByTimeAsync(POST_START_STALL_TIMEOUT_MS * 2);
     });
     expect(onPlaybackStall).not.toHaveBeenCalled();
-  });
-});
-
-describe("EmbeddedPlayer decode-failure fallback", () => {
-  // The window mpv's watchdog uses (mirrors FIRST_FRAME_WATCHDOG_MS).
-  const WATCHDOG_MS = 25_000;
-
-  it("hands off to the webview when mpv reports an end-file decode error", async () => {
-    // The gap this closes: loadfile SUCCEEDS (so the init try/catch sees nothing)
-    // but the file then fails to decode, surfacing asynchronously as an end-file
-    // ERROR event. The Rust core forwards only reason=ERROR, so any end-file with
-    // error:true must trigger the parent's webview fallback.
-    const onPlaybackError = vi.fn(async () => true);
-    render(
-      <EmbeddedPlayer
-        url="https://example.test/corrupt.mkv"
-        title="Corrupt"
-        onPlaybackError={onPlaybackError}
-        onClose={() => {}}
-      />,
-    );
-    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
-
-    emitProperty("end-file", { error: true, code: -12 });
-    expect(onPlaybackError).toHaveBeenCalledTimes(1);
-  });
-
-  it("ignores an end-file that is not a genuine error (normal EOF)", async () => {
-    const onPlaybackError = vi.fn(async () => true);
-    render(
-      <EmbeddedPlayer
-        url="https://example.test/movie.mkv"
-        title="Movie"
-        onPlaybackError={onPlaybackError}
-        onClose={() => {}}
-      />,
-    );
-    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
-
-    emitProperty("end-file", { error: false });
-    expect(onPlaybackError).not.toHaveBeenCalled();
-  });
-
-  it("requests the webview fallback only once when errors repeat", async () => {
-    const onPlaybackError = vi.fn(async () => true);
-    render(
-      <EmbeddedPlayer
-        url="https://example.test/corrupt.mkv"
-        title="Corrupt"
-        onPlaybackError={onPlaybackError}
-        onClose={() => {}}
-      />,
-    );
-    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
-
-    emitProperty("end-file", { error: true, code: -12 });
-    emitProperty("end-file", { error: true, code: -12 });
-    expect(onPlaybackError).toHaveBeenCalledTimes(1);
-  });
-
-  it("hands off to the webview when no first frame arrives within the watchdog window", async () => {
-    vi.useFakeTimers();
-    try {
-      const onPlaybackError = vi.fn(async () => true);
-      render(
-        <EmbeddedPlayer
-          url="https://example.test/stalled.mkv"
-          title="Stalled"
-          onPlaybackError={onPlaybackError}
-          onClose={() => {}}
-        />,
-      );
-      // The mocked init chain is microtask-only, so a single async tick arms the
-      // watchdog. No time-pos is ever emitted (mpv accepted the file but never
-      // decodes a frame).
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1);
-        await vi.advanceTimersByTimeAsync(1);
-      });
-      // The init chain is fully done once the unpause lands (the watchdog arms
-      // right after it); asserting on the callback alone raced the 25s window.
-      expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("pause", false);
-      expect(onPlaybackError).not.toHaveBeenCalled();
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(WATCHDOG_MS);
-      });
-      expect(onPlaybackError).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("stands the watchdog down once the first frame is shown", async () => {
-    vi.useFakeTimers();
-    try {
-      const onPlaybackError = vi.fn(async () => true);
-      render(
-        <EmbeddedPlayer
-          url="https://example.test/movie.mkv"
-          title="Movie"
-          onPlaybackError={onPlaybackError}
-          onClose={() => {}}
-        />,
-      );
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(0);
-      });
-      // A first time-pos ≈ first frame, well before the window closes.
-      emitProperty("time-pos", 0.5);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(WATCHDOG_MS);
-      });
-      expect(onPlaybackError).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 
@@ -2574,7 +2577,7 @@ describe("EmbeddedPlayer cumulative native clock proof", () => {
   });
   it("[native-clock89] excludes pause cache seeking and cast jumps and seeds on reentry", async () => {
     for (const kind of ["pause", "paused-for-cache", "seeking", "cast"]) {
-      const castState: castModule.CastState = { phase: "idle", devices: [], device: null, status: null, volume: 50, error: null };
+      const castState: castModule.CastState = { phase: "idle", devices: [], device: null, status: null, volume: 50, error: null, media: null, handback: null };
       const castSpy = kind === "cast" ? vi.spyOn(castModule, "useCastState").mockReturnValue(castState) : null;
       try {
         const v = await start({ knownAbsoluteDurationSeconds: 60 }); emitProperty("time-pos", 0);

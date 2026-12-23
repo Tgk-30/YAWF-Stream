@@ -1,5 +1,6 @@
 import {
   canonicalServerCapability,
+  playerPositionMs,
   serverPlayerBridge,
   type ServerPlayerMessageEvent,
 } from "./androidExternalPlayer";
@@ -13,6 +14,9 @@ type ServerPlayerReply = {
   type: "pending" | "confirm" | "success" | "cancelled" | "error";
   requestId: string;
   challenge?: string;
+  /** Set by app versions that can pass a start position to the player. Older
+   * ones ignore messages with fields they do not know, so never guess. */
+  acceptsPositionMs?: unknown;
 };
 
 function requestId(): string {
@@ -58,6 +62,7 @@ export function openAndroidServerExternalPlayer(
   ownsRequest: () => boolean,
   signal: AbortSignal,
   onHandoff: () => void,
+  getPositionSeconds?: () => number | null,
 ): Promise<string | null> {
   const bridge = serverPlayerBridge();
   if (bridge == null) {
@@ -90,7 +95,7 @@ export function openAndroidServerExternalPlayer(
       cleanup();
       run();
     };
-    const post = (message: Record<string, string>) => {
+    const post = (message: Record<string, string | number>) => {
       bridge.postMessage(JSON.stringify(message));
     };
     const handleAbort = () => {
@@ -116,7 +121,15 @@ export function openAndroidServerExternalPlayer(
             handleAbort();
             return;
           }
-          post({ action: "open", requestId: id, challenge: reply.challenge! });
+          const positionMs = reply.acceptsPositionMs === true
+            ? playerPositionMs(getPositionSeconds?.())
+            : null;
+          post({
+            action: "open",
+            requestId: id,
+            challenge: reply.challenge!,
+            ...(positionMs == null ? null : { positionMs }),
+          });
         } catch {
           settle(() => reject(new Error("The Android player chooser could not be opened.")));
         }

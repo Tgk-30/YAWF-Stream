@@ -18,7 +18,7 @@ interface TrailerModalProps {
 }
 
 export function TrailerModal({ videoKey, title, onClose }: TrailerModalProps) {
-  const ref = useModalA11y<HTMLDivElement>(onClose);
+  const ref = useModalA11y<HTMLDivElement>(onClose, true, false, true);
   // enablejsapi off, modestbranding, rel=0 keeps it clean; autoplay on open.
   const src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(
     videoKey,

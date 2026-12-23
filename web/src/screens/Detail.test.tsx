@@ -9,7 +9,7 @@
 // can be asserted without their internals.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -33,10 +33,11 @@ let mockCached: any = null;
 let mockContinueWatching: any[] = [];
 let serverModeOn = false;
 let transcodeAvailable = false;
+let subtitleSidecarAvailable = true;
 let transcodeQualities: Array<"480p" | "360p"> = [];
 let pickerSelection = { season: 1, episode: 3 };
 let mockActiveProfile: { id: string } | null = null;
-let mockServerSession: { profileId: string } | null = null;
+let mockServerSession: { profileId: string; isKid?: boolean } | null = null;
 let capturedStreamPlay: (() => void) | null = null;
 let capturedRefreshCurrentSource: ((position: number, handoff: any, beforeCommit?: () => Promise<void>) => Promise<void>) | null = null;
 let capturedTryNextSource: (() => Promise<void>) | null = null;
@@ -160,6 +161,7 @@ vi.mock("../data/library", () => ({
 
 vi.mock("../lib/serverMode", () => ({
   isServerMode: () => serverModeOn,
+  configuredServerURL: () => "https://srv.example.com",
 }));
 
 vi.mock("../lib/tauri", async (importOriginal) => ({
@@ -176,7 +178,7 @@ vi.mock("../lib/ServerSessionContext", () => ({
     adaptive: transcodeAvailable,
     qualities: transcodeQualities,
     seekOffset: transcodeAvailable,
-    subtitleSidecar: transcodeAvailable,
+    subtitleSidecar: transcodeAvailable && subtitleSidecarAvailable,
     hardwareEncoder: "libx264",
     availableVideoEncoders: transcodeAvailable ? ["libx264"] : [],
     toneMapping: false,
@@ -250,6 +252,9 @@ const listHistoryForMedia = vi.fn<(...a: any[]) => Promise<any[]>>(async () => [
 const getResume = vi.fn<(...a: any[]) => Promise<any>>(async () => null);
 const storeRecordHistory = vi.fn<(...a: any[]) => Promise<any>>(async () => ({}));
 const deleteHistory = vi.fn<(...a: any[]) => Promise<void>>(async () => {});
+const listLibrary = vi.fn<(...a: any[]) => Promise<any[]>>(async () => []);
+const addToLibrary = vi.fn<(...a: any[]) => Promise<any>>(async () => ({}));
+const removeFromLibrary = vi.fn<(...a: any[]) => Promise<void>>(async () => {});
 let movieHistory: any = null;
 vi.mock("../storage", () => ({
   getStore: () => ({
@@ -260,6 +265,9 @@ vi.mock("../storage", () => ({
     getResume,
     recordHistory: storeRecordHistory,
     deleteHistory,
+    listLibrary,
+    addToLibrary,
+    removeFromLibrary,
   }),
 }));
 vi.mock("../services/ai/TasteProfile", () => ({
@@ -285,8 +293,15 @@ vi.mock("../components/DetailHero", () => ({
     completionLabel,
     movieWatched,
     onToggleMovieWatched,
+    inLibrary,
+    onToggleLibrary,
   }: any) => (
     <div data-testid="hero">
+      {onToggleLibrary && inLibrary != null && (
+        <button onClick={onToggleLibrary} aria-pressed={inLibrary}>
+          {inLibrary ? "In Library" : "Library"}
+        </button>
+      )}
       <span data-testid="hero-title">{item?.title}</span>
       <span data-testid="hero-inwl">{String(inWatchlist)}</span>
       <span data-testid="hero-reqstate">{requestState}</span>
@@ -327,16 +342,18 @@ vi.mock("../components/StreamPicker", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../components/StreamPicker")>();
   const ActualStreamPicker = actual.StreamPicker;
   return {
+  ...actual,
   StreamPicker: (props: any) => {
     if (streamPickerMode.real) return <ActualStreamPicker {...props} />;
-    const { onOpenSettings, onPlay, resolveStream, episodeContext } = props;
+    const { onOpenSettings, onPlay, resolveStream, episodeContext, openError } = props;
     return (
     <div
       data-testid="streampicker"
       data-season={episodeContext?.season ?? ""}
       data-episode={episodeContext?.episode ?? ""}
     >
-      <button onClick={onOpenSettings}>open-settings</button>
+      {openError}
+      <button onClick={() => onOpenSettings("sources")}>open-settings</button>
       <button
         data-testid="play-stream"
         onClick={() =>
@@ -484,6 +501,7 @@ vi.mock("../components/VideoPlayer", () => ({
     iosHlsPlaybackMode,
     requestWebviewFallback,
     upNext,
+    onPlayNext,
     autoCountdown,
     playerPreferences,
     onClose,
@@ -497,6 +515,7 @@ vi.mock("../components/VideoPlayer", () => ({
     initialHandoffState,
     serverOptimized,
     scrobbleContext,
+    savedPrefs,
   }: any) => {
     capturedRefreshCurrentSource = refreshCurrentSource ?? null;
     capturedTryNextSource = onTryNextSource ?? null;
@@ -536,7 +555,20 @@ vi.mock("../components/VideoPlayer", () => ({
       data-scrobble-tmdb={scrobbleContext?.tmdbId ?? ""}
       data-scrobble-season={scrobbleContext?.season ?? ""}
       data-scrobble-episode={scrobbleContext?.episode ?? ""}
+      data-saved-audio-lang={savedPrefs?.preferredAudioLang ?? ""}
     >
+      {requestWebviewFallback != null && (
+        <button
+          type="button"
+          onClick={() => {
+            void requestWebviewFallback().then((fallbackUrl: string | null) => {
+              document.body.dataset.webviewFallback = fallbackUrl ?? "";
+            });
+          }}
+        >
+          request-webview-fallback
+        </button>
+      )}
       {serverOptimized?.loadSourceInfo != null && (
         <>
           <button type="button" onClick={() => void serverOptimized.loadSourceInfo()}>
@@ -566,6 +598,9 @@ vi.mock("../components/VideoPlayer", () => ({
       </button>
       <button type="button" onClick={() => onEnded?.(100, 100)}>
         report-ended
+      </button>
+      <button type="button" onClick={onPlayNext}>
+        play-next
       </button>
       <button type="button" onClick={onClose}>
         close-player
@@ -723,6 +758,7 @@ beforeEach(() => {
   mockContinueWatching = [];
   serverModeOn = false;
   transcodeAvailable = false;
+  subtitleSidecarAvailable = true;
   transcodeQualities = [];
   tauriState.on = false;
   tauriState.desktop = false;
@@ -761,6 +797,7 @@ beforeEach(() => {
     if (entry.episodeId == null) movieHistory = { ...entry };
     return entry;
   });
+  listLibrary.mockImplementation(async () => []);
   deleteHistory.mockImplementation(async (mediaId, episodeId) => {
     if (mediaId === "m1" && episodeId == null) movieHistory = null;
   });
@@ -776,6 +813,35 @@ describe("Detail null guard", () => {
   mockDetailVisitId = null;
     const { container } = render(<Detail />);
     expect(container.firstChild).toBeNull();
+  });
+});
+
+describe("Detail on a kids profile", () => {
+  const refusedAs = (type: "movie" | "series", isKid: boolean) => {
+    serverModeOn = true;
+    mockServerSession = { profileId: "kid", isKid };
+    mockDetailItem = preview("m9", { type, title: "Glass Mountain" });
+    mockDetail = { ...detailState(), error: "HTTP 403", refused: true };
+    render(<Detail />);
+  };
+
+  it("says a title is above the age limit and offers only the way back", async () => {
+    refusedAs("movie", true);
+    expect(screen.getByText("Glass Mountain isn't available here")).toBeInTheDocument();
+    expect(screen.getByText("It's above the age limit set for this profile.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Go back" }));
+    expect(closeDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it("explains that shows can't be opened at all", () => {
+    refusedAs("series", true);
+    expect(screen.getByText(/This profile can only open films/)).toBeInTheDocument();
+  });
+
+  it("doesn't blame an age limit on a profile without one", () => {
+    refusedAs("movie", false);
+    expect(screen.queryByText(/age limit/)).toBeNull();
   });
 });
 
@@ -965,6 +1031,25 @@ describe("Detail base render", () => {
     mockDetailVisitId = null;
   });
 
+  it("shows a title picked on another title's page from its top, with focus on it", () => {
+    mockDetailItem = preview("tmdb-601", { type: "movie", title: "First Film", tmdbId: 601 });
+    mockDetail = detailState({ item: mediaItem({ id: "tt0000601", title: "First Film", tmdbId: 601 }), imdbId: "tt0000601" });
+    const { rerender } = render(<Detail />);
+    const page = screen.getByRole("dialog", { name: "First Film details" });
+    page.scrollTop = 1400;
+    rerender(<Detail />);
+    expect(page.scrollTop).toBe(1400);
+
+    // The card that was picked leaves with the old title's row.
+    (document.activeElement as HTMLElement | null)?.blur();
+    mockDetailItem = preview("tmdb-602", { type: "movie", title: "Second Film", tmdbId: 602 });
+    mockDetail = detailState({ item: mediaItem({ id: "tt0000602", title: "Second Film", tmdbId: 602 }), imdbId: "tt0000602" });
+    rerender(<Detail />);
+    expect(screen.getByRole("dialog", { name: "Second Film details" })).toBe(page);
+    expect(page.scrollTop).toBe(0);
+    expect(page).toHaveFocus();
+  });
+
   it("maps Bleach display S17 to TYBW search, file selection, and scrobble identity", async () => {
     mockDetailItem = preview("bleach", {
       type: "series", title: "Bleach", year: 2004, tmdbId: 30984,
@@ -1147,7 +1232,7 @@ describe("Detail base render", () => {
       expect.objectContaining({ season: 17 }),
     );
     expect(fetchServerSeasons).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("Loading the canonical episode guide...")).toBeInTheDocument();
+    expect(screen.getByText("Loading the episode guide…")).toBeInTheDocument();
     expect(useStreamsMock.mock.calls.every((call) => call[0] == null)).toBe(true);
 
     await act(async () => {
@@ -1207,7 +1292,7 @@ describe("Detail base render", () => {
     expect(fetchServerEpisodes).not.toHaveBeenCalled();
 
     await userEvent.click(retry);
-    expect(screen.getByText("Loading the canonical episode guide...")).toBeInTheDocument();
+    expect(screen.getByText("Loading the episode guide…")).toBeInTheDocument();
     expect(useStreamsMock.mock.calls.every((call) => call[0] == null)).toBe(true);
     await act(async () => {
       resolveRetry(serverSeasonGuide([13, 13, 14, 10]));
@@ -1249,7 +1334,7 @@ describe("Detail base render", () => {
 
     const first = render(<Detail />);
     expect(await screen.findByText(
-      "The canonical episode guide is unavailable. Retry before choosing an episode.",
+      "The episode guide isn't available right now. Try again before choosing an episode.",
     )).toBeInTheDocument();
     expect(screen.queryByTestId("episode-picker-selection")).toBeNull();
     expect(useStreamsMock.mock.calls.every((call) => call[0] == null)).toBe(true);
@@ -1268,7 +1353,7 @@ describe("Detail base render", () => {
 
     render(<Detail />);
     expect(await screen.findByText(
-      "The canonical episode guide is unavailable. Retry before choosing an episode.",
+      "The episode guide isn't available right now. Try again before choosing an episode.",
     )).toBeInTheDocument();
     expect(useStreamsMock.mock.calls.every((call) => call[0] == null)).toBe(true);
     expect(useStreamsMock).not.toHaveBeenCalledWith(
@@ -1895,6 +1980,91 @@ describe("Detail base render", () => {
     expect(refreshContinueWatching).not.toHaveBeenCalled();
   });
 
+  it("keeps a finished title's remembered audio when it is played again", async () => {
+    // Continue Watching drops a finished title, but its own history row still
+    // holds the audio chosen last time.
+    mockContinueWatching = [];
+    movieHistory = {
+      mediaId: "m1",
+      episodeId: null,
+      progressSeconds: 300,
+      durationSeconds: 300,
+      completed: true,
+      preferredAudioId: "1",
+      preferredAudioLang: "fra",
+    };
+    mockCached = {
+      stream: {
+        fileName: "movie.mp4",
+        streamURL: "https://cdn/movie.mp4",
+        codec: "H.264",
+      },
+    };
+    render(<Detail />);
+    await screen.findByRole("button", { name: "Mark unwatched" });
+    await userEvent.click(screen.getByText("play"));
+
+    const player = await screen.findByTestId("player");
+    expect(player).toHaveAttribute("data-saved-audio-lang", "fra");
+    expect(player).toHaveAttribute("data-start-position", "0");
+  });
+
+  it("keeps a movie's resume point when it is marked watched and unwatched", async () => {
+    movieHistory = {
+      mediaId: "m1",
+      episodeId: null,
+      progressSeconds: 1200,
+      durationSeconds: 6000,
+      completed: false,
+      lastWatched: "2026-02-01T00:00:00.000Z",
+      streamQuality: "480p",
+    };
+    render(<Detail />);
+    for (const [button, completed] of [["Mark watched", true], ["Mark unwatched", false]] as const) {
+      await userEvent.click(await screen.findByRole("button", { name: button }));
+      await waitFor(() =>
+        expect(storeRecordHistory).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            mediaId: "m1",
+            episodeId: null,
+            progressSeconds: 1200,
+            durationSeconds: 6000,
+            completed,
+            lastWatched: "2026-02-01T00:00:00.000Z",
+            streamQuality: "480p",
+          }),
+        ),
+      );
+    }
+    expect(await screen.findByRole("button", { name: "Mark watched" })).toBeInTheDocument();
+    expect(deleteHistory).not.toHaveBeenCalled();
+    expect(refreshContinueWatching).not.toHaveBeenCalled();
+  });
+
+  it("drops a queued episode's card once its title is left, not while it is open", async () => {
+    mockDetailItem = preview("s1", { type: "series", title: "The Series", tmdbId: 200 });
+    mockDetail = detailState({
+      item: mediaItem({ id: "s1", type: "series", title: "The Series", tmdbId: 200 }),
+    });
+    mockContinueWatching = [{
+      mediaId: "s1",
+      episodeId: "s1e2",
+      progressSeconds: 0,
+      durationSeconds: null,
+      completed: false,
+      queuedNext: true,
+      lastWatched: "2026-02-01T00:00:00.000Z",
+      preview: mockDetailItem,
+    }];
+    const { unmount } = render(<Detail />);
+    await userEvent.click(screen.getByTestId("mark-episode-watched"));
+    await waitFor(() => expect(storeRecordHistory).toHaveBeenCalled());
+    await waitFor(() => expect(listHistoryForMedia).toHaveBeenCalledTimes(2));
+    expect(refreshContinueWatching).not.toHaveBeenCalled();
+    unmount();
+    expect(refreshContinueWatching).toHaveBeenCalledTimes(1);
+  });
+
   it("marks and unmarks a movie through its completed history row", async () => {
     render(<Detail />);
 
@@ -1969,11 +2139,34 @@ describe("Detail actions", () => {
     );
   });
 
-  it("opens settings from the stream picker", async () => {
+  it("saves the title to Library from its page", async () => {
+    // The saved list holds the title once it has been added.
+    listLibrary.mockImplementation(async () =>
+      addToLibrary.mock.calls.length > 0
+        ? [{ id: "entry-1", mediaId: "m1", folderId: "system-favorites", listType: "favorites" }]
+        : [],
+    );
+    render(<Detail />);
+    await userEvent.click(await screen.findByRole("button", { name: "Library" }));
+    expect(addToLibrary).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        mediaId: "m1",
+        listType: "favorites",
+        folderId: null,
+        preview: expect.objectContaining({ id: "m1" }),
+      }),
+    );
+    expect(await screen.findByRole("button", { name: "In Library" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("opens the section the stream picker asks for", async () => {
     render(<Detail />);
     await userEvent.click(screen.getByText("open-settings"));
-    expect(navigate).toHaveBeenCalledWith("settings");
-    expect(openSettingsSection).not.toHaveBeenCalled();
+    expect(openSettingsSection).toHaveBeenCalledExactlyOnceWith("sources");
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it.each(["movie", "episode"] as const)(
@@ -2016,14 +2209,14 @@ describe("Detail actions", () => {
     },
   );
 
-  it("keeps the episode picker generic settings route separate from Providers", async () => {
+  it("opens the section the episode stream picker asks for", async () => {
     mockDetailItem = preview("s1", { type: "series" });
     mockDetail = detailState({ item: mediaItem({ type: "series" }) });
     render(<Detail />);
     await userEvent.click(screen.getByTestId("pick-episode"));
     await userEvent.click(screen.getByText("open-settings"));
-    expect(navigate).toHaveBeenCalledExactlyOnceWith("settings");
-    expect(openSettingsSection).not.toHaveBeenCalled();
+    expect(openSettingsSection).toHaveBeenCalledExactlyOnceWith("sources");
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("forwards a related-item click to openDetail", async () => {
@@ -2037,13 +2230,50 @@ describe("Detail actions", () => {
 });
 
 describe("Detail play", () => {
-  it("opens Settings when the title cannot be resolved to a searchable id", async () => {
+  it("opens API keys when the title cannot be resolved to a searchable id", async () => {
     mockDetail = detailState({ imdbId: null });
     mockStreams = { ...streamsState(), missingImdbId: true };
     render(<Detail />);
 
     await userEvent.click(screen.getByText("play"));
-    expect(navigate).toHaveBeenCalledWith("settings");
+    expect(openSettingsSection).toHaveBeenCalledExactlyOnceWith("keys");
+  });
+
+  it("labels Play as Resume when there is saved progress", () => {
+    mockContinueWatching = [{
+      mediaId: "m1",
+      episodeId: null,
+      progressSeconds: 23,
+      durationSeconds: 4_000,
+      completed: false,
+    }];
+    render(<Detail />);
+    expect(screen.getByTestId("hero-play-label")).toHaveTextContent("Resume");
+  });
+
+  it("keeps the Play label for a finished or unstarted title", () => {
+    mockContinueWatching = [{
+      mediaId: "m1",
+      episodeId: null,
+      progressSeconds: 3_990,
+      durationSeconds: 4_000,
+      completed: true,
+    }];
+    const { unmount } = render(<Detail />);
+    expect(screen.getByTestId("hero-play-label")).toHaveTextContent("Play");
+    unmount();
+    mockContinueWatching = [];
+    render(<Detail />);
+    expect(screen.getByTestId("hero-play-label")).toHaveTextContent("Play");
+  });
+
+  it("opens Providers when Play is pressed with no debrid service", async () => {
+    mockStreams = { ...streamsState(), hasDebrid: false };
+    render(<Detail />);
+
+    await userEvent.click(screen.getByText("play"));
+    expect(openSettingsSection).toHaveBeenCalledExactlyOnceWith("debrid");
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("keeps pending metadata out of the missing-id setup route until it settles", async () => {
@@ -2071,7 +2301,7 @@ describe("Detail play", () => {
       true,
     );
     await userEvent.click(screen.getByText("play"));
-    expect(navigate).not.toHaveBeenCalledWith("settings");
+    expect(openSettingsSection).not.toHaveBeenCalled();
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
 
     mockDetail = { ...mockDetail, loading: false };
@@ -2090,8 +2320,34 @@ describe("Detail play", () => {
       false,
     );
     await userEvent.click(screen.getByText("play"));
-    expect(navigate).toHaveBeenCalledWith("settings");
+    expect(openSettingsSection).toHaveBeenCalledExactlyOnceWith("keys");
     getElementByIdSpy.mockRestore();
+  });
+
+  it("moves focus to the stream list it reveals, without a competing scroll", async () => {
+    streamPickerMode.real = true;
+    const scrollIntoView = vi.fn();
+    const orig = document.getElementById.bind(document);
+    const byId = vi.spyOn(document, "getElementById").mockImplementation((id) => {
+      const el = orig(id);
+      if (el) (el as any).scrollIntoView = scrollIntoView;
+      return el;
+    });
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      render(<Detail />);
+      await userEvent.click(screen.getByText("play"));
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+      const heading = screen.getByRole("heading", { name: "Available streams" });
+      expect(document.activeElement).toBe(heading);
+      // The scroll is the only movement: focusing must not jump the page first.
+      expect(focus.mock.calls.find(([, ], i) => focus.mock.instances[i] === heading))
+        .toEqual([{ preventScroll: true }]);
+    } finally {
+      focus.mockRestore();
+      byId.mockRestore();
+      streamPickerMode.real = false;
+    }
   });
 
   it("scrolls to the stream picker when there is no cached resolution", async () => {
@@ -2313,6 +2569,79 @@ describe("Detail play", () => {
     expect(storeRecordHistory).not.toHaveBeenCalledWith(
       expect.objectContaining({ queuedNext: true }),
     );
+  });
+
+  describe("opening the next episode by itself", () => {
+    async function playNext(resolveStream: ReturnType<typeof vi.fn>, title = "Queue.show.S01E02.1080p.mkv") {
+      mockServices.debrid = { hasServices: true, resolveStream };
+      const getSeasons = vi.fn(async () => [{ seasonNumber: 1, episodeCount: 3 }]);
+      const getEpisodes = vi.fn(async () => [
+        { seasonNumber: 1, episodeNumber: 1, airDate: "2020-01-01" },
+        { seasonNumber: 1, episodeNumber: 2, airDate: "2020-01-08" },
+      ]);
+      await playSeriesEpisode({ season: 1, episode: 1 }, getSeasons, getEpisodes);
+      mockStreams = {
+        ...streamsState(),
+        rows: [{ ...downloadRow(title, 1_000), cachedOn: "real_debrid" }],
+      } as StreamsState;
+      await userEvent.click(screen.getByRole("button", { name: "play-next" }));
+    }
+    const nextStream = {
+      streamURL: "https://cdn.example/two.mp4",
+      fileName: "Queue.show.S01E02.mp4",
+      codec: "H.264",
+    };
+
+    it("says so until the source answers, then plays it", async () => {
+      let answer!: (stream: typeof nextStream) => void;
+      await playNext(vi.fn(() => new Promise((resolve) => { answer = resolve; })));
+
+      const cover = await screen.findByRole("dialog", { name: "Opening S1 E2" });
+      expect(cover).toHaveTextContent("Opening S1 E2…");
+      expect(screen.queryByTestId("player")).not.toBeInTheDocument();
+
+      await act(async () => answer(nextStream));
+      expect(await screen.findByTestId("player")).toHaveAttribute("data-url", nextStream.streamURL);
+      expect(screen.queryByRole("dialog", { name: "Opening S1 E2" })).not.toBeInTheDocument();
+    });
+
+    it("stops on Cancel, even when the source still answers", async () => {
+      let answer!: (stream: typeof nextStream) => void;
+      await playNext(vi.fn(() => new Promise((resolve) => { answer = resolve; })));
+
+      await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog", { name: "Opening S1 E2" })).not.toBeInTheDocument();
+      await act(async () => answer(nextStream));
+      expect(screen.queryByTestId("player")).not.toBeInTheDocument();
+      expect(screen.queryByText(/did not start by itself/)).not.toBeInTheDocument();
+    });
+
+    it("does not start after the title was closed", async () => {
+      let answer!: (stream: typeof nextStream) => void;
+      await playNext(vi.fn(() => new Promise((resolve) => { answer = resolve; })));
+      await screen.findByRole("dialog", { name: "Opening S1 E2" });
+      const opened = openDetailPlayer.mock.calls.length;
+
+      cleanup();
+      await act(async () => answer(nextStream));
+      expect(openDetailPlayer).toHaveBeenCalledTimes(opened);
+    });
+
+    it("shows the sources and the reason when the source fails", async () => {
+      await playNext(vi.fn(async () => { throw new Error("Provider said no."); }));
+      expect(await screen.findByText(/S1 E2 did not start by itself\./)).toBeInTheDocument();
+      expect(openDetailSources).toHaveBeenCalled();
+      expect(screen.queryByRole("dialog", { name: "Opening S1 E2" })).not.toBeInTheDocument();
+    });
+
+    it("refuses another episode's file from a season pack", async () => {
+      await playNext(
+        vi.fn(async () => ({ ...nextStream, fileName: "Queue.show.S01E01.mp4" })),
+        "Queue.show.S01.COMPLETE.1080p.mkv",
+      );
+      expect(await screen.findByText(/Couldn't find S01E02 in this season pack/)).toBeInTheDocument();
+      expect(screen.queryByTestId("player")).not.toBeInTheDocument();
+    });
   });
 
   it("does not queue after a series finale", async () => {
@@ -2877,7 +3206,7 @@ describe("Detail play", () => {
       expect.objectContaining({
         streamURL: "https://server.example/api/stream/session-1",
       }),
-      { quality: "480p", startSeconds: 0 },
+      { quality: "480p", startSeconds: 0, preserveSubtitles: true },
     );
     expect(document.querySelector(".episode-streams")).toBeNull();
   });
@@ -2908,7 +3237,7 @@ describe("Detail play", () => {
       expect.objectContaining({
         streamURL: "https://server.example/api/stream/resume-session",
       }),
-      { quality: "480p", startSeconds: 912 },
+      { quality: "480p", startSeconds: 912, preserveSubtitles: true },
     );
     expect(player).toHaveAttribute(
       "data-url",
@@ -2948,14 +3277,70 @@ describe("Detail play", () => {
       expect.objectContaining({
         streamURL: "https://server.example/api/stream/fractional-resume-session",
       }),
-      { quality: "480p", startSeconds: 731.8 },
+      { quality: "480p", startSeconds: 731.8, preserveSubtitles: true },
     );
     expect(player).toHaveAttribute(
       "data-url",
-      "https://server.example/api/stream/fractional-resume-session/index.m3u8?quality=480p&start=731",
+      "https://server.example/api/stream/fractional-resume-session/index.m3u8?quality=480p&start=731&subtitles=preserve",
     );
     expect(player).toHaveAttribute("data-timeline-offset", "731");
     expect(Number(player.getAttribute("data-start-position"))).toBeCloseTo(0.8, 10);
+  });
+
+  it("does not ask for subtitles on the first server stream when the server cannot keep them", async () => {
+    serverModeOn = true;
+    transcodeAvailable = true;
+    subtitleSidecarAvailable = false;
+    mockCached = {
+      stream: {
+        fileName: "movie.mkv",
+        streamURL: "https://server.example/api/stream/no-sidecar-session",
+        codec: "H.265",
+      },
+    };
+
+    render(<Detail />);
+    await userEvent.click(screen.getByText("play"));
+
+    await screen.findByTestId("player");
+    expect(serverOptimizedSource).toHaveBeenCalledWith(
+      expect.objectContaining({
+        streamURL: "https://server.example/api/stream/no-sidecar-session",
+      }),
+      { quality: "480p", startSeconds: 0, preserveSubtitles: false },
+    );
+  });
+
+  it("keeps embedded subtitles on the WebView fallback stream", async () => {
+    const actualServerApi = await vi.importActual<typeof import("../lib/serverApi")>(
+      "../lib/serverApi",
+    );
+    // One call builds the first stream, the second the WebView fallback.
+    serverOptimizedSource
+      .mockImplementationOnce(actualServerApi.serverOptimizedSource)
+      .mockImplementationOnce(actualServerApi.serverOptimizedSource);
+    serverModeOn = true;
+    transcodeAvailable = true;
+    mockCached = {
+      stream: {
+        fileName: "movie.mkv",
+        streamURL: "https://server.example/api/stream/fallback-session",
+        codec: "H.265",
+      },
+    };
+    delete document.body.dataset.webviewFallback;
+
+    render(<Detail />);
+    await userEvent.click(screen.getByText("play"));
+    await screen.findByTestId("player");
+    await userEvent.click(screen.getByText("request-webview-fallback"));
+
+    await waitFor(() =>
+      expect(document.body.dataset.webviewFallback).toBe(
+        "https://server.example/api/stream/fallback-session/index.m3u8?quality=480p&subtitles=preserve",
+      ),
+    );
+    delete document.body.dataset.webviewFallback;
   });
 
   it("does not expose a protected server player URL when its external capability is unavailable", async () => {
@@ -3013,6 +3398,32 @@ describe("Detail play", () => {
     expect(player).toHaveAttribute("data-has-playback-authorization", "true");
     // RD HLS is lazy recovery only. It must not run before native has failed.
     expect(getTranscodeHLS).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, "webview-direct"],
+    [false, "native-mpv"],
+  ])("on Linux, with the built-in player %s, an MKV goes to %s", async (builtInPlayer, engine) => {
+    tauriState.on = true;
+    tauriState.desktop = true;
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+    );
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    const getTranscodeHLS = vi.fn(async () => "https://cdn/lossy.m3u8");
+    mockServices.debrid = { getTranscodeHLS };
+    mockSettings = { ...mockSettings, builtInPlayer };
+    mockCached = {
+      stream: { fileName: "movie.mkv", streamURL: "https://cdn/movie.mkv", codec: "HEVC" },
+    };
+
+    render(<Detail />);
+    await userEvent.click(screen.getByText("play"));
+    const player = await screen.findByTestId("player");
+    expect(player).toHaveAttribute("data-engine", engine);
+    expect(player).toHaveAttribute("data-has-fallback", "true");
+    expect(getTranscodeHLS).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 
   it("keeps a browser-playable H264 MP4 in the webview even on desktop", async () => {
@@ -3148,7 +3559,14 @@ describe("Detail downloads", () => {
 
     render(<Detail />);
     await userEvent.click(screen.getByRole("button", { name: "download" }));
+    expect(screen.getByRole("button", { name: "Original file (as-is)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await userEvent.click(screen.getByRole("button", { name: "Download movie" }));
+    // The panel closes, so the confirmation has to outlive it.
+    expect(await screen.findByText("Added to Downloads.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Download options" })).toBeNull();
 
     await waitFor(() =>
       expect(downloadsRuntime.enqueue).toHaveBeenCalledWith(
@@ -3298,6 +3716,68 @@ describe("Detail server-mode title request", () => {
       "m1",
       expect.objectContaining({ id: "m1" }),
     );
+  });
+
+  function servePendingRequests(mediaIds: string[], approvedIds: string[] = []) {
+    cinemetaFetch.mockImplementation(async (url: unknown) => {
+      if (String(url) === "https://srv.example.com/api/library/requests?status=pending") {
+        return new Response(
+          JSON.stringify({
+            requests: mediaIds.map((mediaId, i) => ({ id: `r${i}`, mediaId, status: "pending" })),
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (String(url) === "https://srv.example.com/api/library/requested") {
+        return new Response(
+          JSON.stringify({
+            items: approvedIds.map((mediaId, i) => ({ id: `a${i}`, mediaId, status: "approved" })),
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      throw new Error("offline test");
+    });
+  }
+
+  it("shows a title already approved for the household as approved", async () => {
+    // Only pending requests were checked, so once an admin approved a title its
+    // Detail offered "Request" again and a second request went through.
+    serverModeOn = true;
+    servePendingRequests([], ["m1"]);
+    render(<Detail />);
+    await waitFor(() =>
+      expect(screen.getByTestId("hero-reqstate").textContent).toBe("approved"),
+    );
+    await userEvent.click(screen.getByText("request"));
+    expect(createRequest).not.toHaveBeenCalled();
+  });
+
+  it("shows a request filed on an earlier visit as already requested", async () => {
+    // The state used to start at "idle" on every open, so a pending request
+    // looked unsent until the next tap came back 409.
+    serverModeOn = true;
+    servePendingRequests(["m1"]);
+    render(<Detail />);
+    await waitFor(() =>
+      expect(screen.getByTestId("hero-reqstate").textContent).toBe("already"),
+    );
+    expect(createRequest).not.toHaveBeenCalled();
+  });
+
+  it("keeps the request action available when another title is pending", async () => {
+    serverModeOn = true;
+    servePendingRequests(["other"]);
+    render(<Detail />);
+    await waitFor(() =>
+      expect(
+        cinemetaFetch.mock.calls.some(
+          ([url]) => String(url) === "https://srv.example.com/api/library/requests?status=pending",
+        ),
+      ).toBe(true),
+    );
+    await act(async () => {});
+    expect(screen.getByTestId("hero-reqstate").textContent).toBe("idle");
   });
 
   it("treats a 409 as an already-pending request", async () => {

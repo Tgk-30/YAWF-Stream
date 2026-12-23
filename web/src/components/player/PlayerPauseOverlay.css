@@ -135,7 +135,6 @@
   letter-spacing: 0.01em;
   line-height: 1;
   backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
 }
 
 .player-pause-meta-item.is-rating {

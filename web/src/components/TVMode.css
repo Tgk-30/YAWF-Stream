@@ -1,0 +1,249 @@
+/* Android TV mode only (html[data-tv-mode="true"]). main.tsx loads this
+   stylesheet when the app starts in TV mode, so phones, tablets and desktops
+   do not download it as part of the first page. */
+
+html[data-tv-mode="true"] {
+  font-size: calc(1.1875rem * var(--text-scale));
+  scroll-behavior: smooth;
+}
+
+html[data-tv-mode="true"] :where(button, a, input, select, summary, [tabindex]):focus-visible {
+  outline: 4px solid var(--accent);
+  outline-offset: 5px;
+}
+
+/* Settings gives these a thinner ring of their own, sized for a desk. */
+html[data-tv-mode="true"]
+  :is(.settings-segmented button, .settings-toggle-row input, .settings-source-active input):focus-visible {
+  outline: 4px solid var(--accent);
+}
+
+/* After a move to another section, focus is on the page itself, for screen
+   readers and so the next press starts there. A ring around something larger
+   than the screen shows only as a stray line along its edges. */
+html[data-tv-mode="true"] :is(.app-content, .route-frame):focus-visible {
+  outline: none;
+}
+
+html[data-tv-mode="true"] :where(button, a, input, select) {
+  min-height: 3.25rem;
+}
+
+/* As wide as it is tall, or a button holding only an icon or a short word
+   (a watched tick, the calendar's arrows) becomes a narrow upright pill. */
+html[data-tv-mode="true"] :where(button),
+html[data-tv-mode="true"] .search-filters .chip {
+  min-width: 3.25rem;
+}
+
+/* These two sit inside a key's text field, which is shorter than that. */
+html[data-tv-mode="true"] .settings-secret-btn {
+  min-width: 36px;
+  min-height: 36px;
+}
+
+html[data-tv-mode="true"] .settings-source-actions {
+  align-items: center;
+}
+
+/* The small (i) after a label. */
+html[data-tv-mode="true"] .info-tip__trigger {
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+}
+
+html[data-tv-mode="true"] .cal-toolbar {
+  padding-block: calc(8px * var(--density-scale));
+}
+
+/* A focused poster grows 8% and lifts 14px, and the ring sits 9px out:
+   about 40px above the card. Rows of posters need that space, or the ring
+   takes in the year and rating of the card above, and the first row needs
+   it below the search field or filters over it. */
+html[data-tv-mode="true"] :where(.media-grid, .browse-grid, .search-skel-grid) {
+  row-gap: calc(44px * var(--density-scale));
+  padding-top: calc(32px * var(--density-scale));
+}
+
+/* Scrolling a focused control into view keeps its ring and lift on screen
+   too, not only its box. */
+html[data-tv-mode="true"] :where(button, a, input, select, summary, [tabindex]) {
+  scroll-margin-block: calc(44px * var(--density-scale));
+}
+
+/* A card takes the TV ring around poster and title together. Its own thin
+   poster ring then drew a second ring inside the first. */
+html[data-tv-mode="true"] .media-card:focus-visible .media-card-poster {
+  outline: none;
+}
+
+/* Search boxes are a rounded shell around a bare, transparent input. Ring the
+   shell, the shape on screen, rather than the input inside it. WebViews
+   without :has() skip this block and keep the input's own ring above. */
+@supports selector(:has(a)) {
+  html[data-tv-mode="true"] :where(.field, .settings-search, .watchlist-search):has(input:focus-visible) {
+    outline: 4px solid var(--accent);
+    outline-offset: 5px;
+  }
+
+  html[data-tv-mode="true"] :where(.field, .settings-search, .watchlist-search) input:focus-visible {
+    outline: none;
+  }
+}
+
+/* A focused card lifts to the top of its rail, and the TV focus outline sits
+   9px outside it. The rail clips vertically (it scrolls horizontally), so give
+   it 14px more room above and pull it back by the same amount: rows keep their
+   spacing and the whole ring stays visible. */
+html[data-tv-mode="true"] .rail-scroll {
+  padding-top: calc(44px * var(--density-scale));
+  margin-top: calc(-30px * var(--density-scale));
+}
+
+/* The same ring on a rail's first card reaches about 20px left of the row:
+   the card grows 8% and the ring sits 9px out. The scroller and, on Discover,
+   the rail itself (it skips rendering offscreen, which also clips) cut that
+   off, so both get room at the start and are pulled back by the same amount.
+   The snap padding keeps the first card where it was. */
+html[data-tv-mode="true"] .rail-scroll,
+html[data-tv-mode="true"] .discover-body > .rail {
+  padding-left: var(--sp-xl);
+  margin-left: calc(-1 * var(--sp-xl));
+}
+
+html[data-tv-mode="true"] .rail-scroll {
+  scroll-padding-left: calc(var(--sp-xl) + var(--sp-md));
+}
+
+/* Continue Watching's wide cards lift 4px as well: their ring needs about
+   15px above and 11px at the start, more than the track's own room. */
+html[data-tv-mode="true"] .cw-track {
+  padding: calc(var(--sp-sm) + 10px * var(--density-scale));
+  margin: calc(-1 * (var(--sp-sm) + 10px * var(--density-scale)));
+  margin-bottom: calc(-1 * (var(--sp-sm) + 40px * var(--density-scale)));
+  padding-bottom: calc(var(--sp-sm) + 40px * var(--density-scale));
+  scroll-padding-inline: calc(var(--sp-sm) + 10px * var(--density-scale));
+}
+
+html[data-tv-mode="true"] .nav-mobile {
+  display: none !important;
+}
+
+/* TV WebView has a full-width D-pad surface. Keep the two shell actions in a
+   real first grid row instead of letting their desktop absolute positions float
+   over route-level notices and controls. The header scrolls with its content,
+   so it cannot remain over route controls after remote navigation moves down. */
+html[data-tv-mode="true"] .app-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "tv-search tv-profile"
+    "tv-setup tv-setup"
+    "tv-route tv-route";
+  grid-auto-rows: min-content;
+  align-content: start;
+  column-gap: var(--sp-md);
+}
+
+html[data-tv-mode="true"] .app-content > .sr-only {
+  position: absolute;
+}
+
+html[data-tv-mode="true"] .app-content > .global-search {
+  grid-area: tv-search;
+  position: relative;
+  top: auto;
+  right: auto;
+  align-self: start;
+  justify-self: stretch;
+  width: auto;
+  margin: var(--sp-lg) 0 var(--sp-md) var(--sp-xl);
+}
+
+html[data-tv-mode="true"] .app-content > .global-search.glass-raised {
+  background: var(--bg-2);
+  backdrop-filter: none;
+}
+
+html[data-tv-mode="true"] .app-content > .profile-menu {
+  grid-area: tv-profile;
+  position: relative;
+  top: auto;
+  right: auto;
+  align-self: start;
+  justify-self: end;
+  margin: var(--sp-lg) var(--sp-xl) var(--sp-md) 0;
+}
+
+html[data-tv-mode="true"] .app-content > .profile-menu .profile-menu-avatar {
+  width: 3.25rem;
+  min-height: 3.25rem;
+  height: 3.25rem;
+  border-radius: 50%;
+}
+
+html[data-tv-mode="true"] .app-content > .app-setup-region {
+  grid-area: tv-setup;
+  min-width: 0;
+}
+
+html[data-tv-mode="true"] .app-content > .route-frame {
+  grid-area: tv-route;
+  min-width: 0;
+}
+
+/* These screens normally reserve a floating desktop search row. The TV grid
+   already supplies that row in flow, so collapse only the duplicate reserve. */
+html[data-tv-mode="true"] .lib-screen,
+html[data-tv-mode="true"] .search-screen,
+html[data-tv-mode="true"] .assistant-screen {
+  padding-top: var(--sp-xl);
+}
+
+html[data-tv-mode="true"] .discover > .discover-body:first-child {
+  padding-top: 0;
+}
+
+html[data-tv-mode="true"] .wli-dialog.glass-hero {
+  max-height: calc(100dvh - var(--sp-xl) - var(--sp-xl));
+  overflow-y: auto;
+  background: var(--bg-2);
+  backdrop-filter: none;
+}
+
+html[data-tv-mode="true"] :is(.wli-close, .detail-back, .lib-remove) {
+  width: 3.25rem;
+  min-width: 3.25rem;
+  height: 3.25rem;
+  min-height: 3.25rem;
+}
+
+/* The remote's Back key closes a title page, so its button scrolls away with
+   the page. Pinned, it came to rest over the heading of a focused row. */
+html[data-tv-mode="true"] .detail-sticky-chrome {
+  position: relative;
+}
+
+/* Keep a watched check clear of the larger remove button. */
+html[data-tv-mode="true"] .lib-removable .media-card-watched {
+  right: calc(6px + 3.25rem + 6px);
+}
+
+html[data-tv-mode="true"] .profile-menu-pop {
+  width: min(20rem, calc(100vw - var(--sp-xl) - var(--sp-xl)));
+  max-height: calc(100dvh - 3.25rem - var(--sp-xl) - var(--sp-xl));
+  overflow-y: auto;
+}
+
+html[data-tv-mode="true"] .profile-menu-presets-grid {
+  grid-template-columns: repeat(4, 3.25rem);
+  grid-template-rows: repeat(2, 3.25rem);
+  gap: 1rem;
+}
+
+html[data-tv-mode="true"] .profile-menu-preset {
+  width: 3.25rem;
+  min-width: 3.25rem;
+  height: 3.25rem;
+  min-height: 3.25rem;
+}

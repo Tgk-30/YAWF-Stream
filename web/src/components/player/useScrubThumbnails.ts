@@ -9,7 +9,7 @@
 //
 // This is gated to the in-webview `<video>` path by the caller - there is no
 // frame source for the external mpv/VLC hand-off, so the tooltip is hidden
-// there. Cross-origin debrid streams may taint the canvas (a SecurityError on
+// there. Cross-origin provider streams may taint the canvas (a SecurityError on
 // export); we catch that and simply show the time label without an image.
 
 import { useCallback, useEffect, useRef, useState } from "react";

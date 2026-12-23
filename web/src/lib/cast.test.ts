@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import {
   castController,
@@ -189,7 +189,7 @@ describe("CastController", () => {
     controller.dispose();
   });
 
-  it("clears polling while hidden or attention-parked and restarts when active", async () => {
+  it("asks the TV less often while the window is out of sight, and never stops", async () => {
     const context = setup();
     await context.controller.discover();
     await context.controller.load(device, {
@@ -200,16 +200,18 @@ describe("CastController", () => {
     const callsWhileVisible = vi.mocked(context.bridge.status).mock.calls.length;
 
     context.setHidden(true);
-    expect(context.clearIntervalMock).toHaveBeenCalledTimes(1);
+    expect(context.setIntervalMock).toHaveBeenLastCalledWith(expect.any(Function), 30_000);
+    expect(context.bridge.status).toHaveBeenCalledTimes(callsWhileVisible);
     context.runInterval();
     await flush();
-    expect(context.bridge.status).toHaveBeenCalledTimes(callsWhileVisible);
+    expect(context.bridge.status).toHaveBeenCalledTimes(callsWhileVisible + 1);
 
     context.setHidden(false);
     await flush();
-    expect(context.bridge.status).toHaveBeenCalledTimes(callsWhileVisible + 1);
+    expect(context.setIntervalMock).toHaveBeenLastCalledWith(expect.any(Function), 50);
+    expect(context.bridge.status).toHaveBeenCalledTimes(callsWhileVisible + 2);
     context.setParked(true);
-    expect(context.clearIntervalMock).toHaveBeenCalledTimes(2);
+    expect(context.setIntervalMock).toHaveBeenLastCalledWith(expect.any(Function), 30_000);
     context.controller.dispose();
   });
 
@@ -275,7 +277,8 @@ describe("CastController", () => {
 
     mockAttention.parked = false;
     mockAttention.listener?.();
-    expect(interval).toHaveBeenCalledTimes(2);
+    // Out of sight it asks less often, so each change sets a new pace.
+    expect(interval).toHaveBeenCalledTimes(3);
 
     await controller.stop();
     expect(mockNativeBridge.control).toHaveBeenCalledWith(device, "stop", undefined);
@@ -294,7 +297,10 @@ describe("CastController", () => {
     mockNativeBridge.discover.mockRejectedValueOnce(new Error("discover failed"));
 
     await controller.discover();
-    expect(controller.getSnapshot()).toMatchObject({ phase: "error", error: "discover failed" });
+    expect(controller.getSnapshot()).toMatchObject({
+      phase: "error",
+      error: expect.stringMatching(/^Couldn't look for devices\./),
+    });
 
     mockNativeBridge.discover.mockResolvedValue([device]);
     mockNativeBridge.load.mockRejectedValueOnce(new Error("load failed"));
@@ -396,5 +402,185 @@ describe("CastController", () => {
 
     expect(hook.result.current.phase).toBe("idle");
     hook.unmount();
+  });
+});
+
+describe("a film shared between the player and a TV", () => {
+  const film = {
+    url: "https://cdn.example/movie.mkv",
+    title: "Movie",
+    key: "Movie",
+  };
+  /** A set that follows commands, one step of the status poll at a time. */
+  function tv(options: { startsAfterMs?: number } = {}) {
+    let state = "NO_MEDIA_PRESENT";
+    let at = 0;
+    let since = 0;
+    const position = () => Math.floor(at + (state === "PLAYING" ? (Date.now() - since) / 1000 : 0));
+    const run = () => { state = "PLAYING"; since = Date.now(); };
+    const bridge: CastBridge = {
+      discover: vi.fn(async () => [device]),
+      load: vi.fn(async () => {
+        state = "TRANSITIONING";
+        at = 0;
+        setTimeout(run, options.startsAfterMs ?? 2_000);
+      }),
+      control: vi.fn(async (_device, action, to) => {
+        if (action === "seek") {
+          if (state !== "PLAYING" && state !== "PAUSED_PLAYBACK") throw "DLNA Seek refused: 701 Transition not available";
+          at = to ?? 0;
+          since = Date.now();
+        }
+        if (action === "pause") { at = position(); state = "PAUSED_PLAYBACK"; }
+        if (action === "stop") { at = 0; state = "STOPPED"; }
+      }),
+      status: vi.fn(async () => ({ state, positionSecs: position(), durationSecs: 7_200, volume: 20 })),
+      setVolume: vi.fn(async () => {}),
+    };
+    return { bridge, stopAtTheSet: () => { at = 0; state = "STOPPED"; }, never: () => { state = "STOPPED"; } };
+  }
+
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); mockAttention.parked = false; });
+
+  it("carries on from where the viewer was, once the TV is ready to jump", async () => {
+    const set = tv();
+    const controller = new CastController(set.bridge);
+    await controller.load(device, { ...film, startSeconds: 101.4 });
+    // The set has the film but would refuse to jump yet, and the bar already
+    // shows where it is going rather than 0:00.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(set.bridge.control).not.toHaveBeenCalled();
+    expect(controller.getSnapshot().status).toMatchObject({ state: "TRANSITIONING", positionSecs: 101 });
+
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(set.bridge.control).toHaveBeenCalledTimes(1);
+    expect(set.bridge.control).toHaveBeenCalledWith(device, "seek", 101);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(controller.getSnapshot().status?.positionSecs).toBeGreaterThanOrEqual(103);
+    controller.dispose();
+  });
+
+  it("starts a film that was barely begun from the beginning", async () => {
+    const set = tv();
+    const controller = new CastController(set.bridge);
+    await controller.load(device, { ...film, startSeconds: 4 });
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(set.bridge.control).not.toHaveBeenCalled();
+    controller.dispose();
+  });
+
+  it("hands back the TV's place on Stop, and saves it along the way", async () => {
+    const set = tv();
+    const controller = new CastController(set.bridge);
+    const onProgress = vi.fn();
+    await controller.load(device, { ...film, startSeconds: 100, onProgress });
+    await vi.advanceTimersByTimeAsync(63_000);
+    expect(onProgress.mock.calls.length).toBeGreaterThan(5);
+    await controller.stop();
+    const { phase, handback } = controller.getSnapshot();
+    expect(phase).toBe("idle");
+    expect(handback).toMatchObject({ key: "Movie", byTv: false });
+    expect(handback!.positionSecs).toBeGreaterThan(155);
+    expect(handback!.positionSecs).toBeLessThan(165);
+    expect(onProgress.mock.lastCall![0]).toBeCloseTo(handback!.positionSecs, 0);
+    controller.dispose();
+  });
+
+  it("keeps the last known place when the film is stopped with the TV's remote", async () => {
+    const set = tv();
+    const controller = new CastController(set.bridge);
+    const onEnded = vi.fn();
+    await controller.load(device, { ...film, startSeconds: 600, onEnded });
+    await vi.advanceTimersByTimeAsync(20_000);
+    set.stopAtTheSet();
+    await vi.advanceTimersByTimeAsync(5_000);
+    const { phase, handback } = controller.getSnapshot();
+    expect(phase).toBe("idle");
+    expect(handback).toMatchObject({ byTv: true });
+    expect(handback!.positionSecs).toBeGreaterThan(610);
+    expect(onEnded).not.toHaveBeenCalled();
+    controller.dispose();
+  });
+
+  it("counts the film as finished when the TV stops at the end", async () => {
+    const set = tv();
+    const controller = new CastController(set.bridge);
+    const onEnded = vi.fn();
+    await controller.load(device, { ...film, startSeconds: 7_170, onEnded });
+    await vi.advanceTimersByTimeAsync(30_000);
+    set.stopAtTheSet();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(onEnded.mock.lastCall![0]).toBeGreaterThan(7_190);
+    controller.dispose();
+  });
+
+  it("saves the TV's place only for the viewer who started it", async () => {
+    const set = tv();
+    const controller = new CastController(set.bridge);
+    const onProgress = vi.fn();
+    const store = {};
+    const leave = controller.attach({ store, profileId: "ana" });
+    await controller.load(device, { ...film, onProgress });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const saved = onProgress.mock.calls.length;
+    expect(saved).toBeGreaterThan(0);
+    leave();
+    controller.attach({ store, profileId: "ben" });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(onProgress).toHaveBeenCalledTimes(saved);
+    controller.attach({ store, profileId: "ana" });
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(onProgress.mock.calls.length).toBeGreaterThan(saved);
+    controller.dispose();
+  });
+
+  it("shows the TV's own volume without fighting the slider", async () => {
+    const set = tv();
+    const controller = new CastController(set.bridge);
+    await controller.load(device, film);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(controller.getSnapshot().volume).toBe(20);
+    await controller.setVolume(35);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(controller.getSnapshot().volume).toBe(35);
+    controller.dispose();
+  });
+
+  it("says so when a set takes the film but never shows it", async () => {
+    const set = tv({ startsAfterMs: 1e9 });
+    const controller = new CastController(set.bridge);
+    await controller.load(device, { ...film, startSeconds: 60 });
+    set.never();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(controller.getSnapshot()).toMatchObject({
+      phase: "error",
+      error: expect.stringMatching(/^Living Room TV couldn't play this\./),
+    });
+    controller.dispose();
+  });
+
+  it.each([
+    ["DLNA SetAVTransportURI refused: 714 Illegal MIME-type", /couldn't play this\. .*another source/],
+    ["Renderer returned HTTP 500 Internal Server Error", /couldn't play this\./],
+    ["DLNA SetAVTransportURI request failed: error sending request", /didn't answer\. Check that it's switched on/],
+  ])("explains %s in plain words", async (raw, shown) => {
+    const set = tv();
+    set.bridge.load = vi.fn(async () => { throw raw; });
+    const controller = new CastController(set.bridge);
+    await controller.load(device, film);
+    expect(controller.getSnapshot().error).toMatch(shown);
+    expect(controller.getSnapshot().error).not.toMatch(/DLNA|HTTP|Renderer/);
+    controller.dispose();
+  });
+
+  it("explains a server address the TV cannot use", async () => {
+    const set = tv();
+    set.bridge.load = vi.fn(async () => { throw "DLNA SetAVTransportURI refused: 716 Resource not found"; });
+    const controller = new CastController(set.bridge);
+    await controller.load(device, { ...film, url: "http://127.0.0.1:43110/api/external-stream/a/b" });
+    expect(controller.getSnapshot().error).toMatch(/home network address/);
+    controller.dispose();
   });
 });

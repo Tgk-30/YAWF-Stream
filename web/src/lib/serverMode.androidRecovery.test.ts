@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const URL_KEY = "debridstreamer.server.url";
-const FOLLOW_KEY = "debridstreamer.server.follow";
+const URL_KEY = "yawf-stream.server.url";
+const FOLLOW_KEY = "yawf-stream.server.follow";
 const ENTRY = "http://tauri.localhost/#yawf-local-mode";
 
 function storage() {
@@ -30,8 +30,8 @@ function page(href = ENTRY, android = true, tauri = true) {
 }
 beforeEach(() => {
   vi.resetModules();
-  vi.stubGlobal("__DEBRIDSTREAMER_SERVER_URL__", undefined);
-  vi.stubGlobal("__DEBRIDSTREAMER_SERVER_MODE_ENV__", undefined);
+  vi.stubGlobal("__YAWF_SERVER_URL__", undefined);
+  vi.stubGlobal("__YAWF_SERVER_MODE_ENV__", undefined);
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -40,7 +40,7 @@ it("consumes the fixed native marker before following and preserves bookmark and
   const history = page();
   const mode = await import("./serverMode");
   expect(mode.followServerURL()).toBe("https://saved.example");
-  expect(mode.consumeAndroidLocalModeEntry()).toBe(true);
+  expect(mode.consumeLocalModeEntry()).toBe(true);
   expect(mode.followServerURL()).toBeNull();
   expect(mode.configuredServerURL()).toBeNull();
   expect(mode.configuredServerURLSource()).toBeNull();
@@ -55,10 +55,10 @@ it("consumes the fixed native marker before following and preserves bookmark and
 
 it("keeps both saved API and follow disabled after a cold module restart without a marker", async () => {
   const saved = storage(); vi.stubGlobal("localStorage", saved); page();
-  (await import("./serverMode")).consumeAndroidLocalModeEntry();
+  (await import("./serverMode")).consumeLocalModeEntry();
   vi.resetModules(); page("http://tauri.localhost/");
   const cold = await import("./serverMode");
-  expect(cold.consumeAndroidLocalModeEntry()).toBe(false);
+  expect(cold.consumeLocalModeEntry()).toBe(false);
   expect(cold.configuredServerURL()).toBeNull();
   expect(cold.configuredServerURLSource()).toBeNull();
   expect(cold.followServerURL()).toBeNull();
@@ -67,7 +67,7 @@ it("keeps both saved API and follow disabled after a cold module restart without
 
 it("deliberate API reconnect retires Local Mode without reviving the old follow intent", async () => {
   const saved = storage(); vi.stubGlobal("localStorage", saved); page();
-  const mode = await import("./serverMode"); mode.consumeAndroidLocalModeEntry();
+  const mode = await import("./serverMode"); mode.consumeLocalModeEntry();
   mode.saveServerURL("https://reconnected.example/");
   expect(mode.configuredServerURL()).toBe("https://reconnected.example");
   expect(mode.configuredServerURLSource()).toBe("saved");
@@ -77,7 +77,7 @@ it("deliberate API reconnect retires Local Mode without reviving the old follow 
 
 it("deliberate follow reconnect can persist a new server navigation across restart", async () => {
   const saved = storage(); vi.stubGlobal("localStorage", saved); page();
-  const mode = await import("./serverMode"); mode.consumeAndroidLocalModeEntry();
+  const mode = await import("./serverMode"); mode.consumeLocalModeEntry();
   mode.saveServerURL("https://new.example/", { follow: true });
   expect(mode.followServerURL()).toBe("https://new.example");
   vi.resetModules(); page("http://tauri.localhost/");
@@ -88,12 +88,12 @@ it("deliberate follow reconnect can persist a new server navigation across resta
 
 it("never overrides explicit environment or injected same-origin API configuration", async () => {
   const saved = storage(); vi.stubGlobal("localStorage", saved); page();
-  const mode = await import("./serverMode"); mode.consumeAndroidLocalModeEntry();
-  vi.stubGlobal("__DEBRIDSTREAMER_SERVER_MODE_ENV__", { VITE_DEBRIDSTREAMER_SERVER_URL: "https://managed.example/" });
+  const mode = await import("./serverMode"); mode.consumeLocalModeEntry();
+  vi.stubGlobal("__YAWF_SERVER_MODE_ENV__", { VITE_DEBRIDSTREAMER_SERVER_URL: "https://managed.example/" });
   expect(mode.configuredServerURL()).toBe("https://managed.example");
   expect(mode.configuredServerURLSource()).toBe("env");
-  vi.stubGlobal("__DEBRIDSTREAMER_SERVER_MODE_ENV__", undefined);
-  vi.stubGlobal("__DEBRIDSTREAMER_SERVER_URL__", "/");
+  vi.stubGlobal("__YAWF_SERVER_MODE_ENV__", undefined);
+  vi.stubGlobal("__YAWF_SERVER_URL__", "/");
   expect(mode.configuredServerURL()).toBe("");
   expect(mode.configuredServerURLSource()).toBe("same-origin");
   expect(saved.values.get(URL_KEY)).toBe("https://saved.example");
@@ -114,26 +114,26 @@ it.each([
 ])("rejects a marker outside the exact bundled entry: %s", async (href) => {
   const saved = storage(); vi.stubGlobal("localStorage", saved); const history = page(href);
   const mode = await import("./serverMode");
-  expect(mode.consumeAndroidLocalModeEntry()).toBe(false);
+  expect(mode.consumeLocalModeEntry()).toBe(false);
   expect(saved.setItem).not.toHaveBeenCalled();
   expect(history.replaceState).not.toHaveBeenCalled();
   expect(mode.configuredServerURL()).toBe("https://saved.example");
 });
 
-it.each([[false, true], [true, false]])("requires Android and genuine local Tauri runtime markers (%s/%s)", async (android, tauri) => {
+it.each([[false, false], [true, false]])("requires the genuine app runtime (Android %s, app %s)", async (android, tauri) => {
   const saved = storage(); vi.stubGlobal("localStorage", saved); page(ENTRY, android, tauri);
   const mode = await import("./serverMode");
-  expect(mode.consumeAndroidLocalModeEntry()).toBe(false);
+  expect(mode.consumeLocalModeEntry()).toBe(false);
   expect(saved.setItem).not.toHaveBeenCalled();
   expect(mode.configuredServerURL()).toBe("https://saved.example");
 });
 
-it("does not apply a persisted local sentinel to hosted pages or non-Android contexts", async () => {
+it("does not apply a persisted local sentinel to hosted pages or a browser", async () => {
   const saved = storage(); saved.values.set(FOLLOW_KEY, "local"); vi.stubGlobal("localStorage", saved);
   page("https://hosted.example/", true, true);
   const mode = await import("./serverMode");
   expect(mode.configuredServerURL()).toBe("https://saved.example");
-  page("http://tauri.localhost/", false, true);
+  page("http://tauri.localhost/", false, false);
   expect(mode.configuredServerURL()).toBe("https://saved.example");
 });
 
@@ -142,8 +142,41 @@ it("stays local for the current document if persistence or marker cleanup fails"
   vi.stubGlobal("localStorage", saved); const history = page();
   history.replaceState.mockImplementation(() => { throw new Error("unavailable"); });
   const mode = await import("./serverMode");
-  expect(mode.consumeAndroidLocalModeEntry()).toBe(true);
+  expect(mode.consumeLocalModeEntry()).toBe(true);
   expect(mode.configuredServerURL()).toBeNull();
   expect(mode.followServerURL()).toBeNull();
   expect(saved.values.get(URL_KEY)).toBe("https://saved.example");
+});
+
+it.each([
+  ["Macintosh; Intel Mac OS X 10_15_7", "tauri://localhost/"],
+  ["X11; Linux x86_64", "tauri://localhost/"],
+  ["Windows NT 10.0; Win64; x64", "http://tauri.localhost/"],
+])("lets the desktop app leave a server's pages for its own (%s)", async (system, home) => {
+  const saved = storage(); vi.stubGlobal("localStorage", saved);
+  vi.stubGlobal("navigator", { userAgent: `Mozilla/5.0 (${system}) AppleWebKit/605.1.15` });
+  page("https://saved.example/", false, true);
+  const hosted = await import("./serverMode");
+  expect(hosted.desktopLocalModeURL()).toBe(`${home}#yawf-local-mode`);
+  expect(hosted.consumeLocalModeEntry()).toBe(false);
+
+  vi.resetModules(); page(hosted.desktopLocalModeURL()!, false, true);
+  const local = await import("./serverMode");
+  expect(local.consumeLocalModeEntry()).toBe(true);
+  expect(local.followServerURL()).toBeNull();
+  expect(local.configuredServerURL()).toBeNull();
+  expect(local.desktopLocalModeURL()).toBeNull();
+
+  vi.resetModules(); page(home, false, true);
+  expect((await import("./serverMode")).followServerURL()).toBeNull();
+});
+
+it.each([
+  ["a browser", "Mozilla/5.0 (X11; Linux x86_64)", false, false],
+  ["the Android app", "Mozilla/5.0 (Linux; Android 11)", true, true],
+])("offers no desktop way back in %s", async (_name, userAgent, android, tauri) => {
+  vi.stubGlobal("localStorage", storage());
+  vi.stubGlobal("navigator", { userAgent });
+  page("https://saved.example/", android, tauri);
+  expect((await import("./serverMode")).desktopLocalModeURL()).toBeNull();
 });

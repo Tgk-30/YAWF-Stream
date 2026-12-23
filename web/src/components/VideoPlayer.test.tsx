@@ -8,7 +8,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { StrictMode, Suspense, startTransition, useState } from "react";
+import { StrictMode, Suspense, startTransition, useState, type ComponentProps } from "react";
 import { readFileSync } from "node:fs";
 import { buildDiagnosticsReport, clearDiagnostics } from "../lib/diagnostics";
 import { defaultSettings } from "../data/settings";
@@ -138,9 +138,12 @@ vi.mock("../data/traktScrobble", () => ({
   scrobblePlaybackStop: (...args: unknown[]) => scrobbleStopMock(...args),
 }));
 vi.mock("./CastControls", () => ({
-  CastControls: ({ onLocalPlaybackChange, buttonClassName }: {
-    onLocalPlaybackChange: (suspended: boolean) => void;
+  CastPlaceholder: () => <span>Playing on the TV</span>,
+  CastControls: ({ onLocalPlaybackChange, buttonClassName, media, startSeconds }: {
+    onLocalPlaybackChange: (suspended: boolean, handback?: object) => void;
     buttonClassName: string;
+    media: { url: string };
+    startSeconds?: () => number;
   }) => (
     <>
       <button type="button" className={buttonClassName} aria-label="Cast to a device">
@@ -152,6 +155,23 @@ vi.mock("./CastControls", () => ({
       <button type="button" onClick={() => onLocalPlaybackChange(false)}>
         test resume playback
       </button>
+      <button
+        type="button"
+        onClick={(event) => {
+          event.currentTarget.dataset.sent = `${startSeconds?.()} ${media.url}`;
+        }}
+      >
+        test send to TV
+      </button>
+      {[false, true].map((byTv) => (
+        <button
+          type="button"
+          key={String(byTv)}
+          onClick={() => onLocalPlaybackChange(false, { key: "T", positionSecs: 91, byTv })}
+        >
+          {byTv ? "test ended at the TV" : "test stop casting"}
+        </button>
+      ))}
     </>
   ),
 }));
@@ -161,6 +181,7 @@ vi.mock("hls.js", () => {
     static isSupported = hlsIsSupported;
     static Events = {
       MEDIA_ATTACHED: "hlsMediaAttached",
+      BUFFER_CREATED: "hlsBufferCreated",
       ERROR: "hlsError",
       MANIFEST_PARSED: "manifestParsed",
       LEVEL_SWITCHED: "levelSwitched",
@@ -255,7 +276,7 @@ const playWithMpvMock = vi.fn(async (_url: string, _authorization?: string) => (
   status: "ok",
 }));
 const openInExternalPlayerMock = vi.fn(
-  async (_url: string, _preferred?: string, _authorization?: string) =>
+  async (_url: string, _preferred?: string, _authorization?: string, _start?: number | null) =>
     "VLC hand-off",
 );
 const openAndroidExternalPlayerMock = vi.fn<
@@ -277,6 +298,8 @@ const openAndroidServerExternalPlayerMock = vi.fn<
     return "External player opened.";
   },
 );
+/** The start position the player offered at its last Android handoff. */
+const androidStartPosition: { read: () => number | null | undefined } = { read: () => undefined };
 const isAndroidExternalPlayerEligibleOverride = vi.fn<() => boolean | undefined>(
   () => undefined,
 );
@@ -295,7 +318,8 @@ vi.mock("../lib/tauri", () => ({
     url: string,
     preferred?: string,
     authorization?: string,
-  ) => openInExternalPlayerMock(url, preferred, authorization),
+    startSeconds?: number | null,
+  ) => openInExternalPlayerMock(url, preferred, authorization, startSeconds),
   mpvStop: () => mpvStopMock(),
 }));
 vi.mock("../lib/androidExternalPlayer", async (orig) => {
@@ -305,14 +329,24 @@ vi.mock("../lib/androidExternalPlayer", async (orig) => {
     isAndroidExternalPlayerEligible: () =>
       isAndroidExternalPlayerEligibleOverride() ??
       actual.isAndroidExternalPlayerEligible(),
-    openAndroidExternalPlayer: (url: string, ownsRequest: () => boolean) =>
-      openAndroidExternalPlayerMock(url, ownsRequest),
+    openAndroidExternalPlayer: (
+      url: string,
+      ownsRequest: () => boolean,
+      positionSeconds?: number | null,
+    ) => {
+      androidStartPosition.read = () => positionSeconds;
+      return openAndroidExternalPlayerMock(url, ownsRequest);
+    },
     openAndroidServerExternalPlayer: (
       url: string,
       ownsRequest: () => boolean,
       signal: AbortSignal,
       onHandoff: () => void,
-    ) => openAndroidServerExternalPlayerMock(url, ownsRequest, signal, onHandoff),
+      getPositionSeconds?: () => number | null,
+    ) => {
+      androidStartPosition.read = () => getPositionSeconds?.();
+      return openAndroidServerExternalPlayerMock(url, ownsRequest, signal, onHandoff);
+    },
   };
 });
 
@@ -340,9 +374,9 @@ const subsState: {
   }>;
   activeTrackId: string | null;
 } = { tracks: [], activeTrackId: null };
-vi.mock("./player/useSubtitleTracks", async () => {
+vi.mock("./player/useSubtitleTracks", async (original) => {
   const { useReducer } = await import("react");
-  return { useSubtitleTracks: () => {
+  return { ...await original<object>(), useSubtitleTracks: () => {
     const [, render] = useReducer((value: number) => value + 1, 0);
     return ({
     tracks: subsState.tracks,
@@ -457,8 +491,10 @@ vi.mock("./EmbeddedPlayer", () => ({
 }));
 
 import { VideoPlayer, type PlaybackHandoffState } from "./VideoPlayer";
+import { setTVRemoteSession } from "../lib/tvRemoteSession";
 import {
   FRESH_STREAM_RESOLUTION_TIMEOUT_MS,
+  FROZEN_CLOCK_NUDGE_MS,
   POST_START_STALL_TIMEOUT_MS,
 } from "../lib/playbackStall";
 
@@ -524,7 +560,7 @@ beforeEach(() => {
   scrobbleStartMock.mockClear();
   scrobblePauseMock.mockClear();
   scrobbleStopMock.mockClear();
-  globalThis.__DEBRIDSTREAMER_SERVER_URL__ = undefined;
+  globalThis.__YAWF_SERVER_URL__ = undefined;
   hlsInstances.length = 0;
   hlsIsSupported.mockReturnValue(true);
   isTauriMock.mockReturnValue(false);
@@ -540,6 +576,7 @@ beforeEach(() => {
     },
   );
   isAndroidExternalPlayerEligibleOverride.mockReturnValue(undefined);
+  androidStartPosition.read = () => undefined;
   captionMenuMode.actual = false;
   scrubBarMode.actual = false;
   subsState.tracks = [];
@@ -567,7 +604,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  globalThis.__DEBRIDSTREAMER_SERVER_URL__ = undefined;
+  globalThis.__YAWF_SERVER_URL__ = undefined;
   delete window.YawfAndroidTV;
   delete (window as unknown as Record<string, unknown>).__YAWF_TAURI_MOBILE__;
   delete (window as unknown as Record<string, unknown>).__YAWF_TAURI_ANDROID__;
@@ -1164,7 +1201,7 @@ describe("VideoPlayer shell", () => {
 
   it("uses current server request, audio, and timeline state for a same-key double tap", async () => {
     deviceKindMock.mockReturnValue("ios");
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
     const sourceInfo = deferred<{ durationSeconds: number | null; tracks?: ServerAudioTrack[] }>();
     const loadSourceInfo = vi.fn(() => sourceInfo.promise);
@@ -1260,6 +1297,30 @@ describe("VideoPlayer shell", () => {
     expect(openInExternalPlayerMock).not.toHaveBeenCalled();
   });
 
+  it("keeps a TV film's conversion alive while it's paused, and ends it on closing", async () => {
+    vi.useFakeTimers();
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+    const { setCsrfToken } = await import("../lib/serverSession"); setCsrfToken("synthetic-csrf");
+    const master = "https://server.example/api/stream/tvfilm/index.m3u8?quality=480p";
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input).replace("https://server.example/api/stream/", "")} ${init?.body ?? ""}`.trim());
+      return init?.method === "POST" ? new Response('{"ok":true}') : new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n480p.m3u8?generation=transcode-tv\n");
+    }));
+    window.YawfAndroidTV = { play: vi.fn(), stop: vi.fn() };
+    const view = render(<VideoPlayer url={master} externalPlaybackUrl={null} engine="webview-hls-transcode" title="TV film" onClose={vi.fn()} />);
+    const report = async (seconds: number, playing: boolean) => { for (let n = 0; n < seconds; n++) { await act(async () => { window.dispatchEvent(new CustomEvent("yawf-android-tv-progress", { detail: { positionSeconds: 50, durationSeconds: 100, playing } })); await vi.advanceTimersByTimeAsync(1_000); }); } };
+    expect(calls).toEqual([]);
+    await report(2, true);
+    expect(calls).toEqual(["GET tvfilm/index.m3u8?quality=480p"]);
+    await report(180, false);
+    expect(calls.slice(1)).toEqual(Array(6).fill("HEAD tvfilm/480p.m3u8?generation=transcode-tv"));
+    const before = calls.length;
+    view.unmount();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls.slice(before)).toEqual(['POST tvfilm/transcode/release {"generation":"transcode-tv","closed":true}']);
+  });
+
   it("hands native Android TV an HLS fallback URL and explicit MIME type", async () => {
     const play = vi.fn();
     const stop = vi.fn();
@@ -1316,8 +1377,209 @@ describe("VideoPlayer shell", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("lets a paired phone follow and control the native Android TV player", async () => {
+    const control = vi.fn();
+    window.YawfAndroidTV = { play: vi.fn(), stop: vi.fn(), control };
+    const requests: Array<{ method: string; url: string; body: Record<string, unknown> | undefined }> = [];
+    let commandsServed = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      requests.push({
+        method,
+        url: String(url),
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      });
+      if (method === "GET" && String(url).includes("/api/remote/sessions/native-remote")) {
+        const commands = commandsServed ? [] : [
+          { sequence: 1, type: "pause", createdAt: "2026-12-21T00:00:00.000Z" },
+          { sequence: 2, type: "seek-absolute", value: 300, createdAt: "2026-12-21T00:00:01.000Z" },
+        ];
+        commandsServed = true;
+        return Response.json({
+          session: {
+            paired: true,
+            controllerName: "Phone",
+            expiresAt: "2026-12-21T01:00:00.000Z",
+            state: null,
+            commands,
+          },
+        });
+      }
+      return Response.json({ state: {} });
+    }));
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+    vi.stubGlobal("location", new URL("https://server.example/tv"));
+    setTVRemoteSession({
+      id: "native-remote",
+      pairingCode: "123456",
+      pairingExpiresAt: "2026-12-21T00:10:00.000Z",
+      expiresAt: "2026-12-21T01:00:00.000Z",
+    });
+    try {
+      render(
+        <VideoPlayer
+          url="https://media.example/rendition/index.m3u8"
+          engine="webview-hls-transcode"
+          title="TV film"
+          timelineOffsetSeconds={120}
+          onClose={vi.fn()}
+        />,
+      );
+      act(() => {
+        window.dispatchEvent(new CustomEvent("yawf-android-tv-progress", {
+          detail: { positionSeconds: 30, durationSeconds: 480, playing: false, volume: 0.25, muted: false },
+        }));
+      });
+
+      await waitFor(() => expect(control).toHaveBeenCalledTimes(2));
+      // Title time 300 is native time 180 in a window that starts at 120.
+      expect(control.mock.calls.map(([payload]) => JSON.parse(payload))).toEqual([
+        { type: "pause" },
+        { type: "seek-absolute", value: 180 },
+      ]);
+      await waitFor(
+        () => expect(requests.some((request) => request.method === "PUT")).toBe(true),
+        { timeout: 3_000 },
+      );
+      const report = requests.find((request) => request.method === "PUT");
+      expect(report?.url).toContain("/api/remote/sessions/native-remote/state");
+      expect(report?.body).toMatchObject({
+        title: "TV film",
+        playing: false,
+        positionSeconds: 150,
+        durationSeconds: 600,
+        volume: 0.25,
+        muted: false,
+      });
+    } finally {
+      setTVRemoteSession(null);
+    }
+  });
+
+  it.each(["page", "native Android TV"])("lets a paired phone go anywhere in the title on the %s player", async (player) => {
+    const control = vi.fn();
+    if (player === "page") delete window.YawfAndroidTV;
+    else window.YawfAndroidTV = { play: vi.fn(), stop: vi.fn(), control };
+    const requests: Array<{ method: string; url: string; body: Record<string, unknown> | undefined }> = [];
+    let commandsServed = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      requests.push({
+        method,
+        url: String(url),
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      });
+      if (String(url).includes("/api/remote/sessions/web-remote")) {
+        if (method !== "GET") return Response.json({ state: {} });
+        const commands = commandsServed ? [] : [
+          // Title time 400 is past the 90 seconds encoded from 120.
+          { sequence: 1, type: "seek-absolute", value: 400, createdAt: "2026-12-21T00:00:00.000Z" },
+        ];
+        commandsServed = true;
+        return Response.json({
+          session: {
+            id: "web-remote",
+            paired: true,
+            controllerName: "Phone",
+            expiresAt: "2026-12-21T01:00:00.000Z",
+            state: null,
+            commands,
+          },
+        });
+      }
+      return new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n480p.m3u8?generation=remote\n");
+    }));
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+    vi.stubGlobal("location", new URL("https://server.example/tv"));
+    const request = vi.fn(() => new Promise<never>(() => {}));
+    const loadSourceInfo = vi.fn(async () => ({ durationSeconds: 600, tracks: [] }));
+    render(
+      <VideoPlayer
+        url="https://server.example/api/stream/remote-film/index.m3u8?quality=480p&start=120"
+        engine="webview-hls-transcode"
+        title="Remote film"
+        timelineOffsetSeconds={120}
+        serverOptimized={{ qualities: ["480p"], loadSourceInfo, request }}
+        onClose={() => {}}
+      />,
+    );
+    if (player === "page") {
+      const video = document.querySelector("video.player-video") as HTMLVideoElement;
+      Object.defineProperties(video, {
+        currentTime: { configurable: true, value: 30, writable: true },
+        duration: { configurable: true, value: 90 },
+        paused: { configurable: true, value: true },
+      });
+      fireEvent.loadedMetadata(video);
+    } else {
+      await waitFor(() => expect(control).toHaveBeenCalled());
+      act(() => {
+        window.dispatchEvent(new CustomEvent("yawf-android-tv-progress", {
+          detail: { positionSeconds: 30, durationSeconds: 90, playing: false, volume: 1, muted: false },
+        }));
+      });
+    }
+    await waitFor(() => expect(loadSourceInfo).toHaveBeenCalled());
+    // Waiting for the title's length before starting the phone's session.
+    setTVRemoteSession({
+      id: "web-remote",
+      pairingCode: "123456",
+      pairingExpiresAt: "2026-12-21T00:10:00.000Z",
+      expiresAt: "2026-12-21T01:00:00.000Z",
+    });
+    try {
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+      expect((request.mock.calls[0] as unknown[]).slice(0, 2)).toEqual(["480p", 400]);
+      await waitFor(
+        () => expect(requests.some((entry) => entry.method === "PUT")).toBe(true),
+        { timeout: 3_000 },
+      );
+      const report = requests.find((entry) => entry.method === "PUT");
+      expect(report?.body).toMatchObject({
+        title: "Remote film",
+        positionSeconds: 150,
+        durationSeconds: 600,
+      });
+      expect(control.mock.calls.map(([payload]) => JSON.parse(payload).type)).not.toContain("seek-absolute");
+    } finally {
+      setTVRemoteSession(null);
+    }
+  });
+
+  it("leaves a TV app that cannot take phone commands alone", async () => {
+    window.YawfAndroidTV = { play: vi.fn(), stop: vi.fn() };
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL) => Response.json({ commands: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+    vi.stubGlobal("location", new URL("https://server.example/tv"));
+    setTVRemoteSession({
+      id: "old-tv-app",
+      pairingCode: "123456",
+      pairingExpiresAt: "2026-12-21T00:10:00.000Z",
+      expiresAt: "2026-12-21T01:00:00.000Z",
+    });
+    try {
+      render(
+        <VideoPlayer
+          url="https://media.example/rendition/index.m3u8"
+          engine="webview-hls-transcode"
+          title="TV film"
+          onClose={vi.fn()}
+        />,
+      );
+      await waitFor(() => expect(window.YawfAndroidTV?.play).toHaveBeenCalledTimes(1));
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+      expect(
+        fetchMock.mock.calls.some(([url]) => String(url).includes("/api/remote/")),
+      ).toBe(false);
+    } finally {
+      setTVRemoteSession(null);
+    }
+  });
+
   it("does not save an Android TV growing HLS window as the full title duration", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const play = vi.fn();
     const onProgress = vi.fn();
     const onClose = vi.fn();
@@ -1352,7 +1614,7 @@ describe("VideoPlayer shell", () => {
   });
 
   it("uses late full-source duration for Android TV HLS without reopening playback", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const info = deferred<{ durationSeconds: number; tracks: [] }>();
     const loadSourceInfo = vi.fn(() => info.promise);
     const play = vi.fn();
@@ -1395,6 +1657,91 @@ describe("VideoPlayer shell", () => {
     expect(onProgress).toHaveBeenLastCalledWith(540, 3600);
     expect(play).toHaveBeenCalledTimes(1);
     expect(stop).not.toHaveBeenCalled();
+  });
+
+  describe("jumps outside the part of the title the Android TV player holds", () => {
+    type Request = NonNullable<ComponentProps<typeof VideoPlayer>["serverOptimized"]>["request"];
+    const setup = async (request: Request) => {
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+      const bridge = { play: vi.fn(), stop: vi.fn(), control: vi.fn() };
+      window.YawfAndroidTV = bridge;
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n")));
+      const onClose = vi.fn();
+      render(
+        <VideoPlayer
+          url="https://server.example/api/stream/tv-jump/index.m3u8?quality=480p"
+          engine="webview-hls-transcode"
+          title="TV film"
+          timelineOffsetSeconds={480}
+          serverOptimized={{
+            qualities: ["480p"],
+            request,
+            loadSourceInfo: vi.fn().mockResolvedValue({ durationSeconds: 3_600, tracks: [] }),
+          }}
+          onClose={onClose}
+        />,
+      );
+      await waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(1));
+      const sent = (mock: ReturnType<typeof vi.fn>) =>
+        mock.mock.calls.map(([payload]) => JSON.parse(payload as string));
+      await waitFor(() =>
+        expect(sent(bridge.control)).toContainEqual({ type: "title-duration", value: 3_600 }));
+      const ask = (positionSeconds: number | null) => act(() => {
+        window.dispatchEvent(new CustomEvent("yawf-android-tv-seek", { detail: { positionSeconds } }));
+      });
+      return { bridge, onClose, sent, ask };
+    };
+    const prepared = (position: number) => ({
+      url: `https://server.example/api/stream/tv-jump/index.m3u8?quality=480p&start=${position}`,
+      timelineOffsetSeconds: position,
+      startPositionSeconds: 0,
+      quality: "480p" as const,
+    });
+
+    it("prepares that part and goes on with it", async () => {
+      const request = vi.fn(async (_quality: string, position: number) => prepared(position));
+      const { bridge, onClose, sent, ask } = await setup(request);
+      expect(sent(bridge.play)[0]).toMatchObject({ titleTimeline: { offsetSeconds: 480, continued: false } });
+
+      ask(60);
+      await waitFor(() => expect(request).toHaveBeenCalledWith("480p", 60));
+      await waitFor(() => expect(bridge.play).toHaveBeenCalledTimes(2));
+      expect(sent(bridge.play)[1]).toMatchObject({
+        url: prepared(60).url,
+        titleTimeline: { offsetSeconds: 60, durationSeconds: 3_600, continued: true },
+      });
+      // Stopping the old part would make the TV app report the new one closed.
+      expect(bridge.stop).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("leaves some film to play after a jump to the very end", async () => {
+      const request = vi.fn(async (_quality: string, position: number) => prepared(position));
+      const { ask } = await setup(request);
+      ask(3_600);
+      await waitFor(() => expect(request).toHaveBeenCalledWith("480p", 3_595));
+    });
+
+    it("tells the TV when that part cannot be prepared", async () => {
+      const { bridge, sent, ask } = await setup(vi.fn().mockRejectedValue(new Error("busy")));
+      ask(60);
+      await waitFor(() => expect(sent(bridge.control)).toContainEqual({ type: "seek-failed" }));
+      expect(bridge.play).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops a jump the viewer took back", async () => {
+      const answer = deferred<ReturnType<typeof prepared>>();
+      const { bridge, sent, ask } = await setup(vi.fn(() => answer.promise));
+      ask(60);
+      ask(null);
+      await act(async () => {
+        answer.resolve(prepared(60));
+        await answer.promise;
+      });
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(bridge.play).toHaveBeenCalledTimes(1);
+      expect(sent(bridge.control)).not.toContainEqual({ type: "seek-failed" });
+    });
   });
 
   it("keeps the external capability for a direct Android TV source", async () => {
@@ -1866,6 +2213,50 @@ describe("WebviewPlayer", () => {
     expect(screen.queryByText("Playback interrupted")).toBeNull();
   });
 
+  it.each([
+    ["offers other ways to watch", undefined],
+    ["switches to the converted stream", "https://x/stream/index.m3u8"],
+  ])("says so when only the sound plays, and %s", async (_what, converted) => {
+    const requestWebviewFallback = vi.fn().mockResolvedValue(converted);
+    render(
+      <VideoPlayer
+        url="https://x/test.mp4"
+        title="T"
+        requestWebviewFallback={converted == null ? undefined : requestWebviewFallback}
+        onClose={() => {}}
+      />,
+    );
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    let frames = 0;
+    Object.defineProperties(video, {
+      paused: { configurable: true, value: false },
+      videoWidth: { configurable: true, value: 0 },
+      getVideoPlaybackQuality: { configurable: true, value: () => ({ totalVideoFrames: frames }) },
+    });
+    const playTo = (seconds: number) => {
+      video.currentTime = seconds;
+      fireEvent.timeUpdate(video);
+    };
+    fireEvent.canPlay(video);
+    frames = 1; // A first frame before its size is known is a picture.
+    [1, 9].forEach(playTo);
+    frames = 0;
+    [10, 12.9].forEach(playTo);
+    expect(screen.queryByText("Playback interrupted")).toBeNull();
+    expect(requestWebviewFallback).not.toHaveBeenCalled();
+
+    playTo(13);
+    if (converted == null) {
+      expect(
+        screen.getByText("This browser can play this file's sound but not its picture."),
+      ).toBeInTheDocument();
+    } else {
+      await waitFor(() => expect(hlsInstances).toHaveLength(1));
+      expect(hlsInstances[0].loadSource).toHaveBeenCalledWith(converted);
+      expect(screen.queryByText("Playback interrupted")).toBeNull();
+    }
+  });
+
   it("automatically switches a failed direct source to its browser-compatible HLS fallback", async () => {
     const requestWebviewFallback = vi.fn().mockResolvedValue("https://x/stream/index.m3u8");
     render(
@@ -1943,6 +2334,7 @@ describe("WebviewPlayer", () => {
     original.muted = true;
     original.playbackRate = 1.5;
     fireEvent.loadedMetadata(original);
+    fireEvent.canPlay(original);
     fireEvent.timeUpdate(original);
     if (wasPaused) fireEvent.pause(original);
     else fireEvent.play(original);
@@ -2099,7 +2491,7 @@ describe("WebviewPlayer", () => {
   it.each([
     [true, null], [false, null], [true, "play"], [false, "pause"],
   ] as const)("recovers the hour-offset source paused=%s with late %s intent", async (initialPaused, lateAction) => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     Object.defineProperty(window, "__YAWF_NATIVE_SAFE_AREA__", {
       configurable: true, value: { getInsets: vi.fn() },
     });
@@ -2164,7 +2556,7 @@ describe("WebviewPlayer", () => {
   });
 
   it.each([true, false])("preserves offset recovery audio only with known inventory=%s", async (knownInventory) => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const tracks = Object.assign(new EventTarget(), {
       0: { id: "en", label: "English", language: "eng", enabled: false },
       1: { id: "jp", label: "Japanese", language: "jpn", enabled: true },
@@ -2205,7 +2597,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("does not fall back to a from-zero transcode after offset recovery fails", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => { throw new Error("Preparation unavailable"); });
     const legacy = vi.fn(async () => "https://server.example/api/stream/slow/index.m3u8");
     render(<VideoPlayer url="https://server.example/api/stream/failed-original" title="Failed offset"
@@ -2221,7 +2613,7 @@ describe("WebviewPlayer", () => {
   });
 
   it.each(["automatic default", "explicit quality", "explicit failure"])("keeps error recovery owned while %s preparation is pending", async (kind) => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const pending = deferred<{ url: string; timelineOffsetSeconds: number; startPositionSeconds: number; quality: ServerTranscodeQuality }>();
     let requestCount = 0;
     const request = vi.fn((quality: ServerTranscodeQuality, position: number) => ++requestCount === 1
@@ -2285,7 +2677,7 @@ describe("WebviewPlayer", () => {
   });
 
   it.each(["metadata mismatch", "header mismatch", "unconfirmed"])("rejects %s audio during offset recovery before mounting default audio", async (caseName) => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n", {
       headers: caseName === "header mismatch" ? { "x-yawf-transcode-audio": "0" } : {},
     })));
@@ -2312,7 +2704,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("supersedes remembered-audio warmup after backward zero seek and media error", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const pending = deferred<{ url: string; timelineOffsetSeconds: number; startPositionSeconds: number; quality: ServerTranscodeQuality; audioTrack: number }>();
     let count = 0;
     const request = vi.fn((quality: ServerTranscodeQuality, position: number, audioTrack = 0) => ++count === 1
@@ -2359,7 +2751,7 @@ describe("WebviewPlayer", () => {
   });
 
   it.each([true, false])("retries busy offset recovery at the retained point with paused=%s", async (wasPaused) => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const pending = deferred<{ url: string; timelineOffsetSeconds: number; startPositionSeconds: number; quality: "480p"; audioTrack: number }>();
     let calls = 0;
     const request = vi.fn(() => ++calls === 1 ? Promise.reject(new Error("Server is busy")) : pending.promise);
@@ -2417,7 +2809,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("does not commit a failed-recovery Retry after its playback owner changes", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const pending = deferred<{ url: string; timelineOffsetSeconds: number; startPositionSeconds: number; quality: "480p" }>();
     let calls = 0;
     const requestA = vi.fn(() => ++calls === 1 ? Promise.reject(new Error("Server is busy")) : pending.promise);
@@ -2445,7 +2837,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("keeps the known saved start when Original fails before metadata", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async (quality: ServerTranscodeQuality, position: number) => ({
       url: "https://server.example/api/stream/start-recovery/index.m3u8",
       timelineOffsetSeconds: position, startPositionSeconds: 0, quality,
@@ -2460,7 +2852,7 @@ describe("WebviewPlayer", () => {
   });
 
   it.each(["explicit start", "committed seek"])("keeps %s zero over an older saved start before metadata", async (intent) => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async (quality: ServerTranscodeQuality, position: number) => ({
       url: "https://server.example/api/stream/zero-start-recovery/index.m3u8",
       timelineOffsetSeconds: position, startPositionSeconds: 0, quality,
@@ -3303,6 +3695,61 @@ describe("WebviewPlayer", () => {
     );
   });
 
+  it("offers Android players the resume point, then the live title position", async () => {
+    isTauriMock.mockReturnValue(false);
+    deviceKindMock.mockReturnValue("mac");
+    vi.stubGlobal("location", new URL("https://server.example/watch"));
+    installRemoteServerPlayerProvider();
+    render(
+      <VideoPlayer
+        url="https://server.example/api/stream/session-1"
+        externalPlaybackUrl={`https://server.example/api/external-stream/session-1/${"E".repeat(43)}`}
+        title="T"
+        startPositionSeconds={754}
+        onClose={() => {}}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Playback settings" }));
+    await userEvent.click(screen.getByRole("button", { name: /Open in external player/ }));
+    // The browser may never play this file, so its resume point still counts.
+    expect(androidStartPosition.read()).toBe(754);
+
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    Object.defineProperty(video, "duration", { configurable: true, value: 3600 });
+    fireEvent.loadedMetadata(video);
+    video.currentTime = 812.5;
+    fireEvent.timeUpdate(video);
+    expect(androidStartPosition.read()).toBe(812.5);
+
+    // Handing over a finished title should not open the player at its end.
+    Object.defineProperty(video, "ended", { configurable: true, value: true });
+    expect(androidStartPosition.read()).toBeNull();
+  });
+
+  it("offers Android players title time, not the clock inside a stream part", async () => {
+    isTauriMock.mockReturnValue(true);
+    deviceKindMock.mockReturnValue("android");
+    vi.stubGlobal("location", new URL("http://tauri.localhost/"));
+    render(
+      <VideoPlayer
+        url="https://server.example/api/stream/session-1"
+        externalPlaybackUrl="https://server.example/api/external-stream/session-1/capability"
+        title="T"
+        timelineOffsetSeconds={200}
+        onClose={() => {}}
+      />,
+    );
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    Object.defineProperty(video, "duration", { configurable: true, value: 400 });
+    fireEvent.loadedMetadata(video);
+    video.currentTime = 31;
+    fireEvent.timeUpdate(video);
+    await userEvent.click(screen.getByRole("button", { name: "Playback settings" }));
+    await userEvent.click(screen.getByRole("button", { name: /Open in external player/ }));
+
+    expect(androidStartPosition.read()).toBe(231);
+  });
+
   it("cancels a remote Server Mode request when the source is replaced", async () => {
     isTauriMock.mockReturnValue(false);
     deviceKindMock.mockReturnValue("mac");
@@ -3919,7 +4366,7 @@ describe("WebviewPlayer", () => {
         });
       }
       vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue(nativeHls ? "probably" : "");
-      globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
       const browser = observeBrowserAutoplay();
       const request = vi.fn(async () => ({
         url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=339",
@@ -3999,7 +4446,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("starts on original transport in Auto and exposes Server Optimized qualities only when supported", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=360p&start=120",
       timelineOffsetSeconds: 120,
@@ -4049,7 +4496,7 @@ describe("WebviewPlayer", () => {
 
   it("covers an iPad quality replacement with the previous picture until the new reader presents a frame", async () => {
     deviceKindMock.mockReturnValue("ios");
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const originalUrl = "https://server.example/api/stream/session-1";
     const optimizedUrl = `${originalUrl}/index.m3u8?quality=480p&start=24`;
     const request = vi.fn(async () => ({
@@ -4100,8 +4547,42 @@ describe("WebviewPlayer", () => {
     }
   });
 
+  it("offers Server Optimized subtitles only while Device Original plays, at the best listed quality", async () => {
+    captionMenuMode.actual = true;
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+    const originalUrl = "https://server.example/api/stream/session-1";
+    const optimizedUrl = `${originalUrl}/index.m3u8?quality=1080p&start=24&subtitles=preserve`;
+    const request = vi.fn(async (_quality: string, _absolutePositionSeconds: number) => ({
+      url: optimizedUrl,
+      timelineOffsetSeconds: 24,
+      startPositionSeconds: 0,
+      quality: "1080p" as const,
+    }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n", { status: 200 })));
+    render(<VideoPlayer url={originalUrl} title="First title" sourceFileName="title.mp4"
+      serverOptimized={{ qualities: ["auto", "1080p", "480p"], request }} onClose={() => {}} />);
+    const video = () => document.querySelector("video.player-video") as HTMLVideoElement;
+    const original = video();
+    await waitFor(() => expect(original.src).toBe(originalUrl));
+    Object.defineProperty(original, "readyState", { configurable: true, value: 4 });
+    original.currentTime = 24;
+    fireEvent.timeUpdate(original);
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    const menu = screen.getByRole("dialog", { name: "Subtitles" });
+    expect(within(menu).getByText(/If this file includes subtitles, they show with Server Optimized playback/)).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("button", { name: "Switch to Server Optimized" }));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    expect(request.mock.calls[0]![0]).toBe("1080p");
+    await waitFor(() => expect(video()).not.toBe(original));
+    await waitFor(() => expect(hlsInstances[0]?.loadSource).toHaveBeenCalledWith(optimizedUrl));
+    if (screen.queryByRole("dialog", { name: "Subtitles" }) == null) {
+      fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    }
+    expect(screen.queryByRole("button", { name: "Switch to Server Optimized" })).toBeNull();
+  });
+
   it("keeps subtitle position across both Device Original and optimized reader replacements", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const originalUrl = "https://server.example/api/stream/session-1";
     const optimizedUrl = `${originalUrl}/index.m3u8?quality=480p&start=24`;
     const request = vi.fn(async () => ({
@@ -4156,7 +4637,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("pins an exact zero HLS handoff so EVENT startup cannot choose the live edge", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=9",
       timelineOffsetSeconds: 9,
@@ -4187,7 +4668,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("pins a nonzero exact HLS handoff at its local target", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=4",
       timelineOffsetSeconds: 4,
@@ -4222,7 +4703,7 @@ describe("WebviewPlayer", () => {
     (HTMLMediaElement.prototype.canPlayType as ReturnType<typeof vi.fn>) = vi.fn(
       () => "probably",
     );
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=9",
       timelineOffsetSeconds: 9,
@@ -4284,7 +4765,7 @@ describe("WebviewPlayer", () => {
 
     function prepareTrustedServerHls() {
       deviceKindMock.mockReturnValue("ios");
-      globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
       vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
       vi.stubGlobal("fetch", vi.fn(async () => new Response(manifest, {
         status: 200,
@@ -4527,7 +5008,7 @@ describe("WebviewPlayer", () => {
 
     it("does not fragment provider HLS or direct media despite server optimization capability", async () => {
       deviceKindMock.mockReturnValue("ios");
-      globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
       vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
       const optimizationWithProvider = { ...optimization };
       const provider = render(
@@ -4567,7 +5048,7 @@ describe("WebviewPlayer", () => {
 
     it("does not opt Android native-HLS fallback into the iOS fresh-start fragment", async () => {
       deviceKindMock.mockReturnValue("android");
-      globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
       vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
       hlsIsSupported.mockReturnValue(false);
       vi.stubGlobal("fetch", vi.fn(async () => new Response(manifest)));
@@ -4611,7 +5092,7 @@ describe("WebviewPlayer", () => {
     (HTMLMediaElement.prototype.canPlayType as ReturnType<typeof vi.fn>) = vi.fn(
       () => "probably",
     );
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=4",
       timelineOffsetSeconds: 4,
@@ -4651,7 +5132,7 @@ describe("WebviewPlayer", () => {
     (HTMLMediaElement.prototype.canPlayType as ReturnType<typeof vi.fn>) = vi.fn(
       () => "probably",
     );
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=0.0000001",
       timelineOffsetSeconds: 0,
@@ -4691,7 +5172,7 @@ describe("WebviewPlayer", () => {
     (HTMLMediaElement.prototype.canPlayType as ReturnType<typeof vi.fn>) = vi.fn(
       () => "probably",
     );
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const optimizedUrl =
       "https://server.example/api/stream/session-1/index.m3u8?quality=480p&capability=A%2BB%2F%3D#track=audio&t=7";
     const request = vi.fn(async () => ({
@@ -4737,7 +5218,7 @@ describe("WebviewPlayer", () => {
     (HTMLMediaElement.prototype.canPlayType as ReturnType<typeof vi.fn>) = vi.fn(
       () => "probably",
     );
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=9",
       timelineOffsetSeconds: 9,
@@ -4806,10 +5287,11 @@ describe("WebviewPlayer", () => {
       fireEvent.loadedData(video);
       expect(within(player).getByRole("status").textContent).toContain("Synchronizing playback");
 
+      expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
       seeking = false;
       fireEvent.seeked(video);
       expect(within(player).queryByText("Synchronizing playback…")).toBeNull();
-      expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+      expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -4820,7 +5302,7 @@ describe("WebviewPlayer", () => {
     (HTMLMediaElement.prototype.canPlayType as ReturnType<typeof vi.fn>) = vi.fn(
       () => "probably",
     );
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=9",
       timelineOffsetSeconds: 9,
@@ -4860,8 +5342,44 @@ describe("WebviewPlayer", () => {
     }
   });
 
+  it.each([["linux", 0.1], ["mac", 0]] as const)("makes room for a converted stream's first frame on %s: %s s", async (platform, room) => {
+    isTauriMock.mockReturnValue(true);
+    deviceKindMock.mockReturnValue(platform);
+    try {
+      render(<VideoPlayer url="https://x/film.m3u8" title="T" onClose={() => {}} />);
+      await waitFor(() => expect(hlsInstances).toHaveLength(1));
+      class Buffer { placed = 0; get timestampOffset() { return this.placed; } set timestampOffset(value: number) { this.placed = value; } }
+      const video = new Buffer();
+      act(() => hlsInstances[0].emit("hlsBufferCreated", { tracks: { video: { buffer: video } } }));
+      expect(video.placed).toBe(room);
+    } finally {
+      deviceKindMock.mockReturnValue("mac");
+    }
+  });
+
+  it.each([["linux", true], ["mac", false]] as const)("keeps a pause the web engine undoes during a jump on %s: %s", (platform, kept) => {
+    deviceKindMock.mockReturnValue(platform);
+    try {
+      const { container } = render(<VideoPlayer url="https://x/film.mp4" title="T" onClose={() => {}} />);
+      const video = container.ownerDocument.querySelector<HTMLVideoElement>("video.player-video")!;
+      let paused = false;
+      let seeking = true;
+      Object.defineProperty(video, "paused", { configurable: true, get: () => paused });
+      Object.defineProperty(video, "seeking", { configurable: true, get: () => seeking });
+      vi.mocked(HTMLMediaElement.prototype.pause).mockImplementation(() => { paused = true; });
+      act(() => video.pause());
+      paused = false;
+      act(() => { video.dispatchEvent(new Event("play")); });
+      seeking = false;
+      expect(paused).toBe(kept);
+    } finally {
+      vi.mocked(HTMLMediaElement.prototype.pause).mockReset();
+      deviceKindMock.mockReturnValue("mac");
+    }
+  });
+
   it("does not complete exact handoff before current data or while a seek is active", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=4",
       timelineOffsetSeconds: 4,
@@ -4912,10 +5430,11 @@ describe("WebviewPlayer", () => {
       fireEvent.timeUpdate(video);
       expect(screen.getByRole("status")).toHaveTextContent("Synchronizing playback");
 
+      expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
       seeking = false;
       fireEvent.loadedData(video);
       expect(screen.queryByText("Synchronizing playback…")).toBeNull();
-      expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+      expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -4939,7 +5458,7 @@ describe("WebviewPlayer", () => {
       (HTMLMediaElement.prototype.canPlayType as ReturnType<typeof vi.fn>) = vi.fn(
         () => "probably",
       );
-      globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
       const request = vi.fn(async (_quality: string, position: number, audioTrack?: number) => ({
         url: `https://server.example/api/stream/session-2/index.m3u8?quality=480p&start=${position}&audio=${audioTrack}`,
         timelineOffsetSeconds: position,
@@ -5385,7 +5904,7 @@ describe("WebviewPlayer", () => {
       ["hls.js", "https://server.example/api/stream/session-1/index.m3u8?quality=480p"],
     ])("leaves %s paused seeks on their existing local path", async (_label, url) => {
       deviceKindMock.mockReturnValue("mac");
-      globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
       const request = vi.fn(async () => ({
         url: "https://server.example/api/stream/replacement/index.m3u8?quality=480p&start=9",
         timelineOffsetSeconds: 9,
@@ -5433,7 +5952,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("loads server audio inventory and restarts the owned optimized stream at the current position", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const loadAudioTracks = vi.fn(async () => [
       { index: 0, language: "eng", label: "English", default: true },
       { index: 1, language: "fra", label: "French", default: false },
@@ -5486,8 +6005,64 @@ describe("WebviewPlayer", () => {
     }
   });
 
+
+  it("saves an explicit audio choice over a different remembered track", async () => {
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+    const loadAudioTracks = vi.fn(async () => [
+      { index: 0, language: "eng", label: "English", default: true },
+      { index: 1, language: "fra", label: "French", default: false },
+    ]);
+    const request = vi.fn(async (_quality: string, position: number, audioTrack?: number) => ({
+      url: `https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=${position}&audio=${audioTrack}`,
+      timelineOffsetSeconds: position,
+      startPositionSeconds: 0,
+      quality: "480p" as const,
+      audioTrack,
+    }));
+    const onProgress = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n", { status: 200 })));
+    try {
+      render(
+        <VideoPlayer
+          url="https://server.example/api/stream/session-1/index.m3u8?quality=480p"
+          title="Example Movie"
+          savedPrefs={{ preferredAudioId: "0", preferredAudioLang: "eng" }}
+          serverOptimized={{ qualities: ["480p"], loadAudioTracks, request }}
+          onProgress={onProgress}
+          onClose={() => {}}
+        />,
+      );
+      const video = document.querySelector("video.player-video") as HTMLVideoElement;
+      Object.defineProperty(video, "currentTime", { configurable: true, value: 42 });
+      Object.defineProperty(video, "paused", { configurable: true, value: true });
+
+      await userEvent.click(screen.getByRole("button", { name: "Playback settings" }));
+      expect(await screen.findByRole("button", { name: "French" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "French" }));
+
+      await waitFor(() => expect(request).toHaveBeenCalledWith("480p", 42, 1));
+      await waitFor(() => expect(hlsInstances.some((instance) =>
+        instance.loadSource.mock.calls.some(([source]) => String(source).includes("audio=1")),
+      )).toBe(true));
+      const switchedVideo = document.querySelector("video.player-video") as HTMLVideoElement;
+      Object.defineProperty(switchedVideo, "currentTime", { configurable: true, value: 0 });
+      Object.defineProperty(switchedVideo, "duration", { configurable: true, value: 100 });
+      markCurrentMediaDataReady(switchedVideo);
+      fireEvent.durationChange(switchedVideo);
+      fireEvent.canPlay(switchedVideo);
+      fireEvent.timeUpdate(switchedVideo);
+      expect(onProgress).toHaveBeenLastCalledWith(
+        expect.any(Number),
+        142,
+        expect.objectContaining({ preferredAudioId: "1", preferredAudioLang: "fra" }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps confirmed semantic audio metadata through a same-track quality switch", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const loadAudioTracks = vi.fn(async () => [
       { index: 0, language: "eng", label: "English", default: true },
       { index: 1, language: "fra", label: "French", default: false },
@@ -5709,7 +6284,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("adopts duration and tracks from the current owner's single explicit retry response", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const replacement = deferred<ServerAudioTrack[]>();
     let retryOptions: ServerAudioInventoryLoadOptions | undefined;
     const loadAudioTracks = vi.fn((options?: ServerAudioInventoryLoadOptions) => {
@@ -6002,7 +6577,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("uses the server-reported non-first default audio after optimized activation", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -6075,7 +6650,7 @@ describe("WebviewPlayer", () => {
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockImplementation((type) =>
       type === "application/vnd.apple.mpegurl" ? "probably" : "",
     );
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const ordinary = order.startsWith("ordinary-");
     const completed = order === "ordinary-completed-before-metadata";
     const explicitZero = order === "startup-zero-before-inventory" ||
@@ -6084,7 +6659,10 @@ describe("WebviewPlayer", () => {
     const backwardPreparation = order === "zero-during-preparation" || order === "backward-during-preparation" ||
       order === "backward-before-clock-during-preparation" || order === "zero-before-clock-during-preparation";
     const backwardTarget = order === "zero-during-preparation" || order === "zero-before-clock-during-preparation" ? 0 : 5;
-    const wantsPlay = order === "pending-play-intent-before-metadata";
+    // Opening a title normally means playing it. The first stream had not
+    // started when the remembered language replaced it, so nobody paused it.
+    const wantsPlay = order === "pending-play-intent-before-metadata" ||
+      (ordinary && order !== "ordinary-unknown-duration-before-metadata");
     const offset = order.includes("rebased") ? 10 : 0;
     const expectedPosition = completed || order === "ordinary-rebased-completed-before-metadata" ? offset : explicitZero ? 0 : order === "advance-during-preparation" ? 18 : 16 + offset;
     const tracks = [
@@ -6206,10 +6784,16 @@ describe("WebviewPlayer", () => {
     }
     const switched = await waitFor(() => {
       const video = document.querySelector("video.player-video") as HTMLVideoElement;
-      expect(video).not.toBe(original);
+      // iPhone and iPad keep the element the person's tap allowed to play. A
+      // new one would refuse play() and leave the title paused.
+      expect(video).toBe(original);
+      expect(video.src).toContain("audio=1");
       return video;
     });
-    media(switched, 36 - preparedOffset)();
+    const switchedMetadata = media(switched, 36 - preparedOffset);
+    Object.defineProperty(switched, "currentSrc", { configurable: true, value: switched.src });
+    fireEvent.loadStart(switched);
+    switchedMetadata();
     if (wantsPlay) {
       Object.defineProperty(switched, "paused", { configurable: true, value: false });
       fireEvent.play(switched);
@@ -6217,9 +6801,11 @@ describe("WebviewPlayer", () => {
     }
     const source = switched.src;
     const progress = onProgress.mock.calls.at(-1);
-    // A removed source may still dispatch queued native events. They must not
+    // A replaced source may still dispatch queued native events. They must not
     // change the active source, position, request count, or retained audio.
-    originalMetadata();
+    fireEvent.loadedMetadata(switched);
+    fireEvent.loadedData(switched);
+    fireEvent.canPlay(switched);
     expect(document.querySelector("video.player-video")).toBe(switched);
     expect(switched.src).toBe(source);
     expect(onProgress.mock.calls.at(-1)).toEqual(progress);
@@ -6280,7 +6866,7 @@ describe("WebviewPlayer", () => {
     async function setupRecovery(remembered = false) {
       deviceKindMock.mockReturnValue("ios");
       vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
-      globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => new Response("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n", {
         headers: { "x-yawf-transcode-audio": new URL(String(input)).searchParams.get("audio") ?? "0" },
       })));
@@ -6312,8 +6898,14 @@ describe("WebviewPlayer", () => {
       expect(request).toHaveBeenCalledTimes(1);
       expect(request).toHaveBeenLastCalledWith("480p", resumePosition, 1);
       const optimized = document.querySelector("video.player-video") as HTMLVideoElement;
-      expect(optimized).not.toBe(original);
+      // A choice made in the menu gets a new element. The remembered language
+      // keeps the one the person's tap allowed to play.
+      expect(optimized === original).toBe(remembered);
       expect(optimized.src).toContain("/recovery-jp/index.m3u8");
+      if (remembered) {
+        Object.defineProperty(optimized, "currentSrc", { configurable: true, value: optimized.src });
+        fireEvent.loadStart(optimized);
+      }
       return { view, props, request, optimized };
     }
 
@@ -6330,8 +6922,12 @@ describe("WebviewPlayer", () => {
         await flushRecovery();
         expect(request).toHaveBeenCalledTimes(1);
         const restored = document.querySelector("video.player-video") as HTMLVideoElement;
-        expect(restored).not.toBe(optimized);
+        expect(restored === optimized).toBe(failure === "deferred-default");
         expect(restored.src).toBe(originalUrl);
+        if (restored === optimized) {
+          Object.defineProperty(restored, "currentSrc", { configurable: true, value: restored.src });
+          fireEvent.loadStart(restored);
+        }
         readyOriginal(restored);
         await flushRecovery();
         expect(restored.currentTime).toBeCloseTo(resumePosition, 6);
@@ -6467,8 +7063,38 @@ describe("WebviewPlayer", () => {
     });
   });
 
+  it("keeps remembered server audio while its restore is still switching", async () => {
+    // The stream starts on its default track and switches to the remembered
+    // one a moment later. Closing in between saved English over French.
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+    const loadAudioTracks = vi.fn(async () => [
+      { index: 0, language: "eng", label: "English", default: true },
+      { index: 1, language: "fra", label: "French", default: false },
+    ]);
+    const pending = deferred<never>();
+    const request = vi.fn(() => pending.promise);
+    const onProgress = vi.fn();
+    render(
+      <VideoPlayer
+        url="https://server.example/api/stream/session-1/index.m3u8"
+        title="T"
+        savedPrefs={{ preferredAudioId: "1", preferredAudioLang: "fra" }}
+        serverOptimized={{ qualities: ["480p"], loadAudioTracks, request }}
+        onProgress={onProgress}
+        onClose={() => {}}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Playback settings" }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith("480p", 0, 1));
+    fireEvent.timeUpdate(document.querySelector("video.player-video") as HTMLVideoElement);
+    const prefs = onProgress.mock.lastCall?.[2];
+    expect(prefs).toBeDefined();
+    expect(prefs).not.toHaveProperty("preferredAudioLang");
+    expect(prefs).not.toHaveProperty("preferredAudioId");
+  });
+
   it("restores remembered server audio and does not persist a failed switch", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const loadAudioTracks = vi.fn(async () => [
       { index: 0, language: "eng", label: "English", default: true },
       { index: 1, language: "fra", label: "French", default: false },
@@ -6488,15 +7114,16 @@ describe("WebviewPlayer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Playback settings" }));
     await waitFor(() => expect(request).toHaveBeenCalledWith("480p", 0, 1));
     fireEvent.timeUpdate(document.querySelector("video.player-video") as HTMLVideoElement);
-    expect(onProgress).toHaveBeenLastCalledWith(
-      expect.any(Number),
-      null,
-      expect.objectContaining({ preferredAudioId: "0", preferredAudioLang: "eng" }),
-    );
+    // French is not saved as if it had played, and the English the stream
+    // fell back to does not replace the viewer's remembered French either.
+    const prefs = onProgress.mock.lastCall?.[2];
+    expect(prefs).toBeDefined();
+    expect(prefs).not.toHaveProperty("preferredAudioLang");
+    expect(prefs).not.toHaveProperty("preferredAudioId");
   });
 
   it("holds an automatic optimized handoff until the advancing target is exactly seekable", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const prepared = deferred<{
       url: string;
       timelineOffsetSeconds: number;
@@ -6596,7 +7223,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("defers an explicit Play during exact handoff and resumes once the target is ready", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -6609,6 +7236,7 @@ describe("WebviewPlayer", () => {
         <VideoPlayer
           url="https://server.example/api/stream/session-1"
           title="Deferred play movie"
+          initialHandoffState={{ paused: true, volume: 1, muted: false, playbackRate: 1 }}
           serverOptimized={{ qualities: ["480p"], defaultQuality: "480p", request }}
           onClose={() => {}}
         />,
@@ -6649,7 +7277,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("keeps the latest explicit Pause during a pending exact handoff", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -6662,6 +7290,7 @@ describe("WebviewPlayer", () => {
         <VideoPlayer
           url="https://server.example/api/stream/session-1"
           title="Deferred pause movie"
+          initialHandoffState={{ paused: true, volume: 1, muted: false, playbackRate: 1 }}
           serverOptimized={{ qualities: ["480p"], defaultQuality: "480p", request }}
           onClose={() => {}}
         />,
@@ -6694,7 +7323,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("does not carry pending exact-handoff Play intent into a superseding source", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -6708,6 +7337,7 @@ describe("WebviewPlayer", () => {
           url="https://server.example/api/stream/session-1"
           sourceRevision={1}
           title="Superseded handoff movie"
+          initialHandoffState={{ paused: true, volume: 1, muted: false, playbackRate: 1 }}
           serverOptimized={{ qualities: ["480p"], defaultQuality: "480p", request }}
           onClose={() => {}}
         />,
@@ -6752,7 +7382,7 @@ describe("WebviewPlayer", () => {
   it("applies pending exact-handoff Play after cast suspension releases", async () => {
     isTauriMock.mockReturnValue(true);
     deviceKindMock.mockReturnValue("android");
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -6765,6 +7395,7 @@ describe("WebviewPlayer", () => {
         <VideoPlayer
           url="https://server.example/api/stream/session-1"
           title="Cast handoff movie"
+          initialHandoffState={{ paused: true, volume: 1, muted: false, playbackRate: 1 }}
           serverOptimized={{ qualities: ["480p"], defaultQuality: "480p", request }}
           onClose={() => {}}
         />,
@@ -6799,7 +7430,7 @@ describe("WebviewPlayer", () => {
   it("lets a later explicit Pause override deferred cast handoff Play", async () => {
     isTauriMock.mockReturnValue(true);
     deviceKindMock.mockReturnValue("android");
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -6812,6 +7443,7 @@ describe("WebviewPlayer", () => {
         <VideoPlayer
           url="https://server.example/api/stream/session-1"
           title="Cast pause movie"
+          initialHandoffState={{ paused: true, volume: 1, muted: false, playbackRate: 1 }}
           serverOptimized={{ qualities: ["480p"], defaultQuality: "480p", request }}
           onClose={() => {}}
         />,
@@ -6847,7 +7479,7 @@ describe("WebviewPlayer", () => {
   it("clears cast-deferred exact Play when a source is superseded", async () => {
     isTauriMock.mockReturnValue(true);
     deviceKindMock.mockReturnValue("android");
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -6861,6 +7493,7 @@ describe("WebviewPlayer", () => {
           url="https://server.example/api/stream/session-1"
           sourceRevision={1}
           title="Cast supersession movie"
+          initialHandoffState={{ paused: true, volume: 1, muted: false, playbackRate: 1 }}
           serverOptimized={{ qualities: ["480p"], defaultQuality: "480p", request }}
           onClose={() => {}}
         />,
@@ -6905,7 +7538,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("captures pause mute volume and speed when optimized playback actually activates", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const prepared = deferred<{
       url: string;
       timelineOffsetSeconds: number;
@@ -6975,7 +7608,7 @@ describe("WebviewPlayer", () => {
 
   it("restores Device Original at the owned target when exact optimized seek times out", async () => {
     vi.useFakeTimers();
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -7056,7 +7689,7 @@ describe("WebviewPlayer", () => {
 
   it("preserves pause when an unreachable optimized handoff falls back after 45 seconds", async () => {
     vi.useFakeTimers();
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -7129,7 +7762,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("restores Device Original with a user pause made after exact optimized sync", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 395,
@@ -7230,7 +7863,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("describes fallback to an already optimized outer source as restoring the previous stream", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const outerUrl =
       "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=20";
     const request = vi.fn(async () => ({
@@ -7294,7 +7927,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("keeps the original total when a partial optimized EVENT playlist reaches its local end", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=395",
       timelineOffsetSeconds: 395,
@@ -7370,7 +8003,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("scrubs the absolute total and restarts optimized windows for out-of-window seeks", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async (_quality: string, position: number) => ({
       url: `https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=${position}`,
       timelineOffsetSeconds: position,
@@ -7395,6 +8028,8 @@ describe("WebviewPlayer", () => {
       Object.defineProperty(originalVideo, "paused", { configurable: true, value: true });
       originalVideo.currentTime = 395;
       fireEvent.loadedMetadata(originalVideo);
+      markCurrentMediaDataReady(originalVideo);
+      fireEvent.canPlay(originalVideo);
       fireEvent.timeUpdate(originalVideo);
       await userEvent.click(screen.getByRole("button", { name: "Playback settings" }));
       await userEvent.click(screen.getByRole("button", { name: "480p" }));
@@ -7451,9 +8086,42 @@ describe("WebviewPlayer", () => {
     }
   });
 
+  it("starts a jump to the very end of a converted title with some film left", async () => {
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+    const request = vi.fn(async (_quality: string, position: number) => ({
+      url: `https://server.example/api/stream/end-1/index.m3u8?quality=480p&start=${position}`,
+      timelineOffsetSeconds: position,
+      startPositionSeconds: 0,
+      quality: "480p" as const,
+    }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n")));
+    render(
+      <VideoPlayer
+        url="https://server.example/api/stream/end-1/index.m3u8?quality=480p"
+        engine="webview-hls-transcode"
+        title="Example Movie"
+        serverOptimized={{
+          qualities: ["480p"],
+          request,
+          loadSourceInfo: vi.fn().mockResolvedValue({ durationSeconds: 1_000, tracks: [] }),
+        }}
+        onClose={() => {}}
+      />,
+    );
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    Object.defineProperty(video, "duration", { configurable: true, value: 12 });
+    fireEvent.loadedMetadata(video);
+    markCurrentMediaDataReady(video);
+    fireEvent.canPlay(video);
+    fireEvent.timeUpdate(video);
+    await waitFor(() => expect(screen.getByTestId("scrub-bar")).toHaveAttribute("data-duration", "1000"));
+    act(() => scrubBarMock.mock.calls.at(-1)![0].onSeek(1_000));
+    await waitFor(() => expect(request).toHaveBeenCalledWith("480p", 995));
+  });
+
   async function prepareRealTouchScrub() {
     scrubBarMode.actual = true;
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const prepared = (position: number) => ({
       url: `https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=${position}`,
       timelineOffsetSeconds: position,
@@ -7764,7 +8432,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("pins a deferred paused Back 10 seek against late progress from the old window", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const replacement = deferred<{
       url: string;
       timelineOffsetSeconds: number;
@@ -7802,6 +8470,8 @@ describe("WebviewPlayer", () => {
       Object.defineProperty(originalVideo, "paused", { configurable: true, value: true });
       originalVideo.currentTime = 395;
       fireEvent.loadedMetadata(originalVideo);
+      markCurrentMediaDataReady(originalVideo);
+      fireEvent.canPlay(originalVideo);
       fireEvent.timeUpdate(originalVideo);
       await userEvent.click(screen.getByRole("button", { name: "Playback settings" }));
       await userEvent.click(screen.getByRole("button", { name: "480p" }));
@@ -7865,7 +8535,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("uses the absolute unknown-total EVENT clock for paused Back 10 and pins the replacement", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const replacement = deferred<{
       url: string;
       timelineOffsetSeconds: number;
@@ -7912,6 +8582,8 @@ describe("WebviewPlayer", () => {
         paused: { configurable: true, value: true },
       });
       fireEvent.loadedMetadata(firstWindow);
+      markCurrentMediaDataReady(firstWindow);
+      fireEvent.canPlay(firstWindow);
       fireEvent.timeUpdate(firstWindow);
       fireEvent.pause(firstWindow);
       expect(document.querySelector(".player-time")).toHaveTextContent("8:54 / --:--");
@@ -7976,7 +8648,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("keeps unknown-total EVENT seeks local in-window and restarts Forward 10 only across the window", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const replacement = deferred<{
       url: string;
       timelineOffsetSeconds: number;
@@ -8098,7 +8770,7 @@ describe("WebviewPlayer", () => {
     action,
     expectedPosition,
   ) => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async (_quality: string, position: number) => ({
       url: `https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=${position}`,
       timelineOffsetSeconds: position,
@@ -8160,7 +8832,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("does not promote an initial zero-offset optimized EVENT window to the media total", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -8219,7 +8891,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("defers the preferred quality for an initial trusted HLS until real playback progresses", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=auto&start=1.25",
       timelineOffsetSeconds: 1.25,
@@ -8303,7 +8975,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("keeps a manual quality selected before deferred initial-HLS optimization", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async (
       quality: ServerTranscodeQuality,
       position: number,
@@ -8364,7 +9036,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("keeps Device Original after a manual quality toggle cancels deferred initial-HLS optimization", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const initialUrl =
       "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=0";
     const request = vi.fn(async (
@@ -8436,7 +9108,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("loads source duration once for initial partial HLS and seeks outside its local window", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const loadSourceInfo = vi.fn(async () => ({
       durationSeconds: 600,
       tracks: [
@@ -8494,7 +9166,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("keeps a manual audio zero after an optimized remount instead of restoring stale preferences", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async (_quality: string, position: number, audioTrack?: number) => ({
       url: `https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=${position}&audio=${String(audioTrack)}`,
       timelineOffsetSeconds: position,
@@ -8574,7 +9246,7 @@ describe("WebviewPlayer", () => {
   }, 15_000);
 
   it("restores a manual logical audio choice after the same source gets a fresh server stream", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async (_quality: string, position: number, audioTrack?: number) => ({
       url: `https://server.example/api/stream/optimized/index.m3u8?quality=480p&start=${position}&audio=${String(audioTrack)}`,
       timelineOffsetSeconds: position,
@@ -8664,7 +9336,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("uses the genuine source label to distinguish same-language tracks after retry reordering", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async (_quality: string, position: number, audioTrack?: number) => ({
       url: `https://server.example/api/stream/optimized/index.m3u8?quality=480p&start=${position}&audio=${String(audioTrack)}`,
       timelineOffsetSeconds: position,
@@ -8712,7 +9384,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("invalidates a labeled manual choice when only a different same-language track remains", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const sourceInfoLoaded = vi.fn();
     const request = vi.fn(async (_quality: string, position: number, audioTrack?: number) => ({
       url: `https://server.example/api/stream/optimized/index.m3u8?quality=480p&start=${position}&audio=${String(audioTrack)}`,
@@ -8776,7 +9448,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("invalidates a retained manual language after a complete same-source inventory omits it", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const sourceInfoLoaded = vi.fn();
     const request = vi.fn(async (_quality: string, position: number, audioTrack?: number) => ({
       url: `https://server.example/api/stream/optimized/index.m3u8?quality=480p&start=${position}&audio=${String(audioTrack)}`,
@@ -8836,7 +9508,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("does not retain a requested language when the server authoritatively applies another track", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const sourceInfoLoaded = vi.fn();
     const onProgress = vi.fn();
     const request = vi.fn(async (_quality: string, position: number, audioTrack?: number) => ({
@@ -8911,7 +9583,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("keeps an explicit initial audio zero when source metadata defaults to another track", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async (_quality: string, position: number, audioTrack?: number) => ({
       url: `https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=${position}&audio=${String(audioTrack)}`,
       timelineOffsetSeconds: position,
@@ -8959,7 +9631,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("omits initial audio selection while source metadata is still unknown", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const sourceInfo = deferred<{
       durationSeconds: number | null;
       tracks?: Array<{
@@ -9011,7 +9683,7 @@ describe("WebviewPlayer", () => {
     _label,
     durationSeconds,
   ) => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const loadSourceInfo = vi.fn(async () => ({ durationSeconds }));
     render(
       <VideoPlayer
@@ -9045,7 +9717,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("ignores source-info completion after the original URL or revision changes", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const staleInfo = deferred<{ durationSeconds: number | null }>();
     const currentInfo = deferred<{ durationSeconds: number | null }>();
     const loadSourceInfo = vi.fn()
@@ -9088,7 +9760,7 @@ describe("WebviewPlayer", () => {
 
   it("times out source-info loading without accepting a late result or interrupting playback", async () => {
     vi.useFakeTimers();
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const sourceInfo = deferred<{ durationSeconds: number | null }>();
     const loadSourceInfo = vi.fn(() => sourceInfo.promise);
     render(
@@ -9513,7 +10185,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("retains Device Original when optimized manifest preparation fails", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -9545,7 +10217,7 @@ describe("WebviewPlayer", () => {
 
   it("retries transient optimized manifest busy responses within the cold-start budget", async () => {
     vi.useFakeTimers();
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -9587,7 +10259,7 @@ describe("WebviewPlayer", () => {
 
   it("allows a trusted optimized manifest to finish after a 30 second cold start", async () => {
     vi.useFakeTimers();
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const manifest = deferred<Response>();
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=720p",
@@ -9632,7 +10304,7 @@ describe("WebviewPlayer", () => {
 
   it("keeps the optimized manifest preparation deadline fixed at 45 seconds", async () => {
     vi.useFakeTimers();
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-1/index.m3u8?quality=480p",
       timelineOffsetSeconds: 0,
@@ -9667,7 +10339,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("rejects an untrusted or noncanonical optimized manifest before fetching it", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example/yawf";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example/yawf";
     const request = vi.fn()
       .mockResolvedValueOnce({
         url: "https://provider.example/api/stream/session-1/index.m3u8?next=https://server.example",
@@ -9749,7 +10421,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("ignores a deferred optimized fetch from the previous same-URL revision", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const staleFetch = deferred<Response>();
     const request = vi.fn()
       .mockResolvedValueOnce({
@@ -9815,7 +10487,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("ignores deferred optimized manifest text after a same-URL revision change", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const manifestText = deferred<string>();
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/stale-text/index.m3u8",
@@ -9870,7 +10542,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("aborts an in-flight optimized manifest fetch when the player unmounts", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/unmount/index.m3u8",
       timelineOffsetSeconds: 0,
@@ -9998,7 +10670,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("publishes and seeks the full known timeline through Media Session for a partial stream", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const handlers = new Map<MediaSessionAction, MediaSessionActionHandler | null>();
     const setPositionState = vi.fn();
     const mediaSession = {
@@ -10062,7 +10734,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("uses the unknown-total EVENT offset for Media Session relative seeks", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const handlers = new Map<MediaSessionAction, MediaSessionActionHandler | null>();
     const setPositionState = vi.fn();
     const mediaSession = {
@@ -10128,7 +10800,7 @@ describe("WebviewPlayer", () => {
   });
 
   it("does not publish a partial local window as the Media Session total", () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const setPositionState = vi.fn();
     const mediaSession = {
       metadata: null,
@@ -11129,6 +11801,26 @@ describe("WebviewPlayer", () => {
       } finally { vi.useRealTimers(); }
     });
 
+    it("shows where a resumed film will start before its picture arrives", () => {
+      const view = render(<VideoPlayer url="https://x/resume.mp4" title="Slow" startPositionSeconds={243} onClose={() => {}} />);
+      expect(scrubBarMock.mock.calls.at(-1)?.[0].currentTime).toBe(243);
+      expect(document.querySelector(".player-time")).toHaveTextContent("4:03 /");
+      view.unmount();
+      // A few seconds are not resumed, so do not promise them.
+      render(<VideoPlayer url="https://x/start.mp4" title="Slow" startPositionSeconds={4} onClose={() => {}} />);
+      expect(scrubBarMock.mock.calls.at(-1)?.[0].currentTime).toBe(0);
+    });
+
+    it("keeps the Subtitles panel open when the same film swaps its reader", () => {
+      const view = render(<VideoPlayer url="https://x/first.mp4" title="Slow" onClose={() => {}} />);
+      fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+      expect(screen.getByTestId("captions-menu")).toBeInTheDocument();
+      view.rerender(<VideoPlayer url="https://x/second.mp4" title="Slow" onClose={() => {}} />);
+      expect(screen.getByTestId("captions-menu")).toBeInTheDocument();
+      view.rerender(<VideoPlayer url="https://x/other.mp4" title="Another film" onClose={() => {}} />);
+      expect(screen.queryByTestId("captions-menu")).toBeNull();
+    });
+
     it("keeps startup controls available without changing playing or paused intent", () => {
       vi.useFakeTimers();
       try {
@@ -11898,15 +12590,17 @@ describe("WebviewPlayer", () => {
       expect(video.paused).toBe(false);
     });
 
-    it.each(["ios", "android"] as const)("reveals the %s toolbar on a stationary touch release without a click", (layout) => {
-      // JSDOM cannot emit a trusted touch. Drive the native listeners directly;
-      // browser QA separately witnesses actual trusted events on the video.
+    // JSDOM cannot emit a trusted touch. Drive the native listeners directly;
+    // browser QA separately witnesses actual trusted events on the video.
+    function withTrustedTouch(layout: "ios" | "android", run: (f: ReturnType<typeof setup> & {
+      drive: (type: string, touches: unknown[], changedTouches?: unknown[]) => ReturnType<typeof vi.fn>;
+    }) => void) {
       const add = vi.spyOn(HTMLVideoElement.prototype, "addEventListener");
       const descriptor = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
       try {
-        const { video, play, pause } = setup(layout);
+        const f = setup(layout);
+        const { video } = f;
         Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => video });
-        const touch = { identifier: 7, clientX: 50, clientY: 50 };
         const drive = (type: string, touches: unknown[], changedTouches: unknown[] = []) => {
           const listener = add.mock.calls.find(([event], i) => event === type && add.mock.contexts[i] === video)?.[1];
           const preventDefault = vi.fn();
@@ -11917,6 +12611,17 @@ describe("WebviewPlayer", () => {
           });
           return preventDefault;
         };
+        run({ ...f, drive });
+      } finally {
+        add.mockRestore();
+        if (descriptor == null) Reflect.deleteProperty(document, "elementFromPoint");
+        else Object.defineProperty(document, "elementFromPoint", descriptor);
+      }
+    }
+
+    it.each(["ios", "android"] as const)("reveals the %s toolbar on a stationary touch release without a click", (layout) => {
+      withTrustedTouch(layout, ({ video, play, pause, drive }) => {
+        const touch = { identifier: 7, clientX: 50, clientY: 50 };
         drive("touchstart", [touch]);
         drive("touchmove", [{ ...touch, clientX: 65 }]);
         expect(drive("touchend", [], [touch])).not.toHaveBeenCalled();
@@ -11933,11 +12638,51 @@ describe("WebviewPlayer", () => {
         pointer(video, "pointerdown");
         fireEvent.click(video, { detail: 1, clientX: 50, clientY: 50 });
         expect(pause).toHaveBeenCalledTimes(1);
-      } finally {
-        add.mockRestore();
-        if (descriptor == null) Reflect.deleteProperty(document, "elementFromPoint");
-        else Object.defineProperty(document, "elementFromPoint", descriptor);
-      }
+      });
+    });
+
+    it("[hidden-double-tap] counts a touch that showed the toolbar without a click", () => {
+      withTrustedTouch("android", ({ video, pause, drive }) => {
+        const touch = { identifier: 7, clientX: 90, clientY: 50 };
+        drive("touchstart", [touch]);
+        expect(drive("touchend", [], [touch])).toHaveBeenCalledTimes(1);
+        act(() => vi.advanceTimersByTime(180));
+        pointer(video, "pointerdown");
+        fireEvent.click(video, { detail: 1, clientX: 90, clientY: 50 });
+        act(() => vi.advanceTimersByTime(400));
+        expect(video.currentTime).toBe(50);
+        expect(pause).not.toHaveBeenCalled();
+      });
+    });
+
+    const sideTap = (video: HTMLVideoElement, clientX: number) => {
+      pointer(video, "pointerdown");
+      pointer(video, "pointerup");
+      fireEvent.click(video, { detail: 1, clientX, clientY: 50 });
+    };
+
+    it.each([["ios", 90, 50], ["android", 10, 30]] as const)("[hidden-double-tap] jumps instead of pausing on %s", (layout, clientX, target) => {
+      const { video, play, pause } = setup(layout);
+      sideTap(video, clientX);
+      expect(document.querySelector(".player-bar")).toHaveClass("is-visible");
+      act(() => vi.advanceTimersByTime(180));
+      sideTap(video, clientX);
+      act(() => vi.advanceTimersByTime(400));
+      expect(video.currentTime).toBe(target);
+      expect(play).not.toHaveBeenCalled(); expect(pause).not.toHaveBeenCalled();
+    });
+
+    it("[hidden-double-tap] leaves one side tap on hidden controls without a delayed pause", () => {
+      const { video, pause } = setup();
+      sideTap(video, 90);
+      act(() => vi.advanceTimersByTime(400));
+      expect(document.querySelector(".player-bar")).toHaveClass("is-visible");
+      expect(pause).not.toHaveBeenCalled();
+      expect(video.currentTime).toBe(40);
+      sideTap(video, 90);
+      act(() => vi.advanceTimersByTime(400));
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(video.currentTime).toBe(40);
     });
 
     it("[legacy-touch-reveal] reveals instead of pausing when WebView omits pointer type", () => {
@@ -12056,6 +12801,31 @@ describe("WebviewPlayer", () => {
     expect(screen.queryByText("Buffering…")).toBeNull();
   });
 
+  it.each([
+    ["new pictures", 30, 0, false],
+    ["only dropped pictures", 30, 30, true],
+    ["a clock without pictures", 0, 0, true],
+  ] as const)("while the engine still says it waits, %s decide whether it is buffering", (_name, total, dropped, buffering) => {
+    render(<VideoPlayer url="https://x/movie.mp4" title="T" onClose={() => {}} />);
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    let time = 20;
+    let frames = { totalVideoFrames: 600, droppedVideoFrames: 0 };
+    Object.defineProperties(video, {
+      currentTime: { configurable: true, get: () => time, set: (value: number) => { time = value; } },
+      paused: { configurable: true, get: () => false },
+      readyState: { configurable: true, get: () => HTMLMediaElement.HAVE_CURRENT_DATA },
+      getVideoPlaybackQuality: { configurable: true, value: () => frames },
+    });
+    fireEvent(video, new Event("canplay"));
+    fireEvent(video, new Event("waiting"));
+    fireEvent(video, new Event("timeupdate"));
+    expect(screen.getByRole("status")).toHaveTextContent("Buffering");
+    time = 21.2;
+    frames = { totalVideoFrames: 600 + total, droppedVideoFrames: dropped };
+    fireEvent(video, new Event("timeupdate"));
+    expect(screen.queryByText("Buffering…") != null).toBe(buffering);
+  });
+
   it("surfaces startup recovery after a finite media-ready deadline", () => {
     vi.useFakeTimers();
     try {
@@ -12074,7 +12844,7 @@ describe("WebviewPlayer", () => {
 
   it("grants a trusted canonical server transcode a 45 second startup and manifest budget", async () => {
     vi.useFakeTimers();
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example/yawf";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example/yawf";
     render(
       <VideoPlayer
         url="https://server.example/yawf/api/stream/session-1/index.m3u8"
@@ -12099,7 +12869,7 @@ describe("WebviewPlayer", () => {
 
   it("keeps provider HLS on the 20 second startup budget despite a stream-shaped path", async () => {
     vi.useFakeTimers();
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example/yawf";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example/yawf";
     render(
       <VideoPlayer
         url="https://provider.example/api/stream/session-1/index.m3u8"
@@ -12135,6 +12905,49 @@ describe("WebviewPlayer", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    ["test stop casting", true],
+    ["test ended at the TV", false],
+  ])("carries on from the TV's place after %s", (button, playsOn) => {
+    isTauriMock.mockReturnValue(true);
+    deviceKindMock.mockReturnValue("android");
+    render(<VideoPlayer url="https://x/movie.mp4" title="T" onClose={() => {}} />);
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    let paused = false;
+    Object.defineProperties(video, {
+      currentTime: { configurable: true, value: 41.5, writable: true },
+      duration: { configurable: true, value: 300 },
+      paused: { configurable: true, get: () => paused },
+    });
+    const send = screen.getByText("test send to TV");
+    fireEvent.click(send);
+    expect(send.dataset.sent).toBe("41.5 https://x/movie.mp4");
+
+    fireEvent.click(screen.getByText("test suspend playback"));
+    paused = true;
+    expect(screen.getByText("Playing on the TV")).toBeInTheDocument();
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    play.mockClear();
+    fireEvent.click(screen.getByText(button));
+    expect(video.currentTime).toBe(91);
+    expect(play).toHaveBeenCalledTimes(playsOn ? 1 : 0);
+  });
+
+  it("gives a TV the address made for other players in Server Mode", () => {
+    isTauriMock.mockReturnValue(true);
+    render(
+      <VideoPlayer
+        url="https://server.example/api/stream/one"
+        externalPlaybackUrl="https://server.example/api/external-stream/one/key"
+        title="T"
+        onClose={() => {}}
+      />,
+    );
+    const send = screen.getByText("test send to TV");
+    fireEvent.click(send);
+    expect(send.dataset.sent).toMatch(/external-stream\/one\/key$/);
   });
 
   it("parks the startup deadline while cast suspension owns playback", async () => {
@@ -12356,7 +13169,7 @@ describe("WebviewPlayer", () => {
     });
 
     it("uses the full known timeline for a partial-stream number shortcut", async () => {
-      globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
       const request = vi.fn(async (_quality: string, position: number) => ({
         url: `https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=${position}`,
         timelineOffsetSeconds: position,
@@ -12392,7 +13205,7 @@ describe("WebviewPlayer", () => {
     });
 
     it("keeps in-window keyboard seeks local and requests a new partial window when crossed", async () => {
-      globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
       const request = vi.fn(async (_quality: string, position: number) => ({
         url: `https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=${position}`,
         timelineOffsetSeconds: position,
@@ -12437,8 +13250,94 @@ describe("WebviewPlayer", () => {
       expect(currentTime).toBe(11);
     });
 
+    describe("[far-jump] a jump past the prepared part", () => {
+      async function setupFarJump() {
+        globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+        const pending: Array<{ start: number; signal: AbortSignal; answer: (ok: boolean) => void }> = [];
+        vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+          const start = Number(new URL(String(input)).searchParams.get("start"));
+          const playlist = (status = 200) => new Response("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n", { status });
+          if (start === 0) return Promise.resolve(playlist());
+          return new Promise<Response>((resolve, reject) => {
+            const signal = init!.signal!;
+            signal.addEventListener("abort", () => reject(signal.reason));
+            pending.push({ start, signal, answer: (ok) => resolve(playlist(ok ? 200 : 500)) });
+          });
+        }));
+        render(
+          <VideoPlayer
+            url="https://server.example/api/stream/session-1/index.m3u8?quality=480p"
+            engine="webview-hls-transcode"
+            title="Example Movie"
+            serverOptimized={{
+              qualities: ["480p"],
+              loadSourceInfo: async () => ({ durationSeconds: 600 }),
+              request: async (_quality: string, position: number) => ({
+                url: `https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=${position}`,
+                timelineOffsetSeconds: position,
+                startPositionSeconds: 0,
+                quality: "480p" as const,
+              }),
+            }}
+            onClose={() => {}}
+          />,
+        );
+        const video = document.querySelector("video.player-video") as HTMLVideoElement;
+        Object.defineProperties(video, {
+          duration: { configurable: true, value: 12 },
+          currentTime: { configurable: true, value: 5, writable: true },
+        });
+        await waitFor(() => expect(screen.getByTestId("scrub-bar").getAttribute("data-duration")).toBe("600"));
+        const jump = async (key: string, count: number) => {
+          press(key);
+          await waitFor(() => expect(pending).toHaveLength(count));
+        };
+        return { video, pending, jump };
+      }
+
+      afterEach(() => vi.unstubAllGlobals());
+
+      it("says where it is going, and lets the newest jump win", async () => {
+        const { video, pending, jump } = await setupFarJump();
+        await jump("7", 1);
+        expect(screen.getByText("Jumping to 7:00…")).toBeInTheDocument();
+        expect(video.currentTime).toBe(5);
+
+        await jump("5", 2);
+        expect(pending.map((request) => [request.start, request.signal.aborted])).toEqual([[420, true], [300, false]]);
+        expect(screen.getByText("Jumping to 5:00…")).toBeInTheDocument();
+        expect(screen.queryByText(/7:00/)).toBeNull();
+
+        await jump("l", 3);
+        expect(pending[2]!.start).toBe(310);
+        await act(async () => pending[2]!.answer(true));
+        await waitFor(() => expect(document.querySelector("video.player-video")).not.toBe(video));
+        expect(screen.queryByText(/Jumping to/)).toBeNull();
+      });
+
+      it("drops a jump that is still being prepared when the viewer picks a ready part", async () => {
+        const { video, pending, jump } = await setupFarJump();
+        await jump("7", 1);
+        press("0");
+        expect(video.currentTime).toBe(0);
+        expect(pending[0]!.signal.aborted).toBe(true);
+        await waitFor(() => expect(screen.queryByText(/jump/i)).toBeNull());
+        expect(document.querySelector("video.player-video")).toBe(video);
+      });
+
+      it("says so when the server cannot prepare it, and allows another try", async () => {
+        const { video, pending, jump } = await setupFarJump();
+        await jump("7", 1);
+        await act(async () => pending[0]!.answer(false));
+        expect(await screen.findByText("Couldn't jump to 7:00. Try again.")).toBeInTheDocument();
+        expect(document.querySelector("video.player-video")).toBe(video);
+        await jump("7", 2);
+        expect(screen.getByText("Jumping to 7:00…")).toBeInTheDocument();
+      });
+    });
+
     it("uses the unknown-total EVENT offset for keyboard relative seeks", async () => {
-      globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
       const replacement = deferred<{
         url: string;
         timelineOffsetSeconds: number;
@@ -12500,6 +13399,26 @@ describe("WebviewPlayer", () => {
       press(" ", button);
       expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
       button.remove();
+    });
+
+    it("keeps seek and volume keys working after a player button is clicked", () => {
+      const { video } = setup(true);
+      video.currentTime = 20;
+      const forward = screen.getByRole("button", { name: "Forward 10 seconds" });
+      forward.focus();
+      const before = video.currentTime;
+      press("ArrowRight", forward);
+      expect(video.currentTime).toBeCloseTo(before + 5, 5);
+      video.volume = 0.5;
+      press("ArrowDown", forward);
+      expect(video.volume).toBeCloseTo(0.4, 5);
+      const play = vi.mocked(HTMLMediaElement.prototype.play);
+      const pause = vi.mocked(HTMLMediaElement.prototype.pause);
+      play.mockClear();
+      pause.mockClear();
+      press(" ", forward);
+      expect(play).not.toHaveBeenCalled();
+      expect(pause).not.toHaveBeenCalled();
     });
 
     it("isolates Playback settings from shortcuts and exposed video clicks", () => {
@@ -12651,7 +13570,7 @@ describe("local pause resume media ownership", () => {
   it.each(["desktop overlay", "desktop Space", "Android touch", "Android Space"])(
     "preserves the nonzero media clock and source through %s resume",
     async (route) => {
-      globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
       const android = route.startsWith("Android");
       deviceKindMock.mockReturnValue(android ? "android" : "mac");
       if (android) {
@@ -12764,6 +13683,53 @@ describe("local pause resume media ownership", () => {
 });
 
 describe("post-start webview stall recovery", () => {
+  function frozenMedia(readyState: number, bufferedEnd: number, paused = false) {
+    vi.useFakeTimers();
+    const refresh = vi.fn(async () => {});
+    render(<VideoPlayer title="Frozen start" url="https://x/film.mp4" refreshCurrentSource={refresh} onClose={() => {}} />);
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    const seeks: number[] = [];
+    let clock = 0.7;
+    const state = { paused, readyState, buffered: { length: 1, start: () => 0, end: () => bufferedEnd } };
+    for (const key of ["paused", "readyState", "buffered"] as const) {
+      Object.defineProperty(video, key, { configurable: true, get: () => state[key] });
+    }
+    Object.defineProperty(video, "currentTime", {
+      configurable: true, get: () => clock, set: (value: number) => { seeks.push(value); },
+    });
+    fireEvent.playing(video);
+    return { video, seeks, refresh, moveTo: (value: number) => { clock = value; fireEvent.timeUpdate(video); } };
+  }
+
+  it("nudges a loaded film whose clock never starts, twice at most, before starting over", async () => {
+    const f = frozenMedia(4, 60);
+    await act(async () => { await vi.advanceTimersByTimeAsync(FROZEN_CLOCK_NUDGE_MS); });
+    expect(f.seeks).toEqual([0.7]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(FROZEN_CLOCK_NUDGE_MS * 4); });
+    expect(f.seeks).toEqual([0.7, 0.7]);
+    expect(f.refresh).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(POST_START_STALL_TIMEOUT_MS); });
+    expect(f.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a moving film alone", async () => {
+    const f = frozenMedia(4, 60);
+    for (let i = 1; i <= 20; i += 1) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); f.moveTo(0.7 + i / 2); });
+    }
+    expect(f.seeks).toEqual([]);
+  });
+
+  it.each([
+    ["waits for data", 2, 60, false],
+    ["has almost nothing loaded", 4, 1.2, false],
+    ["is paused", 4, 60, true],
+  ] as const)("doesn't nudge a film that %s", async (_why, readyState, bufferedEnd, paused) => {
+    const f = frozenMedia(readyState, bufferedEnd, paused);
+    await act(async () => { await vi.advanceTimersByTimeAsync(FROZEN_CLOCK_NUDGE_MS * 3); });
+    expect(f.seeks).toEqual([]);
+  });
+
   function playingMedia(video: HTMLVideoElement) {
     // jsdom does not update readonly media state when playing is dispatched.
     const state = { paused: false, seeking: false, ended: false };
@@ -12879,7 +13845,7 @@ describe("post-start webview stall recovery", () => {
   it("does not clear a successor manual request when an older automatic request rejects", async () => {
     const f = await beginDeferredRecovery("automatic");
     deviceKindMock.mockReturnValue("ios");
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
     vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => init?.method === "HEAD"
       ? new Response(null, { status: 404 }) : new Response("#EXTM3U\n480p.m3u8?generation=transcode-new\n")));
@@ -13268,7 +14234,7 @@ describe("HLS source attach", () => {
     (HTMLMediaElement.prototype.canPlayType as ReturnType<typeof vi.fn>) = vi.fn(
       () => "",
     );
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example/yawf";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example/yawf";
     render(
       <VideoPlayer
         url="https://server.example/yawf/api/stream/session-1/index.m3u8"
@@ -13293,7 +14259,7 @@ describe("HLS source attach", () => {
     (HTMLMediaElement.prototype.canPlayType as ReturnType<typeof vi.fn>) = vi.fn(
       () => "",
     );
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example/yawf";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example/yawf";
     render(
       <VideoPlayer
         url="https://provider-cdn.example/api/stream/session-1/index.m3u8?next=/api/stream/"
@@ -13955,7 +14921,7 @@ describe("HLS source attach", () => {
       expect(screen.getByText("Playback interrupted")).toBeInTheDocument(),
     );
     expect(screen.getByRole("button", { name: "Retry playback" })).toBeInTheDocument();
-    expect(screen.queryByText("Opening in the bundled player")).toBeNull();
+    expect(screen.queryByText("Opening another player")).toBeNull();
   });
 });
 
@@ -14271,7 +15237,7 @@ describe("Built-in player (Tauri)", () => {
       screen.getByRole("button", { name: "open embedded external player" }),
     );
     await waitFor(() =>
-      expect(openInExternalPlayerMock).toHaveBeenCalledWith(target, undefined, undefined),
+      expect(openInExternalPlayerMock).toHaveBeenCalledWith(target, undefined, undefined, 0),
     );
     expect(await screen.findByTestId("embedded-external-status")).toHaveTextContent(
       "VLC hand-off",
@@ -14309,7 +15275,53 @@ describe("Built-in player (Tauri)", () => {
     />);
     await userEvent.click(screen.getByRole("button", { name: "Playback settings" }));
     await userEvent.click(screen.getByRole("button", { name: /^Open in external player/ }));
-    await waitFor(() => expect(openInExternalPlayerMock).toHaveBeenCalledWith(target, undefined, undefined));
+    await waitFor(() => expect(openInExternalPlayerMock).toHaveBeenCalledWith(target, undefined, undefined, 0));
+  });
+
+  it.each([
+    // The other player opens the whole film.
+    ["the film's own address", "https://server.example/api/external-stream/s/code", 84],
+    // It opens the converted stream, whose clock starts at 60 seconds.
+    ["the converted stream", undefined, 24],
+  ])("tells another desktop player where to start in %s", async (_what, externalPlaybackUrl, start) => {
+    isTauriMock.mockReturnValue(true);
+    render(<VideoPlayer
+      url="https://server.example/api/stream/s/transcode/index.m3u8"
+      externalPlaybackUrl={externalPlaybackUrl}
+      timelineOffsetSeconds={60}
+      startPositionSeconds={24}
+      engine="webview-hls-transcode"
+      title="T"
+      onClose={() => {}}
+    />);
+    await userEvent.click(screen.getByRole("button", { name: "Playback settings" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Open in external player/ }));
+    await waitFor(() => expect(openInExternalPlayerMock).toHaveBeenCalled());
+    expect(openInExternalPlayerMock.mock.calls[0]?.[3]).toBe(start);
+  });
+
+  it.each([
+    ["pauses here once another desktop player has opened", true],
+    ["keeps playing and says what to install when no desktop player opens", false],
+  ] as const)("%s", async (_what, opens) => {
+    isTauriMock.mockReturnValue(true);
+    const native = deferred<string>();
+    openInExternalPlayerMock.mockReturnValue(native.promise);
+    render(<VideoPlayer url="https://x/movie.mp4" engine="webview-direct" title="T" onClose={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "Playback settings" }));
+    const pause = vi.mocked(HTMLMediaElement.prototype.pause);
+    pause.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: /^Open in external player/ }));
+    expect(pause).not.toHaveBeenCalled();
+    await act(async () => {
+      if (opens) native.resolve("Opened in mpv");
+      else native.reject("No such file or directory (os error 2)");
+      await native.promise.catch(() => {});
+    });
+    expect(pause).toHaveBeenCalledTimes(opens ? 1 : 0);
+    expect(screen.getByText(opens
+      ? "Opened in mpv"
+      : "No other player could be opened. Install VLC, IINA or mpv, then try again.")).toBeInTheDocument();
   });
 
   it("uses the cookie-free capability, not the protected URL, when desktop mpv fallback opens an external app", async () => {
@@ -14329,7 +15341,7 @@ describe("Built-in player (Tauri)", () => {
     await waitFor(() => expect(playWithMpvMock).toHaveBeenCalledWith(
       "https://server.example/api/stream/session-1", authorization,
     ));
-    await waitFor(() => expect(openInExternalPlayerMock).toHaveBeenCalledWith(target, undefined, undefined));
+    await waitFor(() => expect(openInExternalPlayerMock).toHaveBeenCalledWith(target, undefined, undefined, 0));
   });
 
   it("respects the unavailable capability fence when desktop mpv fails", async () => {
@@ -14398,7 +15410,19 @@ describe("Built-in player (Tauri)", () => {
     await waitFor(() => expect(playWithMpvMock).toHaveBeenCalled());
   });
 
-  it.each(["windows", "linux"] as const)(
+  it("never opens mpv in the window on Linux, where it would hide the buttons", async () => {
+    isTauriMock.mockReturnValue(true);
+    deviceKindMock.mockReturnValue("linux");
+    playWithMpvMock.mockResolvedValue({ embedded: false, status: "ok" });
+    render(
+      <VideoPlayer url="https://x/movie.mkv" title="T" onClose={() => {}} useBuiltInPlayer />,
+    );
+    expect(screen.queryByTestId("embedded-player")).toBeNull();
+    await waitFor(() => expect(playWithMpvMock).toHaveBeenCalled());
+    deviceKindMock.mockReturnValue("mac");
+  });
+
+  it.each(["windows"] as const)(
     "uses the in-window player on %s when built-in is on (mpv wid-embed)",
     async (platform) => {
       isTauriMock.mockReturnValue(true);
@@ -14481,7 +15505,7 @@ describe("ExternalPanel (Tauri)", () => {
         useBuiltInPlayer={false}
       />,
     );
-    expect(screen.getByText("Opening in the bundled player")).toBeInTheDocument();
+    expect(screen.getByText("Opening another player")).toBeInTheDocument();
     await waitFor(() =>
       expect(playWithMpvMock).toHaveBeenCalledWith(
         "https://x/movie.mkv",
@@ -14540,11 +15564,27 @@ describe("ExternalPanel (Tauri)", () => {
         "https://x/movie.mkv",
         undefined,
         authorization,
+        0,
       ),
     );
     await waitFor(() =>
       expect(screen.getByText("Opened in VLC")).toBeInTheDocument(),
     );
+    expect(screen.getByText("Playing in another player")).toBeInTheDocument();
+    openInExternalPlayerMock.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Open it again" }));
+    expect(openInExternalPlayerMock).toHaveBeenCalledOnce();
+  });
+
+  it("does not show the system's wording when no player is there", async () => {
+    isTauriMock.mockReturnValue(true);
+    playWithMpvMock.mockRejectedValue("mpv sidecar not bundled: not found");
+    openInExternalPlayerMock.mockRejectedValue("No such file or directory (os error 2)");
+    render(
+      <VideoPlayer url="https://x/movie.mkv" title="T" onClose={() => {}} useBuiltInPlayer={false} />,
+    );
+    expect(await screen.findByText(/Install VLC, IINA or mpv/)).toBeInTheDocument();
+    expect(screen.queryByText(/os error/)).toBeNull();
   });
 
   it("surfaces an error when both mpv and the VLC fallback fail", async () => {
@@ -14565,7 +15605,7 @@ describe("ExternalPanel (Tauri)", () => {
       ),
     );
     expect(screen.getByText("Could not open a player")).toBeInTheDocument();
-    expect(screen.queryByText("Opening in the bundled player")).toBeNull();
+    expect(screen.queryByText("Opening another player")).toBeNull();
     expect(screen.getByRole("button", { name: "Try external player again" })).toBeInTheDocument();
   });
 
@@ -14674,6 +15714,22 @@ describe("Up next overlay", () => {
     fireEvent(video, new Event("ended"));
     expect(screen.getByText("Up next")).toBeInTheDocument();
     expect(screen.getByText("S2 E6")).toBeInTheDocument();
+  });
+
+  it("takes the middle of a touch screen from the player buttons until dismissed", () => {
+    deviceKindMock.mockReturnValue("ios");
+    try {
+      const { video } = renderEnded();
+      const transport = document.querySelector(".player-touch-transport")!;
+      expect(transport).toHaveClass("is-visible");
+      fireEvent(video, new Event("ended"));
+      expect(transport).not.toHaveClass("is-visible");
+      expect(transport).toHaveAttribute("aria-hidden", "true");
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(transport).toHaveClass("is-visible");
+    } finally {
+      deviceKindMock.mockReturnValue("mac");
+    }
   });
 
   it("renders no card when upNext is null (movies / finale / setting off)", () => {
@@ -14979,6 +16035,16 @@ describe("embedded caption controls", () => {
     expect(button("Off")).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("names a film's own subtitles by language when the file only gives a code", () => {
+    render(<VideoPlayer url="https://x/film.mp4" title="T" onClose={() => {}} />);
+    const list = video().textTracks as unknown as ReturnType<typeof eventedCaptionList>;
+    act(() => { list.add("en", "en"); list.add("", "fr"); list.add("Director's commentary", "de"); list.add("und", "und"); });
+    open();
+    for (const name of ["English", "French", "Director's commentary", "Embedded subtitles"]) {
+      expect(button(name)).toHaveAttribute("aria-pressed", "false");
+    }
+  });
+
   it("makes HLS Off, embedded, and downloaded choices mutually exclusive, including late default tracks", async () => {
     subsState.tracks = [{ id: "download", label: "Downloaded English", language: "en", vttUrl: "blob:captions" }];
     render(<VideoPlayer url="https://x/captions.m3u8" title="T" onClose={() => {}} />);
@@ -15115,6 +16181,90 @@ describe("embedded caption controls", () => {
     act(() => { list.dispatchEvent(new Event("change")); });
     expect(french.mode).toBe("disabled");
     expect(button("Off")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("saves the chosen subtitle language with progress so it is restored next time", async () => {
+    // The web player read a remembered subtitle choice but never saved one,
+    // so "Remember audio and subtitle choices per title" only kept audio.
+    const onProgress = vi.fn();
+    render(<VideoPlayer url="https://x/captions.m3u8" title="T" onProgress={onProgress} onClose={() => {}} />);
+    await waitFor(() => expect(hlsInstances).toHaveLength(1));
+    const hls = hlsInstances[0]!;
+    act(() => { hls.subtitleTracks = [{ name: "French", lang: "fr" }]; hls.emit("subtitleTracksUpdated"); });
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    Object.defineProperty(video, "duration", { configurable: true, value: 100 });
+    // Progress reports are throttled to one per five seconds.
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    fireEvent.timeUpdate(video);
+    expect(onProgress).toHaveBeenCalled();
+    expect(onProgress.mock.lastCall?.[2]).not.toHaveProperty("preferredSubId");
+    open();
+    fireEvent.click(button("French"));
+    now += 6000;
+    fireEvent.timeUpdate(video);
+    expect(onProgress.mock.lastCall?.[2]).toEqual(expect.objectContaining({ preferredSubId: "fr" }));
+  });
+
+  it("restores a remembered track that has no language by its saved name", async () => {
+    // Server Optimized subtitle renditions carry no LANGUAGE and are named
+    // "subtitle_0", so that name is what gets saved and must restore.
+    render(<VideoPlayer url="https://x/captions.m3u8" title="T" savedPrefs={{ preferredSubId: "subtitle_0" }} onClose={() => {}} />);
+    await waitFor(() => expect(hlsInstances).toHaveLength(1));
+    const hls = hlsInstances[0]!;
+    act(() => { hls.subtitleTracks = [{ name: "subtitle_0" }]; hls.emit("subtitleTracksUpdated"); });
+    expect(hls.subtitleTrack).toBe(0);
+    expect(hls.subtitleDisplay).toBe(true);
+    open();
+    expect(button("Embedded subtitles")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it.each([
+    // Saved against an older server, played from a newer one.
+    ["subtitle_0", "Embedded subtitles"],
+    // Saved against a newer server, played from an older one.
+    ["Embedded subtitles", "subtitle_0"],
+  ])("restores a remembered embedded track saved as %s when the server names it %s", async (saved, served) => {
+    render(<VideoPlayer url="https://x/captions.m3u8" title="T" savedPrefs={{ preferredSubId: saved }} onClose={() => {}} />);
+    await waitFor(() => expect(hlsInstances).toHaveLength(1));
+    const hls = hlsInstances[0]!;
+    act(() => { hls.subtitleTracks = [{ name: served }]; hls.emit("subtitleTracksUpdated"); });
+    expect(hls.subtitleTrack).toBe(0);
+    expect(hls.subtitleDisplay).toBe(true);
+    open();
+    expect(button("Embedded subtitles")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it.each([
+    // The viewer turned subtitles on, then a seek built a new reader.
+    ["subtitle_0", "no", "Embedded subtitles"],
+    // The viewer turned them off, against a saved per-title choice.
+    ["no", "subtitle_0", "Off"],
+  ])("keeps this session's subtitle choice (%s) on a replacement reader, ahead of saved %s", async (carried, saved, pressed) => {
+    render(<VideoPlayer url="https://x/captions.m3u8" title="T" savedPrefs={{ preferredSubId: saved }}
+      initialHandoffState={{ paused: false, volume: 1, muted: false, playbackRate: 1, subtitlePreference: carried }}
+      onClose={() => {}} />);
+    await waitFor(() => expect(hlsInstances).toHaveLength(1));
+    const hls = hlsInstances[0]!;
+    act(() => { hls.subtitleTracks = [{ name: "subtitle_0" }]; hls.emit("subtitleTracksUpdated"); });
+    expect(hls.subtitleDisplay).toBe(carried !== "no");
+    open();
+    expect(button(pressed)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("saves Off as the remembered subtitle choice", async () => {
+    const onProgress = vi.fn();
+    render(<VideoPlayer url="https://x/captions.m3u8" title="T" savedPrefs={{ preferredSubId: "fr" }} onProgress={onProgress} onClose={() => {}} />);
+    await waitFor(() => expect(hlsInstances).toHaveLength(1));
+    const hls = hlsInstances[0]!;
+    act(() => { hls.subtitleTracks = [{ name: "French", lang: "fr" }]; hls.emit("subtitleTracksUpdated"); });
+    expect(hls.subtitleTrack).toBe(0);
+    open();
+    fireEvent.click(button("Off"));
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    Object.defineProperty(video, "duration", { configurable: true, value: 100 });
+    fireEvent.timeUpdate(video);
+    expect(onProgress.mock.lastCall?.[2]).toEqual(expect.objectContaining({ preferredSubId: "no" }));
   });
 
   it("keeps remembered Off ahead of the preferred language on HLS default-selection events", async () => {
@@ -15670,7 +16820,7 @@ describe("server generation HEAD retention", () => {
   it("prepares once before native attach and retains the paused exact generation every 30 seconds", async () => {
     vi.useFakeTimers();
     deviceKindMock.mockReturnValue("ios");
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     (HTMLMediaElement.prototype.canPlayType as ReturnType<typeof vi.fn>).mockReturnValue("probably");
     const prepared = deferred<Response>();
     const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
@@ -15695,7 +16845,7 @@ describe("server generation HEAD retention", () => {
   function setupNative() {
     vi.useFakeTimers();
     deviceKindMock.mockReturnValue("ios");
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     (HTMLMediaElement.prototype.canPlayType as ReturnType<typeof vi.fn>).mockReturnValue("probably");
   }
   it("reports failed automatic expiry resolution and keeps manual Retry from restoring an old URL", async () => {
@@ -15721,6 +16871,30 @@ describe("server generation HEAD retention", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
     expect(refresh).toHaveBeenLastCalledWith(53.25, { paused: true, volume: 0.4, muted: true, playbackRate: 1.25, audioPreference: null }, expect.any(Function));
     expect(fetcher.mock.calls.filter(([, init]) => init?.method !== "HEAD")).toHaveLength(1);
+  });
+  it("hands the viewer's subtitle choice to the fresh stream that replaces an expired one", async () => {
+    setupNative();
+    captionMenuMode.actual = true;
+    const lists = new WeakMap<HTMLMediaElement, ReturnType<typeof eventedCaptionList>>();
+    vi.spyOn(HTMLMediaElement.prototype, "textTracks", "get").mockImplementation(function (this: HTMLMediaElement) {
+      let list = lists.get(this);
+      if (list == null) { list = eventedCaptionList(); lists.set(this, list); }
+      return list as unknown as TextTrackList;
+    });
+    let heads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === "HEAD" ? new Response(null, { status: ++heads === 1 ? 200 : 404 }) : new Response(manifest)));
+    const refresh = vi.fn(async () => {});
+    render(<VideoPlayer url={master} engine="webview-hls-transcode" title="Lease" serverOptimized={optimized} refreshCurrentSource={refresh} onClose={() => {}} />);
+    await flushLease();
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    act(() => { (video.textTracks as unknown as ReturnType<typeof eventedCaptionList>).add("English", "en"); });
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Subtitles" })).getByRole("button", { name: "English" }));
+    expect(video.textTracks[0]!.mode).toBe("showing");
+    fireEvent.canPlay(video);
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(expect.any(Number), expect.objectContaining({ subtitlePreference: "en" }), expect.any(Function));
   });
   it("does not offer old-URL Retry when an expired owner has no fresh resolver", async () => {
     setupNative();
@@ -15855,7 +17029,7 @@ describe("server generation HEAD retention", () => {
 
   it("binds hls.js initial attachment to the actual prepared child without forcing native capabilities", async () => {
     vi.useFakeTimers();
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
       init?.method === "HEAD" ? new Response(null) : new Response(manifest));
     vi.stubGlobal("fetch", fetcher);
@@ -16008,7 +17182,7 @@ describe("server generation HEAD retention", () => {
   });
   it.each(["media", "network"])("keeps retention alive through hls.js %s recovery despite a raw media error", async (kind) => {
     vi.useFakeTimers();
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
       init?.method === "HEAD" ? new Response(null) : new Response(manifest));
     vi.stubGlobal("fetch", fetcher);
@@ -16029,7 +17203,7 @@ describe("server generation HEAD retention", () => {
   });
   it("aborts retention when hls.js exhausts its actual fatal recovery decision", async () => {
     vi.useFakeTimers();
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const pendingHead = deferred<Response>(); let heads = 0;
     const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === "HEAD"
       ? ++heads === 1 ? Promise.resolve(new Response(null)) : pendingHead.promise
@@ -16135,7 +17309,7 @@ describe("mobile usability presentation and pinned settings", () => {
   }
 
   it("retains actual presentation controls and video style across quality replacements and fallback", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async (quality: ServerTranscodeQuality) => ({
       url: `https://server.example/api/stream/session-1/index.m3u8?quality=${quality}`,
       timelineOffsetSeconds: 0, startPositionSeconds: 0, quality,
@@ -16162,7 +17336,7 @@ describe("mobile usability presentation and pinned settings", () => {
   });
 
   it("retains presentation values and styles when manual audio replaces the video child", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/session-audio/index.m3u8?quality=480p&audio=1",
       timelineOffsetSeconds: 0, startPositionSeconds: 0, quality: "480p" as const, audioTrack: 1,
@@ -16247,7 +17421,7 @@ describe("explicit Device Original audio intent", () => {
   async function setupMode(chooseOriginal = true) {
     deviceKindMock.mockReturnValue("ios");
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => new Response("#EXTM3U\n", {
       headers: { "x-yawf-transcode-audio": new URL(String(input)).searchParams.get("audio") ?? "0" },
     })));
@@ -16285,6 +17459,34 @@ describe("explicit Device Original audio intent", () => {
     const original = document.querySelector("video.player-video") as HTMLVideoElement;
     return { props, view, request, original, onProgress };
   }
+
+  it.each([
+    ["still counts", true, false],
+    ["has expired", false, true],
+  ] as const)("on iPhone, a quality change while the tap %s", async (_when, isActive, kept) => {
+    deviceKindMock.mockReturnValue("ios");
+    vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n", { headers: { "x-yawf-transcode-audio": "0" } })));
+    Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive } });
+    const request = vi.fn(async (quality: ServerTranscodeQuality, absolute: number, audioTrack?: number) => ({
+      url: `https://server.example/api/stream/mode-generation/index.m3u8?quality=${quality}&start=${absolute}&audio=${audioTrack ?? 0}`,
+      timelineOffsetSeconds: absolute, startPositionSeconds: 0, quality, audioTrack,
+    }));
+    render(<VideoPlayer url={originalUrl} title="Slow change" startPositionSeconds={position}
+      initialHandoffState={{ paused: false, volume: 1, muted: false, playbackRate: 1 }}
+      serverOptimized={{ qualities: ["480p"], loadSourceInfo: async () => ({ durationSeconds: 180, tracks: [tracks[0]!] }), request }}
+      onClose={() => {}} />);
+    const original = document.querySelector("video.player-video") as HTMLVideoElement;
+    readyMode(original);
+    Object.defineProperty(original, "paused", { configurable: true, value: false });
+    fireEvent.play(original); fireEvent.playing(original);
+    await settleMode(); await settingsMode();
+    fireEvent.click(screen.getByRole("button", { name: "480p" }));
+    await waitFor(() => expect((document.querySelector("video.player-video") as HTMLVideoElement).src).toContain("quality=480p"));
+    expect(document.querySelector("video.player-video") === original).toBe(kept);
+    Reflect.deleteProperty(navigator, "userActivation");
+  });
 
   it("honors manual Japanese then quality then Original instead of automatically replacing Original again", async () => {
     vi.useFakeTimers();
@@ -16343,6 +17545,10 @@ describe("explicit Device Original audio intent", () => {
       expect(request).toHaveBeenCalledTimes(3);
       expect(request).toHaveBeenLastCalledWith(expectedQuality, position, 4);
       const renewed = document.querySelector("video.player-video") as HTMLVideoElement;
+      // The element is kept, and a browser restarts its clock for new media.
+      renewed.currentTime = 0;
+      Object.defineProperty(renewed, "currentSrc", { configurable: true, value: renewed.src });
+      fireEvent.loadStart(renewed);
       readyMode(renewed, position); await settleMode();
       expect(renewed.currentTime).toBeCloseTo(0, 6);
       expect(renewed.volume).toBe(0.35); expect(renewed.muted).toBe(true); expect(renewed.playbackRate).toBe(1.25);
@@ -16401,7 +17607,7 @@ describe("matching-audio retained quality93", () => {
   async function setupQuality93(language: "eng" | "jpn" = "eng", outcome: "ready" | "failed" | "pending" = "ready") {
     deviceKindMock.mockReturnValue("ios");
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const states = new WeakMap<HTMLVideoElement, { time: number; paused: boolean }>();
     const plays: Array<{ time: number | null; src: string }> = [];
     vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(function (this: HTMLVideoElement) {
@@ -16580,7 +17786,7 @@ describe("Original pending-generation cancellation contract", () => {
     embeddedModeIntentObserver.props.length = 0;
     const pending = deferred<Response>();
     const fetcher = vi.fn(() => pending.promise);
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     vi.stubGlobal("fetch", fetcher);
     const request = vi.fn(async () => ({
       url: "https://server.example/api/stream/late-mode/index.m3u8",
@@ -16611,7 +17817,7 @@ describe("Original pending-generation cancellation contract", () => {
     embeddedModeIntentObserver.props.length = 0;
     const pending = deferred<Response>();
     const fetcher = vi.fn(() => pending.promise);
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     vi.stubGlobal("fetch", fetcher);
     const props = { title: "New owner mode", engine: "native-mpv" as const, serverOptimized: { qualities: ["480p"] as ServerTranscodeQuality[], request: vi.fn(async () => ({ url: "https://server.example/api/stream/new-mode/index.m3u8", timelineOffsetSeconds: 0, startPositionSeconds: 0, quality: "480p" as const })) }, onClose: vi.fn() };
     try {
@@ -16826,7 +18032,7 @@ describe("physical HTML media retirement", () => {
   });
 
   it("keeps the live original resource while replacement preparation is pending and rejected", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const preparation = deferred<never>(); const request = vi.fn(() => preparation.promise);
     const view = render(<VideoPlayer url="https://server.example/api/stream/original.mp4" title="Rejected replacement"
       serverOptimized={{ qualities: ["480p"], request }} onClose={() => {}} />);
@@ -17029,7 +18235,7 @@ describe("mobile background playback lifecycle", () => {
     return state;
   }
   function leaseFetch(status: number) {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
     let expired = false;
     const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
@@ -18000,7 +19206,7 @@ describe("terminal post-start source recovery", () => {
   });
 
   it.each([false, true])("[unknown-partial-eos] refreshes verified EVENT EOF without completion, owned paused=%s", async (paused) => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n480p.m3u8?generation=transcode-unknown\n")));
     const refresh = vi.fn(async () => {}), ended = vi.fn(), next = vi.fn();
@@ -18021,7 +19227,7 @@ describe("terminal post-start source recovery", () => {
   });
 
   it("[unknown-partial-budget] refuses another EVENT EOF before a successor earns60s and keeps explicit Retry", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n480p.m3u8?generation=transcode-unknown\n")));
     const refresh = vi.fn(async () => {}), ended = vi.fn(), next = vi.fn();
@@ -18070,7 +19276,7 @@ describe("terminal post-start source recovery", () => {
   });
 
   it.each([false, true])("[terminal-eos] refreshes a partial optimized end without completion or losing owned paused=%s", async (paused) => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n480p.m3u8?generation=transcode-terminal\n")));
     const refresh = vi.fn(async () => {}), request = vi.fn(), onEnded = vi.fn(), onNext = vi.fn();
@@ -18091,7 +19297,7 @@ describe("terminal post-start source recovery", () => {
 
   it("[terminal-duplicate] coalesces synchronous terminal errors and EOS while the fresh resolver is pending", async () => {
     deviceKindMock.mockReturnValue("ios");
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n480p.m3u8?generation=transcode-terminal\n")));
     const pending = deferred<void>(), refresh = vi.fn(() => pending.promise);
@@ -18200,7 +19406,7 @@ describe("terminal post-start source recovery", () => {
   });
 
   it("[terminal-controls] does not fresh-resolve an unknown partial EOS before verified progress", async () => {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n480p.m3u8?generation=transcode-terminal\n")));
     const refresh = vi.fn(async () => {}), ended = vi.fn();
@@ -18416,7 +19622,7 @@ describe("terminal post-start source recovery", () => {
         configurable: true, value: { getInsets: vi.fn() },
       });
     }
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const original = trusted ? "https://server.example/api/stream/session-1" : "https://other.example/api/stream/session-1";
     const compatible = "https://server.example/api/stream/session-1/index.m3u8?quality=480p";
     const request = vi.fn(async (_quality: string, position: number) => ({
@@ -18510,7 +19716,7 @@ describe("terminal post-start source recovery", () => {
   it.each([false, true])("[terminal-controls] leaves normal completion and auto-advance intact for partial=%s", async (partial) => {
     const refresh = vi.fn(async () => {}), ended = vi.fn(), next = vi.fn();
     if (partial) {
-      globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+      globalThis.__YAWF_SERVER_URL__ = "https://server.example";
       vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
       vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n480p.m3u8?generation=transcode-terminal\n")));
     }
@@ -19046,7 +20252,7 @@ describe("existing HTML reader foreground ownership90", () => {
     const f = await setupForegroundIdle92(60, 660, options.hlsJs);
     const oldListeners = listeners.filter(entry => entry.target === f.video);
     const oldHls = hlsInstances.at(-1);
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const states = new WeakMap<HTMLVideoElement, typeof f.state>([[f.video, f.state]]);
     const permitted = new WeakSet<HTMLVideoElement>([f.video]);
     const attempts: Array<{ video: HTMLVideoElement; position: number; permitted: boolean }> = [];
@@ -19536,7 +20742,7 @@ describe("automatic starvation95 adaptation", () => {
     currentAudio?: number; currentManifest?: string; currentHeaders?: Record<string, string>;
     attestedDefaultAudio?: number;
   } = {}) {
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     if (options.iosCompatibilityHls) enableIosCompatibilityHls106();
     const manifest = deferred<Response>();
     let leaseExpired = false;
@@ -20565,7 +21771,7 @@ describe("automatic starvation95 adaptation", () => {
 
   it("[manual-snapshot] preserves no-state native automatic-default compatibility", async () => {
     vi.useFakeTimers(); isTauriMock.mockReturnValue(true);
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const request = vi.fn(async (quality: ServerTranscodeQuality, position: number) => ({
       url: `https://server.example/api/stream/default-native/index.m3u8?quality=${quality}&start=${position}`,
       timelineOffsetSeconds: position, startPositionSeconds: 0, quality,
@@ -21238,9 +22444,9 @@ describe("owned server HLS recovery release117", () => {
   async function flush117() { await act(async () => { for (let n = 0; n < 15; n++) await Promise.resolve(); }); }
   beforeEach(() => { stallRecoveryObserver.enabled = true; stallRecoveryObserver.callbacks = []; });
   afterEach(() => { stallRecoveryObserver.enabled = false; stallRecoveryObserver.callbacks = []; });
-  async function setup117(hlsJs = false, url = master117) {
+  async function setup117(hlsJs = false, url = master117, externalPlaybackUrl?: null) {
     vi.useFakeTimers(); deviceKindMock.mockReturnValue(hlsJs ? "desktop" : "ios");
-    globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     (HTMLMediaElement.prototype.canPlayType as ReturnType<typeof vi.fn>).mockReturnValue(hlsJs ? "" : "probably");
     const { setCsrfToken } = await import("../lib/serverSession"); setCsrfToken("synthetic-csrf117");
     const fresh = deferred<void>(), released = deferred<Response>(); let warmed = 0; let live = 1; let maximum = 1;
@@ -21250,7 +22456,7 @@ describe("owned server HLS recovery release117", () => {
     });
     const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === "POST" ? released.promise.then(response => { if (response.ok) live = 0; return response; }) : Promise.resolve(init?.method === "HEAD" ? new Response(null) : new Response(manifest117)));
     vi.stubGlobal("fetch", fetcher);
-    const props = { url, engine: "webview-hls-transcode" as const, title: "Owned recovery117", serverOptimized: { qualities: ["480p"] as const, request: vi.fn() }, refreshCurrentSource: refresh, onClose: vi.fn() };
+    const props = { url, externalPlaybackUrl, engine: "webview-hls-transcode" as const, title: "Owned recovery117", serverOptimized: { qualities: ["480p"] as const, request: vi.fn() }, refreshCurrentSource: refresh, onClose: vi.fn() };
     const view = render(<VideoPlayer {...props} />); await flush117();
     const video = document.querySelector("video.player-video") as HTMLVideoElement;
     const recover = stallRecoveryObserver.callbacks.at(-1)!; expect(recover).toBeDefined();
@@ -21295,6 +22501,35 @@ describe("owned server HLS recovery release117", () => {
     f.fresh.resolve(); await flush117(); expect(await f.task()).toBe(false);
     expect(f.fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false); expect(f.warmed()).toBe(0);
     if (stale === "video") parent.appendChild(f.video);
+  });
+  it("stops the server's conversion when the film is closed or another one starts, but not for a retry of the same stream", async () => {
+    const f = await setup117(false, master117, null);
+    const closed = () => f.fetcher.mock.calls.filter(([, init]) => init?.method === "POST").map(([to, init]) => [String(to), init!.body]);
+    f.view.rerender(<VideoPlayer {...f.props} sourceRevision={2} />); await flush117(); expect(closed()).toEqual([]);
+    f.view.rerender(<VideoPlayer {...f.props} url={master117.replace("recovery117", "next117")} />); await flush117();
+    expect(closed()).toEqual([["https://server.example/api/stream/recovery117/transcode/release", '{"generation":"transcode-owned117","closed":true}']]);
+    f.view.unmount(); await flush117();
+    expect(closed().map(([to]) => to)).toEqual(["recovery117", "next117"].map((id) => `https://server.example/api/stream/${id}/transcode/release`));
+  });
+  it("stops the conversion once when the tab is reloaded or closed, but not when the browser keeps the page", async () => {
+    const f = await setup117(false, master117, null);
+    const closed = () => f.fetcher.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => [init!.body, init!.keepalive]);
+    const leave = (persisted: boolean) => act(async () => { window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted })); });
+    await leave(true); await flush117(); expect(closed()).toEqual([]);
+    await act(async () => { window.dispatchEvent(new Event("pageshow")); });
+    await leave(false); await flush117();
+    expect(closed()).toEqual([['{"generation":"transcode-owned117","closed":true}', true]]);
+    f.view.unmount(); await flush117(); expect(closed()).toHaveLength(1);
+  });
+  it("keeps a conversion that a receiver may be reading from the same address", async () => {
+    const f = await setup117(); f.view.unmount(); await flush117();
+    expect(f.fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  });
+  it("doesn't stop a conversion twice after recovery already did", async () => {
+    const f = await setup117(false, master117, null); f.start(); f.fresh.resolve(); await flush117();
+    f.released.resolve(new Response('{"ok":true}', { headers: { "content-type": "application/json" } })); await flush117(); expect(await f.task()).toBe(true);
+    f.view.unmount(); await flush117();
+    expect(f.fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
   });
   it("[release117-provider] provider HLS has no cleanup hook or generation mutation", async () => {
     const f = await setup117(false, "https://provider.example/list.m3u8"); f.start(); await flush117();

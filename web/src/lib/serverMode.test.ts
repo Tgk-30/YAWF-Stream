@@ -6,12 +6,12 @@ import {
   saveServerURL,
 } from "./serverMode";
 
-const SERVER_URL_STORAGE_KEY = "debridstreamer.server.url";
+const SERVER_URL_STORAGE_KEY = "yawf-stream.server.url";
 const g = globalThis as Record<
   string,
   unknown
 > & {
-  __DEBRIDSTREAMER_SERVER_MODE_ENV__?: Record<string, string>;
+  __YAWF_SERVER_MODE_ENV__?: Record<string, string>;
 };
 
 // A simple in-memory localStorage stand-in so we exercise the real string logic
@@ -32,15 +32,15 @@ function makeLocalStorage(initial: Record<string, string> = {}) {
 
 describe("serverMode", () => {
   beforeEach(() => {
-    delete g.__DEBRIDSTREAMER_SERVER_URL__;
-    delete g.__DEBRIDSTREAMER_SERVER_MODE_ENV__;
+    delete g.__YAWF_SERVER_URL__;
+    delete g.__YAWF_SERVER_MODE_ENV__;
     delete g.localStorage;
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    delete g.__DEBRIDSTREAMER_SERVER_URL__;
-    delete g.__DEBRIDSTREAMER_SERVER_MODE_ENV__;
+    delete g.__YAWF_SERVER_URL__;
+    delete g.__YAWF_SERVER_MODE_ENV__;
     delete g.localStorage;
   });
 
@@ -54,18 +54,39 @@ describe("serverMode", () => {
       expect(configuredServerURL()).toBeNull();
     });
 
-    it("uses VITE_DEBRIDSTREAMER_SERVER_URL when set", () => {
-      g.__DEBRIDSTREAMER_SERVER_MODE_ENV__ = {
+    it("uses VITE_YAWF_SERVER_URL when set", () => {
+      g.__YAWF_SERVER_MODE_ENV__ = {
+        VITE_YAWF_SERVER_URL: "https://yawf.example.com/",
+      };
+      expect(configuredServerURL()).toBe("https://yawf.example.com");
+      expect(configuredServerURLSource()).toBe("env");
+    });
+
+    it("still honors the legacy VITE_DEBRIDSTREAMER_SERVER_URL", () => {
+      g.__YAWF_SERVER_MODE_ENV__ = {
         VITE_DEBRIDSTREAMER_SERVER_URL: "https://env.example.com",
       };
       expect(configuredServerURL()).toBe("https://env.example.com");
     });
 
+    it("prefers VITE_YAWF_SERVER_URL over the legacy name, ignoring a blank value", () => {
+      g.__YAWF_SERVER_MODE_ENV__ = {
+        VITE_YAWF_SERVER_URL: "https://yawf.example.com",
+        VITE_DEBRIDSTREAMER_SERVER_URL: "https://legacy.example.com",
+      };
+      expect(configuredServerURL()).toBe("https://yawf.example.com");
+      g.__YAWF_SERVER_MODE_ENV__ = {
+        VITE_YAWF_SERVER_URL: "   ",
+        VITE_DEBRIDSTREAMER_SERVER_URL: "https://legacy.example.com",
+      };
+      expect(configuredServerURL()).toBe("https://legacy.example.com");
+    });
+
     it("env takes precedence over injected and localStorage", () => {
-      g.__DEBRIDSTREAMER_SERVER_MODE_ENV__ = {
+      g.__YAWF_SERVER_MODE_ENV__ = {
         VITE_DEBRIDSTREAMER_SERVER_URL: "https://env.example.com",
       };
-      g.__DEBRIDSTREAMER_SERVER_URL__ = "https://injected.example.com";
+      g.__YAWF_SERVER_URL__ = "https://injected.example.com";
       g.localStorage = makeLocalStorage({
         [SERVER_URL_STORAGE_KEY]: "https://saved.example.com",
       });
@@ -74,44 +95,44 @@ describe("serverMode", () => {
 
     describe("injected (same-origin) source", () => {
       it("uses the injected global when set", () => {
-        g.__DEBRIDSTREAMER_SERVER_URL__ = "https://injected.example.com";
+        g.__YAWF_SERVER_URL__ = "https://injected.example.com";
         expect(configuredServerURL()).toBe("https://injected.example.com");
       });
 
       it("trims and strips trailing slashes from the injected value", () => {
-        g.__DEBRIDSTREAMER_SERVER_URL__ = "  https://injected.example.com/  ";
+        g.__YAWF_SERVER_URL__ = "  https://injected.example.com/  ";
         expect(configuredServerURL()).toBe("https://injected.example.com");
       });
 
       it("strips multiple trailing slashes", () => {
-        g.__DEBRIDSTREAMER_SERVER_URL__ = "https://injected.example.com////";
+        g.__YAWF_SERVER_URL__ = "https://injected.example.com////";
         expect(configuredServerURL()).toBe("https://injected.example.com");
       });
 
       it("treats null injected value as unset", () => {
-        g.__DEBRIDSTREAMER_SERVER_URL__ = null;
+        g.__YAWF_SERVER_URL__ = null;
         expect(configuredServerURL()).toBeNull();
       });
 
       it("treats undefined injected value as unset", () => {
-        g.__DEBRIDSTREAMER_SERVER_URL__ = undefined;
+        g.__YAWF_SERVER_URL__ = undefined;
         expect(configuredServerURL()).toBeNull();
       });
 
       it("treats empty-string injected value as unset", () => {
-        g.__DEBRIDSTREAMER_SERVER_URL__ = "";
+        g.__YAWF_SERVER_URL__ = "";
         expect(configuredServerURL()).toBeNull();
       });
 
       it("treats a bare slash injected value as empty server URL (not local)", () => {
         // normalizeBaseURL("/") => "", but the injected check is on the raw
         // trimmed length (1), so it IS treated as configured and returns "".
-        g.__DEBRIDSTREAMER_SERVER_URL__ = "/";
+        g.__YAWF_SERVER_URL__ = "/";
         expect(configuredServerURL()).toBe("");
       });
 
       it("treats whitespace-only injected value as unset and falls through to localStorage", () => {
-        g.__DEBRIDSTREAMER_SERVER_URL__ = "   ";
+        g.__YAWF_SERVER_URL__ = "   ";
         g.localStorage = makeLocalStorage({
           [SERVER_URL_STORAGE_KEY]: "https://saved.example.com",
         });
@@ -119,7 +140,7 @@ describe("serverMode", () => {
       });
 
       it("takes precedence over localStorage", () => {
-        g.__DEBRIDSTREAMER_SERVER_URL__ = "https://injected.example.com";
+        g.__YAWF_SERVER_URL__ = "https://injected.example.com";
         g.localStorage = makeLocalStorage({
           [SERVER_URL_STORAGE_KEY]: "https://saved.example.com",
         });
@@ -133,6 +154,21 @@ describe("serverMode", () => {
           [SERVER_URL_STORAGE_KEY]: "https://saved.example.com",
         });
         expect(configuredServerURL()).toBe("https://saved.example.com");
+      });
+
+      it("keeps a server saved before the YAWF Stream rename, moving it to the new key", () => {
+        const ls = makeLocalStorage({ "debridstreamer.server.url": "https://saved.example.com/" });
+        g.localStorage = ls;
+        expect(configuredServerURL()).toBe("https://saved.example.com");
+        expect(ls.store.get(SERVER_URL_STORAGE_KEY)).toBe("https://saved.example.com/");
+        expect(ls.store.has("debridstreamer.server.url")).toBe(false);
+      });
+
+      it("does not bring back a pre-rename server after the saved one is cleared", () => {
+        const ls = makeLocalStorage({ "debridstreamer.server.url": "https://old.example.com" });
+        g.localStorage = ls;
+        saveServerURL(null);
+        expect(configuredServerURL()).toBeNull();
       });
 
       it("trims and strips trailing slashes from the stored value", () => {
@@ -178,17 +214,17 @@ describe("serverMode", () => {
     });
 
     it("returns 'env' when env var is set", () => {
-      g.__DEBRIDSTREAMER_SERVER_MODE_ENV__ = {
+      g.__YAWF_SERVER_MODE_ENV__ = {
         VITE_DEBRIDSTREAMER_SERVER_URL: "https://env.example.com",
       };
       expect(configuredServerURLSource()).toBe("env");
     });
 
     it("treats env value as precedence over injected and saved entries", () => {
-      g.__DEBRIDSTREAMER_SERVER_MODE_ENV__ = {
+      g.__YAWF_SERVER_MODE_ENV__ = {
         VITE_DEBRIDSTREAMER_SERVER_URL: "https://env.example.com",
       };
-      g.__DEBRIDSTREAMER_SERVER_URL__ = "https://injected.example.com";
+      g.__YAWF_SERVER_URL__ = "https://injected.example.com";
       g.localStorage = makeLocalStorage({
         [SERVER_URL_STORAGE_KEY]: "https://saved.example.com",
       });
@@ -196,12 +232,12 @@ describe("serverMode", () => {
     });
 
     it("returns 'same-origin' when injected global is set", () => {
-      g.__DEBRIDSTREAMER_SERVER_URL__ = "https://injected.example.com";
+      g.__YAWF_SERVER_URL__ = "https://injected.example.com";
       expect(configuredServerURLSource()).toBe("same-origin");
     });
 
     it("treats whitespace-only injected as no same-origin source", () => {
-      g.__DEBRIDSTREAMER_SERVER_URL__ = "   ";
+      g.__YAWF_SERVER_URL__ = "   ";
       expect(configuredServerURLSource()).toBeNull();
     });
 
@@ -218,7 +254,7 @@ describe("serverMode", () => {
     });
 
     it("respects same-origin > saved precedence", () => {
-      g.__DEBRIDSTREAMER_SERVER_URL__ = "https://injected.example.com";
+      g.__YAWF_SERVER_URL__ = "https://injected.example.com";
       g.localStorage = makeLocalStorage({
         [SERVER_URL_STORAGE_KEY]: "https://saved.example.com",
       });
@@ -241,7 +277,7 @@ describe("serverMode", () => {
     });
 
     it("is true when an injected URL is configured", () => {
-      g.__DEBRIDSTREAMER_SERVER_URL__ = "https://injected.example.com";
+      g.__YAWF_SERVER_URL__ = "https://injected.example.com";
       expect(isServerMode()).toBe(true);
     });
 
@@ -253,14 +289,14 @@ describe("serverMode", () => {
     });
 
     it("is still true when the configured value normalizes to empty (bare slash)", () => {
-      g.__DEBRIDSTREAMER_SERVER_URL__ = "/";
+      g.__YAWF_SERVER_URL__ = "/";
       // configuredServerURL returns "" (not null), so server mode is still active.
       expect(configuredServerURL()).toBe("");
       expect(isServerMode()).toBe(true);
     });
 
     it("is false when injected value is whitespace-only", () => {
-      g.__DEBRIDSTREAMER_SERVER_URL__ = "   ";
+      g.__YAWF_SERVER_URL__ = "   ";
       expect(isServerMode()).toBe(false);
     });
   });

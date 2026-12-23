@@ -1,0 +1,79 @@
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-lg);
+  background: rgba(4, 5, 12, 0.6);
+  backdrop-filter: blur(6px);
+}
+.confirm {
+  width: min(420px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: var(--sp-xl);
+  border-radius: var(--r-lg);
+}
+/* Solid in the light theme: light glass over the dark scrim turned grey. */
+:root[data-theme="light"] .confirm {
+  background: linear-gradient(var(--glass-tint-hero), var(--glass-tint-hero)), var(--bg-2);
+}
+.confirm:focus {
+  outline: none;
+}
+.confirm h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.confirm p {
+  margin: var(--sp-sm) 0 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.confirm strong {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-sm);
+  margin-top: var(--sp-lg);
+}
+.confirm-yes {
+  border-color: rgba(var(--danger-rgb), 0.6);
+  color: var(--danger);
+}
+.confirm-note {
+  display: grid;
+  gap: calc(6px * var(--density-scale));
+  margin-top: var(--sp-md);
+  font-size: 0.8125rem;
+}
+.confirm-acknowledge {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-sm);
+  min-height: 44px;
+  margin-top: var(--sp-md);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.confirm-acknowledge input {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.confirm-text {
+  width: 100%;
+  margin-top: var(--sp-md);
+  padding: var(--sp-sm);
+  border-radius: var(--r-sm);
+  color: var(--text-primary);
+  font: 0.75rem/1.5 ui-monospace, monospace;
+  resize: none;
+}

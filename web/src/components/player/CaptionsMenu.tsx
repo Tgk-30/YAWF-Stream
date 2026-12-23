@@ -11,12 +11,12 @@
 // box shows a clear "configure key" note; without an AI provider the translate
 // row is hidden. Driven entirely by the useSubtitleTracks hook passed in.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
 import { useModalA11y } from "../useModalA11y";
 import { useAppStore } from "../../store/AppStore";
 import type { AppSettings } from "../../data/settings";
-import type { UseSubtitleTracks } from "./useSubtitleTracks";
+import { subtitleLanguageName, type UseSubtitleTracks } from "./useSubtitleTracks";
 import type { SubtitleSearchParams } from "../../services/subtitles/OpenSubtitlesClient";
 
 /** Caption text-color presets (white + the common high-legibility tints). */
@@ -45,6 +45,9 @@ const TRANSLATE_TARGETS = [
   "Korean",
 ];
 
+/** A message below the visible part of the panel would look like nothing happened. */
+const reveal = (element: HTMLElement | null) => element?.scrollIntoView?.({ block: "nearest" });
+
 export interface EmbeddedCaptions {
   tracks: Array<{ id: string; label: string }>;
   activeTrackId: string | null;
@@ -60,6 +63,12 @@ interface CaptionsMenuProps {
   seedImdbId: string | null;
   seedSeason: number | null;
   seedEpisode: number | null;
+  /**
+   * Offered while Device Original plays and the browser shows no subtitles
+   * from the file: some engines (Android's WebView, for example) do not expose
+   * them, but Server Optimized playback delivers them as a separate track.
+   */
+  serverSubtitles?: { pending: boolean; onSwitch: () => void };
   onClose: () => void;
 }
 
@@ -70,19 +79,42 @@ export function CaptionsMenu({
   seedImdbId,
   seedSeason,
   seedEpisode,
+  serverSubtitles,
   onClose,
 }: CaptionsMenuProps) {
   const [query, setQuery] = useState(seedTitle);
-  const [language, setLanguage] = useState("en");
-  const [translateTo, setTranslateTo] = useState("English");
-
   const { settings, updateSettings } = useAppStore();
+  const preferred = settings.defaultSubtitleLanguage ?? "";
+  // Start on the language chosen in Settings, when it can be searched for.
+  const [language, setLanguage] = useState(() =>
+    SEARCH_LANGUAGES.some((l) => l.code === preferred) ? preferred : "en",
+  );
+  const [translateChoice, setTranslateChoice] = useState(() =>
+    preferred === "" ? "English" : subtitleLanguageName(preferred),
+  );
   const patchSub = (patch: Partial<AppSettings>) =>
     updateSettings({ ...settings, ...patch });
 
   const activeTrack = subs.tracks.find((t) => t.id === subs.activeTrackId) ?? null;
+  // Translating English subtitles to English helps nobody, so it isn't offered.
+  // Neither is turning a translation back into the language it came from.
+  const known = [activeTrack?.language, activeTrack?.translatedFrom].map((l) =>
+    l == null ? null : subtitleLanguageName(l),
+  );
+  const translateTargets = TRANSLATE_TARGETS.filter((l) => !known.includes(l));
+  const translateTo = translateTargets.includes(translateChoice)
+    ? translateChoice
+    : translateTargets[0]!;
   const menuRef = useModalA11y<HTMLDivElement>(onClose);
   const captionsOff = subs.activeTrackId == null && embedded?.activeTrackId == null;
+
+  // On a short screen the results land under the fold, so bring them up.
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const wasSearching = useRef(false);
+  useEffect(() => {
+    if (wasSearching.current && !subs.searching && subs.results.length > 0) reveal(resultsRef.current);
+    wasSearching.current = subs.searching;
+  }, [subs.searching, subs.results]);
 
   function runSearch() {
     const params: SubtitleSearchParams = {
@@ -157,6 +189,21 @@ export function CaptionsMenu({
           </button>
         ))}
       </div>
+      {serverSubtitles != null && (embedded?.tracks.length ?? 0) === 0 && (
+        <div className="captions-section captions-server-offer">
+          <p className="t-secondary">
+            If this file includes subtitles, they show with Server Optimized playback. After switching, choose them here.
+          </p>
+          <button
+            type="button"
+            className="chip"
+            disabled={serverSubtitles.pending}
+            onClick={serverSubtitles.onSwitch}
+          >
+            {serverSubtitles.pending ? "Switching…" : "Switch to Server Optimized"}
+          </button>
+        </div>
+      )}
 
       {/* Per-track delay */}
       {activeTrack != null && (
@@ -278,10 +325,10 @@ export function CaptionsMenu({
         <div className="captions-section captions-translate">
           <select
             value={translateTo}
-            onChange={(e) => setTranslateTo(e.target.value)}
+            onChange={(e) => setTranslateChoice(e.target.value)}
             aria-label="Translate target language"
           >
-            {TRANSLATE_TARGETS.map((l) => (
+            {translateTargets.map((l) => (
               <option key={l} value={l}>
                 {l}
               </option>
@@ -300,6 +347,11 @@ export function CaptionsMenu({
                 : "Translating…"
               : `Translate to ${translateTo}`}
           </button>
+          {subs.translateError != null && (
+            <p ref={reveal} className="captions-error t-secondary" role="alert">
+              {subs.translateError}
+            </p>
+          )}
         </div>
       )}
 
@@ -346,12 +398,12 @@ export function CaptionsMenu({
           </div>
 
           {subs.searchError && (
-            <p className="captions-error t-secondary" role="alert">
+            <p ref={reveal} className="captions-error t-secondary" role="alert">
               {subs.searchError}
             </p>
           )}
 
-          <div className="captions-results">
+          <div ref={resultsRef} className="captions-results">
             {subs.results.map((r) => (
               <button
                 key={r.fileId}

@@ -2,7 +2,7 @@
 //
 // Renders for the currently-selected MediaPreview (from the app store):
 //   • DetailHero (backdrop + title/meta/overview + Play + Watchlist toggle)
-//   • StreamPicker - the cached-on-debrid stream list (green Instant · RD vs grey
+//   • StreamPicker - the provider-cache stream list (green Instant · RD vs grey
 //     Will cache), resolving a stream via DebridManager and launching the player.
 //   • CastRail (TMDBService.getCast)
 //   • "More like this" Rail (TMDBService.getRecommendations) → opens that detail.
@@ -39,11 +39,17 @@ import {
 } from "../data/episodeSource";
 import { filterStreamRows } from "../data/streams";
 import { EpisodePicker } from "../components/EpisodePicker";
+import { loadEpisodeOverrides, withEpisodeOverride } from "../lib/episodeOverrides";
 import { DetailHero, type TasteSignal } from "../components/DetailHero";
 import { RatingReveal } from "../components/RatingReveal";
 import { DetailAnalysis } from "../components/DetailAnalysis";
+import { EmptyState } from "../components/EmptyState";
 import { OmdbRatings } from "../components/OmdbRatings";
-import { StreamPicker } from "../components/StreamPicker";
+import {
+  assertPackEpisodeMatch,
+  resolveWithinTimeout,
+  StreamPicker,
+} from "../components/StreamPicker";
 import { CastRail } from "../components/CastRail";
 import { TrailerModal } from "../components/TrailerModal";
 import { useModalA11y } from "../components/useModalA11y";
@@ -66,7 +72,7 @@ import {
   type VideoQuality as VideoQualityValue,
 } from "../services/indexers/models";
 import type { StreamRow } from "../data/streams";
-import { rankSources } from "../data/sourceIntelligence";
+import { actionableProviderError, rankSources } from "../data/sourceIntelligence";
 import {
   createRequest,
   resolveServerStream,
@@ -76,8 +82,9 @@ import {
   serverExternalPlaybackURL,
   type ServerTranscodeQuality,
 } from "../lib/serverApi";
-import { isServerMode } from "../lib/serverMode";
+import { configuredServerURL, isServerMode } from "../lib/serverMode";
 import { isDesktopTauri } from "../lib/tauri";
+import { deviceKind } from "../lib/platform";
 import { assertNetworkAllowed, getNetworkMode, isRequestExempt } from "../lib/networkPolicy";
 import type { PlaybackEngine } from "../lib/playbackEngine";
 import type { IosHlsPlaybackMode } from "../lib/iosHlsPlayback";
@@ -97,6 +104,7 @@ import {
   useServerSession,
 } from "../lib/ServerSessionContext";
 import { getStore } from "../storage";
+import { revealElement } from "../lib/revealElement";
 import {
   hasResumePoint,
   watchProgressPercent,
@@ -105,12 +113,15 @@ import {
 } from "../storage/models";
 import type { NowPlayingMetadata } from "../components/player/PlayerPauseOverlay";
 import { seriesIsWatched } from "../data/watchedState";
+import { markWatched } from "../data/markWatched";
 import { useDetailWatchedState } from "../data/useWatchedIds";
+import { useLibraryMembership } from "../data/useLibraryMembership";
 import {
   configureTraktScrobble,
   type TraktScrobbleContext,
 } from "../data/traktScrobble";
 import { rebuildTasteContext } from "../services/ai/TasteProfile";
+import "../components/Select.css";
 import "./Detail.css";
 
 // The VideoPlayer pulls in hls.js (large) and only mounts once the user starts
@@ -120,8 +131,6 @@ const VideoPlayer = lazy(() =>
   import("../components/VideoPlayer").then((m) => ({ default: m.VideoPlayer })),
 );
 
-// Persisted per-title episode selection (see selectEpisode below).
-const EPISODE_OVERRIDES_KEY = "ds_episode_overrides";
 export const MOBILE_TRANSCODE_LOOKUP_TIMEOUT_MS = 8_000;
 
 function transcodeLookupWithinTimeout(
@@ -159,32 +168,6 @@ function samePlaybackPreparationOwner(
     left.serverProfileId === right.serverProfileId;
 }
 
-function loadEpisodeOverrides(): Record<string, { season: number; episode: number }> {
-  try {
-    const raw = globalThis.localStorage?.getItem(EPISODE_OVERRIDES_KEY);
-    if (raw == null) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed == null || typeof parsed !== "object") return {};
-    // Keep only well-formed entries so poisoned storage can't crash Detail.
-    const out: Record<string, { season: number; episode: number }> = {};
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      const sel = v as { season?: unknown; episode?: unknown };
-      if (
-        typeof sel?.season === "number" &&
-        Number.isInteger(sel.season) &&
-        sel.season >= 1 &&
-        typeof sel?.episode === "number" &&
-        Number.isInteger(sel.episode) &&
-        sel.episode >= 1
-      ) {
-        out[k] = { season: sel.season, episode: sel.episode };
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
 
 interface ActivePlayer {
   url: string;
@@ -327,6 +310,20 @@ function downloadEstimate(
   };
 }
 
+/** Covers the page between two episodes, so the wait for the next source does
+ * not look like the app fell back to the list. */
+function OpeningNextEpisode({ label, onCancel }: { label: string; onCancel: () => void }) {
+  const ref = useModalA11y<HTMLDivElement>(onCancel, true, false, true);
+  return (
+    <div ref={ref} className="player-backdrop playback-cover" role="dialog" aria-modal="true" aria-label={`Opening ${label}`} tabIndex={-1}>
+      <Spinner label={`Opening ${label}…`} />
+      <button type="button" className="playback-cover-cancel" onClick={onCancel}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
 export function Detail() {
   const {
     detailItem,
@@ -336,7 +333,6 @@ export function Detail() {
     detailSourcesOpen,
     openDetailSources,
     closeDetailSources,
-    navigate,
     openSettingsSection,
     services,
     settings,
@@ -409,26 +405,8 @@ export function Detail() {
     if (searchContinuation != null && detailItem?.id === id) {
       setSearchSelection({ owner: searchSelectionOwner, episode: next });
     }
-    setEpisodeOverrides((m) => {
-      const merged = { ...m, [id]: next };
-      // Bound the map so storage never balloons. String-key insertion order is
-      // spec-guaranteed (media ids are "tmdb-…"/"tt…", never integer-like, so
-      // no numeric reordering) - slice(-80) keeps the most recent entries.
-      const keys = Object.keys(merged);
-      const bounded =
-        keys.length > 80
-          ? Object.fromEntries(keys.slice(-80).map((k) => [k, merged[k]]))
-          : merged;
-      try {
-        globalThis.localStorage?.setItem(
-          EPISODE_OVERRIDES_KEY,
-          JSON.stringify(bounded),
-        );
-      } catch {
-        // private mode - session-only is fine
-      }
-      return bounded;
-    });
+    // Persisted per title, bounded so storage never balloons.
+    setEpisodeOverrides((m) => withEpisodeOverride(m, id, next));
   };
   const rawSelected = useMemo(
     () =>
@@ -542,12 +520,23 @@ export function Detail() {
     () => ({ continueWatching, watchedRefreshVersion }),
     [continueWatching, watchedRefreshVersion],
   );
+  // Marking a queued "Next" episode watched removes it from Continue Watching.
+  // Reload that list only once this title is left: reloading now could move the
+  // selected episode under the person using the guide.
+  const queuedMarkedRef = useRef<string | null>(null);
+  const markDetailId = detailItem?.id ?? null;
+  useEffect(() => () => {
+    if (queuedMarkedRef.current == null) return;
+    queuedMarkedRef.current = null;
+    void refreshContinueWatching();
+  }, [markDetailId, refreshContinueWatching]);
   const watchedDetail = useDetailWatchedState(
     detailItem?.id,
     detailItem?.type,
     watchedRefreshKey,
   );
   const watchedMutationIds = useRef<Set<string>>(new Set());
+  const library = useLibraryMembership(detailItem);
 
   const streams = useStreams(
     episodeGuidePending || !selectedSeasonInGuide
@@ -562,6 +551,10 @@ export function Detail() {
     services.debrid,
     detail.loading || episodeGuidePending,
   );
+  // When the server could not look the title up at all, say that instead of
+  // sending the person to check a TMDB key that may be fine.
+  const lookupError =
+    isServerMode() && !detail.loading && detail.data.imdbId == null ? detail.error : null;
   const confirmedMissingImdbId =
     streams.missingImdbId && !detail.loading && detail.data.imdbId == null;
 
@@ -582,13 +575,13 @@ export function Detail() {
   }, [downloadRows]);
 
   // Per-episode resume bars come from the resumable slice only. Watched checks
-  // come from durable history above because completed rows are excluded here.
+  // come from durable history above because finished rows are excluded here.
   const progressByEpisodeId = useMemo(() => {
     if (detailItem?.type !== "series") return {};
     const map: Record<string, number> = {};
     for (const r of continueWatching) {
       if (r.mediaId !== detailItem.id || r.episodeId == null) continue;
-      if (!r.completed && hasResumePoint(r)) {
+      if (hasResumePoint(r)) {
         map[r.episodeId] = watchProgressPercent(r);
       }
     }
@@ -631,7 +624,6 @@ export function Detail() {
     playbackPreparationOwner.localProfileId,
     playbackPreparationOwner.serverProfileId,
   ]);
-  const [scrollToStreams, setScrollToStreams] = useState(false);
   // Series show their streams on a dedicated page (opened by picking an
   // episode) instead of inline at the bottom of Detail; movies keep the inline
   // list since they have no episode step.
@@ -737,7 +729,21 @@ export function Detail() {
     season: number;
     episode: number;
   } | null>(null);
-  const autoPlayBusy = useRef(false);
+  // The episode whose source is being opened by itself. It outlives the
+  // pending flag, and clearing it is how the viewer stops the automatic start.
+  const nextEpisodeRef = useRef<{ season: number; episode: number } | null>(null);
+  const [openingNext, setOpeningNext] = useState<{ season: number; episode: number } | null>(null);
+  const [openNextError, setOpenNextError] = useState<string | null>(null);
+  const stopOpeningNext = () => {
+    nextEpisodeRef.current = null;
+    setOpeningNext(null);
+    setAutoPlayPending(null);
+  };
+  // Leaving the title must not let a late answer open a player elsewhere.
+  useEffect(() => () => {
+    nextEpisodeRef.current = null;
+  }, []);
+  useEffect(() => setOpenNextError(null), [detailItem?.id, selected?.season, selected?.episode]);
   const selectedRef = useRef(selected);
   useEffect(() => {
     selectedRef.current = selected;
@@ -750,25 +756,52 @@ export function Detail() {
     if (isSeries) {
       openDetailSources();
     } else {
-      streamsAnchorRef.current?.scrollIntoView({ behavior: "smooth" });
+      if (streamsAnchorRef.current != null) revealElement(streamsAnchorRef.current);
     }
   };
+  const revealStreamsRef = useRef(revealStreams);
+  revealStreamsRef.current = revealStreams;
   const streamsBackRef = useRef<HTMLButtonElement>(null);
   const trailerVisible = trailerOpen && trailer.key != null;
   const streamsPageVisible = isSeries && streamsPageOpen && selected != null;
-  const detailCovered = player != null || trailerVisible || streamsPageVisible;
+  const detailCovered = player != null || trailerVisible || streamsPageVisible || openingNext != null;
   // Each portal owns its own modal focus scope. Suspending the outer Detail
   // scope while the streams page is open prevents its Tab handler from pulling
   // focus back out of the body-level portal.
   const rootRef = useModalA11y<HTMLDivElement>(
     closeDetail,
-    player == null && !trailerVisible,
+    player == null && !trailerVisible && openingNext == null,
     streamsPageVisible,
+    true,
   );
   const streamsPageRef = useModalA11y<HTMLDivElement>(
     closeDetailSources,
-    streamsPageVisible && player == null && !trailerVisible,
+    streamsPageVisible && player == null && !trailerVisible && openingNext == null,
+    false,
+    true,
   );
+  // Back out of the list while the next episode is being opened: the viewer
+  // has moved on, so it must not start over what they are looking at now.
+  const streamsPageWasVisible = useRef(streamsPageVisible);
+  useEffect(() => {
+    if (streamsPageWasVisible.current && !streamsPageVisible && player == null) stopOpeningNext();
+    streamsPageWasVisible.current = streamsPageVisible;
+  }, [streamsPageVisible, player]);
+  // Picking a title in "More like this" reuses this page for the new one, so
+  // without this it opened scrolled to the bottom, on its own "More like this"
+  // row, and focus went down with the card that was picked.
+  const shownDetailId = useRef(detailItem?.id);
+  useLayoutEffect(() => {
+    if (shownDetailId.current === detailItem?.id) return;
+    shownDetailId.current = detailItem?.id;
+    setDownloadMenuOpen(false);
+    setDownloadNotice(null);
+    const root = rootRef.current;
+    if (root == null) return;
+    root.scrollTop = 0;
+    const active = document.activeElement;
+    if (active == null || active === document.body || root.contains(active)) root.focus({ preventScroll: true });
+  }, [detailItem?.id]);
   // Cover only Detail's content, not its nested trailer or body-level portals.
   // The front dialog owns interaction until it closes; preserve prior inertness.
   useLayoutEffect(() => {
@@ -787,9 +820,9 @@ export function Detail() {
         if (!originallyInert.get(element)) element.removeAttribute("inert");
       });
     };
-  }, [detailCovered, player, trailerVisible, streamsPageVisible]);
+  }, [detailCovered, player, trailerVisible, streamsPageVisible, openingNext]);
   useEffect(() => {
-    if (autoPlayPending == null || streams.loading || autoPlayBusy.current) return;
+    if (autoPlayPending == null || streams.loading) return;
     if (
       selected == null ||
       selected.season !== autoPlayPending.season ||
@@ -797,7 +830,7 @@ export function Detail() {
     ) {
       // The user retargeted before the advanced episode's rows landed - the
       // auto-play intent is stale; cancel it instead of leaving it armed.
-      setAutoPlayPending(null);
+      stopOpeningNext();
       return;
     }
     const target = autoPlayPending;
@@ -808,33 +841,44 @@ export function Detail() {
     if (row == null) {
       // Nothing instant for the next episode - land the user on the honest,
       // episode-scoped stream list instead of auto-playing something uncached.
+      stopOpeningNext();
       revealStreams();
       return;
     }
-    autoPlayBusy.current = true;
     // Pass the target EXPLICITLY as the file hint - no reliance on which
     // render's `selected` the resolver closure captured.
-    resolveSelectedStream(row, target)
-      .then((s) => {
+    void (async () => {
+      let started = false;
+      try {
+        const stream = await resolveWithinTimeout(() => resolveSelectedStream(row, target));
+        // Stopped by the viewer while the source was opening.
+        if (nextEpisodeRef.current !== target) return;
+        assertPackEpisodeMatch(row, stream, sourceForEpisode(target) ?? target);
+        started = true;
+        stopOpeningNext();
         if (
           selectedRef.current?.season !== target.season ||
           selectedRef.current?.episode !== target.episode
         ) {
           return;
         }
-        return handlePlay(s, row.result);
-      })
-      .catch(() => revealStreams())
-      .finally(() => {
-        autoPlayBusy.current = false;
-      });
+        await handlePlay(stream, row.result);
+      } catch (error) {
+        if (!started && nextEpisodeRef.current !== target) return;
+        stopOpeningNext();
+        setOpenNextError(
+          `${episodeLabel(target.season, target.episode)} did not start by itself. ${actionableProviderError(error)}`,
+        );
+        revealStreamsRef.current();
+      }
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoPlayPending, streams.loading, streams.rows, selected, settings]);
 
   // Server Mode "title request" state for this detail. Detail doesn't remount
   // between titles (openDetail just swaps detailItem), so reset on id change.
   const [requestState, setRequestState] = useState<
-    "idle" | "requesting" | "requested" | "already" | "failed"
+    "idle" | "requesting" | "requested" | "already" | "approved" | "failed"
   >("idle");
 
   // The user's current like/dislike taste signal for this title, read from the
@@ -848,6 +892,31 @@ export function Detail() {
   const detailId = detailItem?.id ?? null;
   useEffect(() => {
     setRequestState("idle");
+    if (detailId == null || !isServerMode()) return;
+    // A request filed on an earlier visit (or another device), or one an admin
+    // already approved for the household, otherwise looks unsent.
+    // Plain GETs here rather than serverApi: importing it pulls it into the
+    // startup chunk, and this screen is loaded lazily.
+    let cancelled = false;
+    const listed = (path: string, key: "requests" | "items") =>
+      Promise.resolve()
+        .then(() => fetch(`${configuredServerURL()}${path}`, { credentials: "include" }))
+        .then((response) => (response.ok ? response.json() : null))
+        .then((body: Record<string, Array<{ mediaId?: string }> | undefined> | null) =>
+          body?.[key]?.some((r) => r.mediaId === detailId) === true,
+        )
+        // Best effort: the button still works, and a tap reports the real state.
+        .catch(() => false);
+    void Promise.all([
+      listed("/api/library/requested", "items"),
+      listed("/api/library/requests?status=pending", "requests"),
+    ]).then(([approved, pending]) => {
+      if (cancelled || (!approved && !pending)) return;
+      setRequestState((state) => (state === "idle" ? (approved ? "approved" : "already") : state));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [detailId]);
 
   useEffect(() => {
@@ -932,22 +1001,23 @@ export function Detail() {
       return;
     }
     for (const [id] of unique) watchedMutationIds.current.add(id);
-    const store = getStore();
-    void Promise.all(
-      unique.map(([episodeId]) =>
-        watched
-          ? store.recordHistory({
-              mediaId: currentDetailItem.id,
-              episodeId,
-              progressSeconds: 1,
-              durationSeconds: 1,
-              completed: true,
-              preview: currentDetailItem,
-            })
-          : store.deleteHistory(currentDetailItem.id, episodeId),
-      ),
+    const mediaId = currentDetailItem.id;
+    const marksQueued = watched && continueWatching.some((record) =>
+      record.mediaId === mediaId && record.queuedNext === true &&
+      unique.some(([episodeId]) => episodeId === record.episodeId),
+    );
+    void markWatched(
+      getStore(),
+      currentDetailItem,
+      unique.map(([episodeId]) => episodeId),
+      watched,
     )
-      .then(() => setWatchedRefreshVersion((version) => version + 1))
+      .then(() => {
+        setWatchedRefreshVersion((version) => version + 1);
+        if (!marksQueued) return;
+        if (detailIdRef.current === mediaId) queuedMarkedRef.current = mediaId;
+        else void refreshContinueWatching();
+      })
       .catch(() => {
         // Keep the existing display state when persistence fails.
       })
@@ -961,19 +1031,7 @@ export function Detail() {
     const mutationId = `movie:${currentDetailItem.id}`;
     if (watchedMutationIds.current.has(mutationId)) return;
     watchedMutationIds.current.add(mutationId);
-    const store = getStore();
-    void (
-      watched
-        ? store.recordHistory({
-            mediaId: currentDetailItem.id,
-            episodeId: null,
-            progressSeconds: 1,
-            durationSeconds: 1,
-            completed: true,
-            preview: currentDetailItem,
-          })
-        : store.deleteHistory(currentDetailItem.id, null)
-    )
+    void markWatched(getStore(), currentDetailItem, [null], watched)
       .then(() => setWatchedRefreshVersion((version) => version + 1))
       .catch(() => {
         // Keep the existing display state when persistence fails.
@@ -1020,8 +1078,8 @@ export function Detail() {
 
   /** Resume position (seconds) for the title (movies) or the SELECTED episode
    * (series), read from the already-loaded Continue Watching list
-   * (cross-device synced in Server Mode) - 0 when there's no in-progress
-   * record or it's completed. */
+   * (cross-device synced in Server Mode) - 0 when there's no resume point.
+   * Marking a title watched by hand keeps its position. */
   function resumeSecondsFor(): number {
     if (detailItem == null) return 0;
     const wantedEpisodeId =
@@ -1029,18 +1087,22 @@ export function Detail() {
     const record = continueWatching.find(
       (h) => h.mediaId === detailItem.id && h.episodeId === wantedEpisodeId,
     );
-    return record != null && !record.completed ? record.progressSeconds : 0;
+    if (record == null || (record.completed && !hasResumePoint(record))) return 0;
+    return record.progressSeconds;
   }
 
   /** Remembered audio/subtitle/speed for the title (movies) or SELECTED episode
-   * (series), read from the loaded history - restored by the in-window player. */
+   * (series), read from the loaded history - restored by the in-window player.
+   * A finished title has left Continue Watching, so its own history row is
+   * read too; otherwise watching it again forgot the choices. */
   function prefsFor(): PlaybackPrefs | null {
     if (detailItem == null) return null;
     const wantedEpisodeId =
       selected != null ? episodeIdFor(selected.season, selected.episode) : null;
-    const record = continueWatching.find(
-      (h) => h.mediaId === detailItem.id && h.episodeId === wantedEpisodeId,
-    );
+    const matches = (h: { mediaId: string; episodeId: string | null }) =>
+      h.mediaId === detailItem.id && h.episodeId === wantedEpisodeId;
+    const record =
+      continueWatching.find(matches) ?? watchedDetail.records.find(matches);
     if (record == null) return null;
     return {
       preferredAudioId: record.preferredAudioId,
@@ -1354,10 +1416,15 @@ export function Detail() {
     }
 
     if (isDesktopTauri()) {
+      // Linux plays MKV and HEVC in the web player, with the system's own
+      // decoders: mpv's window would hide the player's buttons there.
+      const engine = deviceKind() === "linux" && settings.builtInPlayer
+        ? "webview-direct"
+        : "native-mpv";
       openPlayer(
         stream.streamURL,
         sourceFileName,
-        "native-mpv",
+        engine,
         stream,
         sourceHash,
         startPositionOverride,
@@ -1386,6 +1453,10 @@ export function Detail() {
             startSeconds: transcodeCapabilities.seekOffset
               ? requestedAbsolutePosition
               : 0,
+            // Keep embedded subtitles on this first stream too. Without them a
+            // source the device cannot play directly (an MKV on Android) only
+            // offers Off until the viewer changes quality or seeks.
+            preserveSubtitles: transcodeCapabilities.subtitleSidecar,
           })
         : null;
     const hlsUrl = stream.backend === "direct_torrent"
@@ -1571,7 +1642,7 @@ export function Detail() {
         // Surface a friendly message (StreamPicker renders the thrown .message)
         // instead of the raw server error, and don't crash the picker.
         if ((err as { status?: number }).status === 403 && backend === "debrid") {
-          throw new Error("This title is outside your profile's maturity settings.");
+          throw new Error("This title is above the age limit set for this profile.");
         }
         throw err;
       }
@@ -1585,14 +1656,17 @@ export function Detail() {
   const resolvePickerStream = (
     row: StreamRow,
     backend: "debrid" | "direct_torrent" = "debrid",
-  ) => resolveSelectedStream(row, null, null, backend);
+  ) => {
+    setOpenNextError(null);
+    return resolveSelectedStream(row, null, null, backend);
+  };
 
   /** File a Server-Mode title request for the current item. The detailItem is a
    *  MediaPreview - the same minimal shape watchlist add uses - so it's passed
    *  straight through. A 409 means the title already has a live pending request. */
   async function requestTitle() {
     if (detailItem == null || requestState === "requesting") return;
-    if (requestState === "requested" || requestState === "already") return;
+    if (requestState === "requested" || requestState === "already" || requestState === "approved") return;
     setRequestState("requesting");
     try {
       await createRequest(detailItem.id, detailItem);
@@ -1648,6 +1722,8 @@ export function Detail() {
     if (upNextTarget == null || detailItem == null) return;
     closePlayer();
     selectEpisode(detailItem.id, upNextTarget);
+    nextEpisodeRef.current = upNextTarget;
+    setOpeningNext(upNextTarget);
     setAutoPlayPending(upNextTarget);
   }
 
@@ -1958,6 +2034,38 @@ export function Detail() {
     ).catch(() => setDownloadNotice("The episode guide could not be loaded."));
   }
 
+  if (detail.refused && serverSession?.isKid === true) {
+    // Nothing on the page works for this profile, so it only says so. It used
+    // to blame a missing TMDB key and offer to "Set up streaming".
+    return (
+      <div
+        className="detail"
+        ref={rootRef}
+        role="dialog"
+        aria-modal
+        aria-label={`${detailItem.title} details`}
+        tabIndex={-1}
+      >
+        <div className="detail-refused">
+          <EmptyState
+            icon="info"
+            title={`${detailItem.title} isn't available here`}
+            subtitle={
+              detailItem.type === "series"
+                ? "This profile can only open films. Shows don't carry an age rating it can check."
+                : "It's above the age limit set for this profile."
+            }
+            actions={
+              <button type="button" className="btn btn-prominent" onClick={closeDetailScreen}>
+                Go back
+              </button>
+            }
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className="detail"
@@ -1984,6 +2092,9 @@ export function Detail() {
           item={item}
           inWatchlist={inWatchlist}
           onToggleWatchlist={() => toggleWatchlist(detailItem)}
+          inLibrary={library.inLibrary}
+          libraryPending={library.pending}
+          onToggleLibrary={library.toggle}
           onRequest={isServerMode() ? () => void requestTitle() : undefined}
           requestState={requestState}
           tasteSignal={tasteSignal}
@@ -1998,7 +2109,9 @@ export function Detail() {
           playLabel={
             !streams.hasDebrid || confirmedMissingImdbId
               ? "Set up streaming"
-              : "Play"
+              : resumeSecondsFor() > 0
+                ? "Resume"
+                : "Play"
           }
           onDownload={
             isDesktopTauri() && !isServerMode()
@@ -2027,7 +2140,9 @@ export function Detail() {
           }
           onPlay={() => {
             if (!streams.hasDebrid || confirmedMissingImdbId) {
-              navigate("settings");
+              // With a provider set up, this only runs because the title has
+              // no IMDb id, which the TMDB key in API keys resolves.
+              openSettingsSection(streams.hasDebrid ? "keys" : "debrid");
               return;
             }
             // Instant play: if the auto-resolve job pre-cached a ready stream
@@ -2043,12 +2158,17 @@ export function Detail() {
               openDetailSources();
               return;
             }
-            setScrollToStreams(true);
             queueMicrotask(() => {
-              document
-                .getElementById("detail-streams")
-                ?.scrollIntoView({ behavior: "smooth", block: "start" });
-              setScrollToStreams(false);
+              const anchor = document.getElementById("detail-streams");
+              // Move focus with the view: the list heading is where the
+              // next choice is made, so keyboard and screen reader users
+              // land there too. revealElement finishes the scroll if a
+              // WebView cancels the smooth one (Android 11 did on the
+              // first tap).
+              anchor
+                ?.querySelector<HTMLElement>(".streams-title")
+                ?.focus({ preventScroll: true });
+              if (anchor != null) revealElement(anchor);
             });
           }}
         />
@@ -2065,21 +2185,23 @@ export function Detail() {
                   : "The best currently listed source is added to your desktop queue."}
               </p>
             </div>
-            <button type="button" className="dl-icon-btn" onClick={() => setDownloadMenuOpen(false)} aria-label="Close download options">
+            <button type="button" className="detail-download-close" onClick={() => setDownloadMenuOpen(false)} aria-label="Close download options">
               <Icon name="xmark" size={15} />
             </button>
           </div>
           <div className="detail-download-modes" role="group" aria-label="Download format">
             <button
               type="button"
-              className={`chip${downloadMode === "full" ? " is-active dl-chip-active" : ""}`}
+              className={`chip${downloadMode === "full" ? " is-active" : ""}`}
+              aria-pressed={downloadMode === "full"}
               onClick={() => setDownloadMode("full")}
             >
               Original file (as-is)
             </button>
             <button
               type="button"
-              className={`chip${downloadMode === "optimized" ? " is-active dl-chip-active" : ""}`}
+              className={`chip${downloadMode === "optimized" ? " is-active" : ""}`}
+              aria-pressed={downloadMode === "optimized"}
               onClick={() => setDownloadMode("optimized")}
               disabled={ffmpegAvailable !== true}
               title={ffmpegAvailable === false ? "FFmpeg is unavailable on this desktop." : "Checking FFmpeg…"}
@@ -2107,7 +2229,7 @@ export function Detail() {
               <div className="detail-download-profile" role="group" aria-label="Optimized profile">
                 <button
                   type="button"
-                  className={`chip${downloadProfile === "remux" ? " is-active dl-chip-active" : ""}`}
+                  className={`chip${downloadProfile === "remux" ? " is-active" : ""}`}
                   aria-pressed={downloadProfile === "remux"}
                   onClick={() => setDownloadProfile("remux")}
                 >
@@ -2115,7 +2237,7 @@ export function Detail() {
                 </button>
                 <button
                   type="button"
-                  className={`chip${downloadProfile === "h265" ? " is-active dl-chip-active" : ""}`}
+                  className={`chip${downloadProfile === "h265" ? " is-active" : ""}`}
                   aria-pressed={downloadProfile === "h265"}
                   onClick={() => setDownloadProfile("h265")}
                 >
@@ -2175,7 +2297,7 @@ export function Detail() {
           )}
           {ffmpegAvailable === false && (
             <p className="detail-download-track-note t-secondary">
-              Optimized downloads need FFmpeg. Choose Full size or install the desktop build with FFmpeg.
+              Optimized downloads need FFmpeg. Choose Original file, or install the desktop build with FFmpeg.
             </p>
           )}
           <div className="detail-download-actions">
@@ -2211,8 +2333,11 @@ export function Detail() {
               </>
             )}
           </div>
-          {downloadNotice != null && <p className="detail-download-notice" role="status">{downloadNotice}</p>}
         </section>
+      )}
+      {/* Outside the panel: adding a download closes it, and this says so. */}
+      {downloadNotice != null && (
+        <p className="detail-download-notice" role="status">{downloadNotice}</p>
       )}
 
       {/* No-metadata-key hint: the hero renders from the catalog preview alone
@@ -2225,9 +2350,7 @@ export function Detail() {
           <button
             type="button"
             className="detail-nokey-link"
-            onClick={() => {
-              navigate("settings");
-            }}
+            onClick={() => openSettingsSection("keys")}
           >
             Add a key in Settings
           </button>
@@ -2284,8 +2407,8 @@ export function Detail() {
           >
             <span>
               {seasonsState.loading
-                ? "Loading the canonical episode guide..."
-                : "The canonical episode guide is unavailable. Retry before choosing an episode."}
+                ? "Loading the episode guide…"
+                : "The episode guide isn't available right now. Try again before choosing an episode."}
             </span>
             {!seasonsState.loading && (
               <button
@@ -2327,10 +2450,9 @@ export function Detail() {
         <div
           id="detail-streams"
           ref={streamsAnchorRef}
-          className={scrollToStreams ? "detail-streams-anchor" : undefined}
         >
           <StreamPicker
-            state={streams}
+            state={lookupError != null ? { ...streams, error: lookupError } : streams}
             resolveStream={resolvePickerStream}
             onPlay={handlePlay}
             episodeLabel={null}
@@ -2338,9 +2460,7 @@ export function Detail() {
             runtimeMinutes={item?.runtime ?? null}
             transcodeAvailable={transcodeAvailable}
             directTorrentAvailable={directTorrentAvailable}
-            onOpenSettings={() => {
-              navigate("settings");
-            }}
+            onOpenSettings={openSettingsSection}
             onCheckProvider={() => openSettingsSection("debrid")}
           />
         </div>
@@ -2358,7 +2478,7 @@ export function Detail() {
 
       {/* Series streams live on their own page (opened by picking an episode),
           instead of loading inline at the bottom of Detail. */}
-      {streamsPageVisible && createPortal(
+      {streamsPageVisible && openingNext == null && createPortal(
         <div
           ref={streamsPageRef}
           className="episode-streams"
@@ -2386,6 +2506,7 @@ export function Detail() {
             <div className="episode-streams-body">
               <StreamPicker
                 state={streams}
+                openError={openNextError}
                 resolveStream={resolvePickerStream}
                 onPlay={handlePlay}
                 episodeLabel={episodeLabel(selected.season, selected.episode)}
@@ -2403,9 +2524,7 @@ export function Detail() {
                 }
                 transcodeAvailable={transcodeAvailable}
                 directTorrentAvailable={directTorrentAvailable}
-                onOpenSettings={() => {
-                  navigate("settings");
-                }}
+                onOpenSettings={openSettingsSection}
                 onCheckProvider={() => openSettingsSection("debrid")}
               />
             </div>
@@ -2441,6 +2560,7 @@ export function Detail() {
                       serverOptimizedSource(player.fallbackStream!, {
                         quality: "480p",
                         startSeconds: 0,
+                        preserveSubtitles: transcodeCapabilities.subtitleSidecar,
                       }).url,
                     )
                   : () => services.debrid!.getTranscodeHLS(player.fallbackStream!)
@@ -2540,9 +2660,17 @@ export function Detail() {
         </Suspense>
       )}
 
+      {openingNext != null && player == null && createPortal(
+        <OpeningNextEpisode
+          label={episodeLabel(openingNext.season, openingNext.episode)}
+          onCancel={stopOpeningNext}
+        />,
+        document.body,
+      )}
+
       {playbackPreparationPending && player == null && createPortal(
-        <div className="player-backdrop">
-          <Spinner variant="overlay" label="Preparing browser-compatible playback…" />
+        <div className="player-backdrop playback-cover">
+          <Spinner label="Preparing browser-compatible playback…" />
         </div>,
         document.body,
       )}

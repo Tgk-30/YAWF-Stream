@@ -5,7 +5,7 @@ import { bindServerHlsAudio, boundServerHlsAudioIndex } from "./serverHlsAudioBi
 const url = "https://server.example/api/stream/owned/index.m3u8?quality=480p";
 const manifest = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000,CODECS="avc1.42e01e,mp4a.40.2"\n480p.m3u8?generation=transcode-owned\n';
 function fixture() {
-  globalThis.__DEBRIDSTREAMER_SERVER_URL__ = "https://server.example";
+  globalThis.__YAWF_SERVER_URL__ = "https://server.example";
   const context = { owner: "owned", identity: {}, url, quality: "480p" as const, start: 0 };
   const headers = new Headers({ "x-yawf-transcode-quality": "480p", "x-yawf-transcode-start": "0", "x-yawf-transcode-audio": "5" });
   const binding = bindServerHlsAudio(context, manifest, headers)!;
@@ -14,7 +14,7 @@ function fixture() {
   const native = [{ enabled: true, language: "und", label: "" }];
   return { context, headers, binding, current, inventory, native };
 }
-afterEach(() => { delete globalThis.__DEBRIDSTREAMER_SERVER_URL__; });
+afterEach(() => { delete globalThis.__YAWF_SERVER_URL__; });
 
 describe("current muxed server audio attestation", () => {
   it.each([0, 5, 31])("retains canonical audio%s without requiring published snapshot lead", index => {

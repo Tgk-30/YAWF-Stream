@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   hasAndroidTVBridge,
+  leaveAndroidTVPlayback,
   startAndroidTVPlayback,
   stopAndroidTVPlayback,
 } from "./androidTV";
@@ -32,6 +33,26 @@ describe("Android TV bridge", () => {
     expect(startAndroidTVPlayback(request)).toBe(true);
     expect(JSON.parse(play.mock.calls[0]![0])).toEqual(request);
     stopAndroidTVPlayback();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the player running when another playback takes over in the same step", async () => {
+    const play = vi.fn();
+    const stop = vi.fn();
+    window.YawfAndroidTV = { play, stop };
+    const request = {
+      url: "https://server.example/video", contentType: null, title: "Film", subtitle: null,
+      startPositionSeconds: 0, authorization: null, audioLanguage: null, subtitleLanguage: null,
+      subtitlesEnabled: false,
+    };
+    startAndroidTVPlayback(request);
+    leaveAndroidTVPlayback();
+    startAndroidTVPlayback(request);
+    await Promise.resolve();
+    expect(stop).not.toHaveBeenCalled();
+
+    leaveAndroidTVPlayback();
+    await Promise.resolve();
     expect(stop).toHaveBeenCalledTimes(1);
   });
 

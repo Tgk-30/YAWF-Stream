@@ -279,7 +279,7 @@ function stubLocalStorage(initial: Record<string, string> = {}) {
   return { ls, map };
 }
 
-const KEY = "debridstreamer.settings.v1";
+const KEY = "yawf-stream.settings.v1";
 
 describe("loadSettings", () => {
   it("returns defaults when localStorage is absent", () => {
@@ -290,6 +290,17 @@ describe("loadSettings", () => {
   it("returns defaults when no blob is stored", () => {
     stubLocalStorage();
     expect(loadSettings()).toEqual(defaultSettings());
+  });
+
+  it("loads settings saved before the YAWF Stream rename and moves them to the new key", () => {
+    const { map } = stubLocalStorage({
+      "debridstreamer.settings.v1": JSON.stringify({ tmdbKey: "abc", theme: "light" }),
+    });
+    const s = loadSettings();
+    expect(s.tmdbKey).toBe("abc");
+    expect(s.theme).toBe("light");
+    expect(map.has("debridstreamer.settings.v1")).toBe(false);
+    expect(JSON.parse(map.get(KEY)!).tmdbKey).toBe("abc");
   });
 
   it("merges a stored partial blob over defaults", () => {
@@ -583,6 +594,27 @@ describe("loadSettingsFromStore - first-run migration", () => {
     // The migration routed the TMDB key through the SecretStore (it's a secret).
     expect(secretMap.get("tmdb_api_key")).toBe("legacy-key");
     expect(settingsMap.get("tmdb_api_key")).toBe("secret:tmdb_api_key");
+  });
+
+  it("starts a new server account clean on a browser someone else used", async () => {
+    // Ada signed out of the shared tablet. Ben made his account there and got her
+    // name, her look and the public scrapers she had switched on, all saved to him.
+    const { map } = stubLocalStorage({
+      [KEY]: JSON.stringify({
+        userName: "Ada",
+        builtInIndexersEnabled: true,
+        theme: "light",
+        streamMaxQuality: "720p",
+      }),
+    });
+    vi.stubGlobal("__YAWF_SERVER_URL__", "http://127.0.0.1:43110");
+    const result = await loadSettingsFromStore();
+    expect(result.userName).toBe("");
+    expect(result.builtInIndexersEnabled).toBe(false);
+    expect(result.streamMaxQuality).toBe(defaultSettings().streamMaxQuality);
+    // Nothing of hers was written to his account, and the cache is now his.
+    expect([...settingsMap.keys()]).toEqual(["storage_port_initialized"]);
+    expect(JSON.parse(map.get(KEY) ?? "{}").userName).toBe("");
   });
 
   it("does NOT replay a redacted blob over already-migrated secrets (interrupted-migration race)", async () => {

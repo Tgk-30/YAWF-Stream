@@ -16,8 +16,9 @@ export function Spinner({ label, variant = "inline" }: SpinnerProps) {
   return (
     <div className={`spinner-wrap spinner-${variant}`} role="status" aria-live="polite">
       <span className="spinner-ring" aria-hidden />
-      {label && <span className="spinner-label t-secondary">{label}</span>}
-      <span className="sr-only">{label ?? "Loading"}</span>
+      {label
+        ? <span className="spinner-label t-secondary">{label}</span>
+        : <span className="sr-only">Loading</span>}
     </div>
   );
 }

@@ -60,6 +60,7 @@ function makeSubs(over: Partial<UseSubtitleTracks> = {}): UseSubtitleTracks {
     canTranslate: false,
     translatingTrackId: null,
     translateProgress: null,
+    translateError: null,
     translateTrack: vi.fn(async () => {}),
     ...over,
   };
@@ -71,11 +72,15 @@ function renderMenu(subs: UseSubtitleTracks, props: Partial<{
   seedSeason: number | null;
   seedEpisode: number | null;
   onClose: () => void;
+  embedded: { tracks: Array<{ id: string; label: string }>; activeTrackId: string | null; setActiveTrack: (id: string | null) => void };
+  serverSubtitles: { pending: boolean; onSwitch: () => void };
 }> = {}) {
   const onClose = props.onClose ?? vi.fn();
-  render(
+  const utils = render(
     <CaptionsMenu
       subs={subs}
+      embedded={props.embedded}
+      serverSubtitles={props.serverSubtitles}
       seedTitle={props.seedTitle ?? "The Movie"}
       seedImdbId={props.seedImdbId ?? null}
       seedSeason={props.seedSeason ?? null}
@@ -83,8 +88,12 @@ function renderMenu(subs: UseSubtitleTracks, props: Partial<{
       onClose={onClose}
     />,
   );
-  return { onClose };
+  return { onClose, ...utils };
 }
+
+const menu = (subs: UseSubtitleTracks) => (
+  <CaptionsMenu subs={subs} seedTitle="The Movie" seedImdbId={null} seedSeason={null} seedEpisode={null} onClose={vi.fn()} />
+);
 
 beforeEach(() => {
   mockSettings = baseSettings();
@@ -264,6 +273,39 @@ describe("AI translate row (gated)", () => {
     );
     await user.click(screen.getByRole("button", { name: /Translate to French/ }));
     expect(subs.translateTrack).toHaveBeenCalledWith("t1", "French");
+  });
+
+  it("doesn't offer to translate English subtitles into English", () => {
+    renderMenu(makeSubs({ canTranslate: true, tracks: [makeTrack()], activeTrackId: "t1" }));
+    const targets = within(screen.getByLabelText("Translate target language"));
+    expect(targets.queryByRole("option", { name: "English" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Translate to Spanish" })).toBeInTheDocument();
+  });
+
+  it("doesn't offer to turn a translation back into the language it came from", () => {
+    renderMenu(makeSubs({ canTranslate: true, tracks: [makeTrack({ language: "French", translated: true, translatedFrom: "en" })], activeTrackId: "t1" }));
+    const options = [...screen.getByLabelText<HTMLSelectElement>("Translate target language").options].map((o) => o.value);
+    expect(options).not.toContain("English");
+    expect(options).not.toContain("French");
+  });
+
+  it("starts on the subtitle language chosen in Settings", () => {
+    mockSettings = { ...baseSettings(), defaultSubtitleLanguage: "fr" };
+    renderMenu(makeSubs({ canTranslate: true, tracks: [makeTrack()], activeTrackId: "t1" }));
+    expect(screen.getByLabelText("Subtitle language")).toHaveValue("fr");
+    expect(screen.getByRole("button", { name: "Translate to French" })).toBeInTheDocument();
+  });
+
+  it("says why a translation failed", () => {
+    renderMenu(
+      makeSubs({
+        canTranslate: true,
+        tracks: [makeTrack()],
+        activeTrackId: "t1",
+        translateError: "The AI provider didn't answer. Try again in a minute.",
+      }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("didn't answer");
   });
 
   it("shows progress and disables the button while translating", () => {
@@ -458,5 +500,60 @@ describe("embedded caption choices", () => {
     expect(select).toHaveBeenLastCalledWith(null);
     expect(subs.setActiveTrack).toHaveBeenLastCalledWith(null);
     expect(screen.queryByRole("button", { name: "Subtitles earlier" })).not.toBeInTheDocument();
+  });
+});
+
+describe("CaptionsMenu Server Optimized subtitles offer", () => {
+  const embedded = (tracks: Array<{ id: string; label: string }>) => ({ tracks, activeTrackId: null, setActiveTrack: vi.fn() });
+
+  it("explains where a file's subtitles are and switches when asked", () => {
+    const onSwitch = vi.fn();
+    renderMenu(makeSubs(), { embedded: embedded([]), serverSubtitles: { pending: false, onSwitch } });
+    expect(screen.getByText(/If this file includes subtitles, they show with Server Optimized playback/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Server Optimized" }));
+    expect(onSwitch).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows progress and blocks a second switch while one is preparing", () => {
+    const onSwitch = vi.fn();
+    renderMenu(makeSubs(), { embedded: embedded([]), serverSubtitles: { pending: true, onSwitch } });
+    const button = screen.getByRole("button", { name: "Switching…" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(onSwitch).not.toHaveBeenCalled();
+  });
+
+  it("stays out of the way when the file's subtitles are already listed or no switch is offered", () => {
+    renderMenu(makeSubs(), { embedded: embedded([{ id: "hls:0", label: "Embedded subtitles" }]), serverSubtitles: { pending: false, onSwitch: vi.fn() } });
+    expect(screen.queryByRole("button", { name: "Switch to Server Optimized" })).toBeNull();
+    document.body.innerHTML = "";
+    renderMenu(makeSubs(), { embedded: embedded([]) });
+    expect(screen.queryByText(/Server Optimized playback/)).toBeNull();
+  });
+});
+
+describe("on a short screen", () => {
+  const reveal = vi.fn<(this: HTMLElement) => void>();
+  beforeEach(() => {
+    reveal.mockReset();
+    HTMLElement.prototype.scrollIntoView = function scrollIntoView(this: HTMLElement) { reveal.call(this); };
+  });
+  afterEach(() => { delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView; });
+
+  it("brings a failed translation's message into view once", () => {
+    const failed = makeSubs({ canTranslate: true, tracks: [makeTrack()], activeTrackId: "t1", translateError: "Try again." });
+    const { rerender } = renderMenu(failed);
+    expect(reveal.mock.contexts).toEqual([screen.getByRole("alert")]);
+    rerender(menu(failed));
+    expect(reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it("brings new results into view, but not the old ones on opening", () => {
+    const results = [{ fileId: 1, language: "en", release: "A", hearingImpaired: false, downloadCount: 1 }] as unknown as UseSubtitleTracks["results"];
+    const { rerender } = renderMenu(makeSubs({ canSearch: true, results }));
+    expect(reveal).not.toHaveBeenCalled();
+    rerender(menu(makeSubs({ canSearch: true, searching: true })));
+    rerender(menu(makeSubs({ canSearch: true, results })));
+    expect(reveal.mock.contexts).toEqual([document.querySelector(".captions-results")]);
   });
 });
