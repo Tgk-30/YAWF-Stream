@@ -181,6 +181,8 @@ export async function loadDetailWithOfflineFallback(
 export function useDetail(
   preview: MediaPreview | null,
   service: TMDBService | null,
+  /** A new number loads the title again after it failed. */
+  attempt = 0,
 ): DetailState {
   const serverMode = isServerMode();
   const networkMode = getNetworkMode();
@@ -327,7 +329,7 @@ export function useDetail(
     return () => {
       cancelled = true;
     };
-  }, [requestPreview, service, owner, serverMode]);
+  }, [requestPreview, service, owner, serverMode, attempt]);
 
   return sameDetailOwner(state.owner, owner) ? state.value : fallback;
 }

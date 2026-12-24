@@ -155,7 +155,8 @@ beforeEach(() => {
   mockServerURL = null;
   mockServerURLSource = null;
   mockServerMode = false;
-  updateSettings.mockClear();
+  updateSettings.mockReset();
+  updateSettings.mockResolvedValue({ ok: true });
   saveServerURL.mockClear();
   desktopServerStatus.mockReset();
   startDesktopServer.mockReset();

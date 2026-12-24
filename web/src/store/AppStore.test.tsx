@@ -1132,6 +1132,27 @@ describe("updateSettings", () => {
     );
     spy.mockRestore();
   });
+
+  it("saves the changes of a failed save again with the next one", async () => {
+    // The next save was compared with the screen, which already showed the lost
+    // change, so it was skipped and never reached the server.
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = await renderStore();
+    saveSettingsToStore.mockClear();
+    saveSettingsToStore.mockRejectedValueOnce(new Error("The server could not be reached."));
+
+    const lost = settings({ theme: "noir" });
+    await act(async () => expect(await result.current.updateSettings(lost)).toEqual({ ok: false }));
+    const next = settings({ theme: "noir", dataSaver: true });
+    await act(async () => expect(await result.current.updateSettings(next)).toEqual({ ok: true }));
+    expect(saveSettingsToStore).toHaveBeenLastCalledWith(next, { previous: settings() });
+
+    // Stored now, so the one after that only sends its own change.
+    const last = settings({ theme: "noir" });
+    await act(async () => void (await result.current.updateSettings(last)));
+    expect(saveSettingsToStore).toHaveBeenLastCalledWith(last, { previous: next });
+    spy.mockRestore();
+  });
 });
 
 describe("toggleWatchlist", () => {

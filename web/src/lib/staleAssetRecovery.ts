@@ -1,3 +1,5 @@
+import { SERVER_REQUEST_FAILED_EVENT } from "./serverFetch";
+
 interface VitePreloadErrorEvent extends Event {
   payload?: unknown;
 }
@@ -33,6 +35,9 @@ export function installStaleAssetFailureCapture(
   target: Pick<Window, "addEventListener" | "removeEventListener"> = window,
 ): () => void {
   const capture = (event: Event) => {
+    // The usual reason is a server that went away; let the connection message
+    // look at once instead of up to a minute later.
+    window.dispatchEvent(new Event(SERVER_REQUEST_FAILED_EVENT));
     const payload = (event as VitePreloadErrorEvent).payload;
     if (
       (typeof payload === "object" && payload != null) ||

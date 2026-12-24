@@ -22,6 +22,7 @@ import type {
   Store,
   WatchHistoryUpsert,
 } from "./types";
+import { serverFetch } from "../lib/serverFetch";
 import { notifyUnauthorized, readCsrfToken } from "../lib/serverSession";
 
 type JsonObject = Record<string, unknown>;
@@ -83,7 +84,7 @@ class ServerAPI {
       if (csrf != null) headers["x-csrf-token"] = csrf;
     }
 
-    const response = await fetch(`${this.baseURL}${path}`, {
+    const response = await serverFetch(`${this.baseURL}${path}`, {
       method,
       credentials: "include",
       headers,

@@ -5,6 +5,9 @@
   display: grid;
   place-items: center;
   padding: var(--sp-xl, calc(32px * var(--density-scale)));
+  /* The box is as large as the window, menu included. Only its card may take
+     clicks, or no menu button works while the card shows. */
+  pointer-events: none;
 }
 
 /* Overlay variant (Browse / Detail). Those overlays are themselves fixed (see
@@ -22,9 +25,11 @@
     max(var(--sp-xl, calc(32px * var(--density-scale))), var(--safe-area-bottom))
     max(var(--sp-xl, calc(32px * var(--density-scale))), var(--safe-area-left));
   background: var(--bg-1);
+  pointer-events: auto;
 }
 
 .error-boundary-card {
+  pointer-events: auto;
   max-width: 440px;
   width: 100%;
   padding: calc(28px * var(--density-scale)) calc(30px * var(--density-scale));

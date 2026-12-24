@@ -4200,3 +4200,138 @@ Design observations rather than defects; each works as built.
 - **Verified:** a new test. In the Mac app, pressing the button through the Mac's
   accessibility interface opens the bubble. The iPhone case follows from the same
   cause and was not seen on a device.
+
+## 351. On a TV, a page opened from the menu showed no highlight (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** choose a page in the menu with the remote. The page opened, but
+  nothing on the screen was highlighted until the next key.
+- **Cause:** opening a page moves the keyboard to the page as a whole, which has no ring.
+- **Fix:** on a TV the highlight stays on the menu entry that was used. Right enters the
+  page.
+- **Verified:** a new test, and every page in the TV app with the remote only.
+
+## 352. On a TV, a "See all" list opened with nothing highlighted (fixed)
+
+- **Where:** the same file.
+- **What happened:** open a "See all" list. No title was highlighted, and the first
+  press of Down went to the Back button above the list.
+- **Fix:** the list starts on its first title. Back is one press up.
+- **Verified:** a new test, and in the TV app: first title, open it, Back returns to the
+  same title.
+
+## 353. The ring around "See all" was cut off (fixed)
+
+- **Where:** `web/src/components/Rail.css` and `TVMode.css`.
+- **What happened:** the highlight around "See all" missed its right side, on a TV and
+  with the Tab key on a computer.
+- **Fix:** the ring is drawn inside the button's edge.
+- **Verified:** looked at in the TV app and in Chrome.
+
+## 354. Settings said "Saved" although nothing was saved (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx` and `web/src/store/AppStore.tsx`.
+- **What happened:** the server is away and you choose another style. The style changed
+  and Settings said "Saved". After a reload the old style was back. The Save button did
+  tell you when it failed, but was then greyed out, so you could not try again. And a
+  later save left the lost change out, so it never arrived.
+- **Cause:** the styles did not wait for the answer. After a failed save, the app
+  compared the next one with the screen instead of with what the server had.
+- **Fix:** the styles wait for the answer as well. A failed save says so, also on a
+  phone, where the reason was hidden. "Save again" stays possible, and every later save
+  includes what was lost.
+- **Verified:** two new tests. In Chrome with the server really gone: the message, then
+  the server back, "Save again", and the style is still there after a reload.
+
+## 355. When a page could not load, the menu did not work either (fixed)
+
+- **Where:** `web/src/components/ErrorBoundary.css`.
+- **What happened:** open a page for the first time while the server is away. "App files
+  could not load" appeared. The menu beside it looked normal, but no button in it could
+  be pressed.
+- **Cause:** the invisible box around the message was as large as the window.
+- **Fix:** only the message itself takes clicks.
+- **Verified:** a new test, and in Chrome: after the message, the other pages open.
+
+## 356. Losing the server was reported late, or in the wrong words (fixed)
+
+- **Where:** a new `web/src/lib/serverFetch.ts`, `HostAvailabilityBanner.tsx`,
+  `Library.tsx`.
+- **What happened:** "Server connection lost" could take up to a minute to appear. Until
+  then, pressing "In watchlist" simply did nothing. The Watchlist said "Failed to
+  fetch". The Library said reading "from this device" had failed and asked to reopen the
+  app.
+- **Fix:** the first thing that can't reach the server brings the message up at once.
+  Every page says "The server could not be reached". The Library names the server and has
+  "Try again".
+- **Verified:** new tests. In Chrome at desktop and phone size and in the TV app: the
+  server was stopped while the app was open, then every page and the main actions tried.
+
+## 357. With the server away, pages gave a wrong reason and stayed broken (fixed)
+
+- **Where:** `Browse.tsx`, `Discover.tsx`, `Calendar.tsx`, `Detail.tsx`,
+  `StreamPicker.tsx`.
+- **What happened:** a genre list said it needed a TMDB key. Discover offered the
+  metadata settings. A film offered "Set up streaming" although that was done. Lists and
+  streams had no way to try again, and none of them recovered when the server was back.
+- **Fix:** each gives the real reason and "Try again". When the server answers again,
+  they load by themselves, within about ten seconds.
+- **Verified:** new tests, and in Chrome: Library, Calendar, Discover and a film page
+  all came back without a press.
+
+## 358. A small window that could not load took the whole app down (fixed)
+
+- **Where:** `web/src/App.tsx`.
+- **What happened:** choose "Switch profile" for the first time while the server is away.
+  The whole app was replaced by "App files could not load". The keyboard help, the
+  welcome tour and the quick switcher could do the same, a running film included.
+- **Fix:** only that window fails, and it has a Close button. The password lock is not
+  part of this: if it can't load, the app stays closed.
+- **Verified:** a new test, and "Switch profile" in Chrome.
+
+## 359. "Server connection lost" lay over the buttons you needed (fixed)
+
+- **Where:** `web/src/App.css`, `HostAvailabilityBanner.css` and `TVMode.css`.
+- **What happened:** the message lay at the top. On a phone it was seven lines tall and
+  covered Back, the close button of a film, the page title and the Save button. It also
+  lay over the More menu, so Settings could not be pressed. On a tablet it covered
+  "Save again", the very button you need then.
+- **Fix:** it sits at the bottom on every screen, above the menu bar on a phone and over
+  the "Install" card. It is under every menu and window, and shorter on a phone and a
+  TV. While it shows, the end of every page can be scrolled clear of it, and the TV
+  remote brings a button out from under it. The warning about the monthly cap shares
+  this place.
+- **Verified:** a new test, and looked at on every page in Chrome at desktop and phone
+  size, in Safari's engine at iPhone and iPad size, in Firefox and in the TV app.
+
+## 360. On a TV, "Retry" left no highlight behind (fixed)
+
+- **Where:** `web/src/components/HostAvailabilityBanner.tsx`.
+- **What happened:** press Retry in "Server connection lost". When the server answered,
+  the message and its button went away, and nothing was highlighted.
+- **Fix:** the page gets the highlight back.
+- **Verified:** a new test, and in the TV app.
+
+## 361. The public downloads and updates answer "not found" (open, needs a decision)
+
+- **Where:** the public download page, and every installed app that looks for updates.
+- **What happens:** checked on 2026-12-24 the way a visitor would. All fourteen links to
+  GitHub on the download page answer 404: the Mac, Linux, Android phone, Android TV and
+  server files. So do the update file for the desktop apps and the lists the phone app
+  and the server updater read. The Docker image can still be fetched.
+- **Cause:** the repository is private now, and GitHub hides the releases of a private
+  repository.
+- **Not changed:** this is the owner's choice. Installed apps look at that address, so
+  only making the repository, or at least that address, public again helps them. New
+  downloads could also come from a separate public place, with new links on the page.
+
+## 362. After a short hiccup a page stayed on "Couldn't load" (fixed)
+
+- **Where:** `web/src/components/HostAvailabilityBanner.tsx`.
+- **What happened:** the connection fails for a second while you open the Library, for
+  example when the Wi-Fi changes. The server is fine again at once, so no message
+  appears, but the Library stayed on "Couldn't load your library" until "Try again" was
+  pressed. Found in Firefox.
+- **Fix:** when a request failed and the server turns out to be there, the page loads
+  again by itself. At most once a minute, in case only that one request keeps failing.
+- **Verified:** a new test, and in Firefox at two sizes.

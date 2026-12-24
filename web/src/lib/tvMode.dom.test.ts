@@ -421,6 +421,24 @@ describe("TV spatial navigation", () => {
     return { nav, search, page, first, second, lower };
   }
 
+  it("stays on the menu item it used when that opens a page, so a ring is visible", () => {
+    const nav = document.createElement("nav");
+    document.body.append(nav);
+    const library = button("Library", 20, 120, nav);
+    library.setAttribute("aria-current", "page");
+    const page = document.createElement("div");
+    page.className = "route-frame";
+    page.tabIndex = -1;
+    document.body.append(place(page, 200, 0, 760, 540));
+    const poster = button("Poster", 220, 120, page);
+
+    page.focus();
+    expect(document.activeElement).toBe(library);
+
+    press("ArrowRight");
+    expect(document.activeElement).toBe(poster);
+  });
+
   it("enters a focused page at its first control on screen", () => {
     const { first, lower } = focusedPage();
 
@@ -876,6 +894,27 @@ describe("TV spatial navigation", () => {
     await new Promise((resolve) => setTimeout(resolve, 120));
 
     expect(document.activeElement).toBe(play);
+  });
+
+  it("starts on the first title of a See all list, not on its Back button", async () => {
+    const list = document.createElement("div");
+    list.className = "browse";
+    list.tabIndex = -1;
+    list.setAttribute("role", "dialog");
+    list.setAttribute("aria-modal", "true");
+    document.body.append(place(list, 0, 0, 960, 540));
+    button("Back", 20, 20, list);
+    list.focus();
+
+    const grid = document.createElement("div");
+    grid.className = "browse-grid";
+    list.append(grid);
+    const first = button("Quiet Harbor", 40, 150, grid);
+    first.className = "media-card";
+    button("Glass Mountain", 220, 150, grid).className = "media-card";
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(document.activeElement).toBe(first);
   });
 
   it("starts on the first stream when Play opens the list below", async () => {

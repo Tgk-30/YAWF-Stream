@@ -11,7 +11,7 @@
 // no-key fallback that still shows the hero. Streams need configured indexers +
 // debrid; without them the picker shows a clear empty state.
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAppStore, useCachedResolutions } from "../store/AppStore";
 import { createProgressWriteQueue } from "../store/progressWriteQueue";
@@ -83,6 +83,7 @@ import {
   type ServerTranscodeQuality,
 } from "../lib/serverApi";
 import { configuredServerURL, isServerMode } from "../lib/serverMode";
+import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import { isDesktopTauri } from "../lib/tauri";
 import { deviceKind } from "../lib/platform";
 import { assertNetworkAllowed, getNetworkMode, isRequestExempt } from "../lib/networkPolicy";
@@ -383,7 +384,9 @@ export function Detail() {
     ],
   );
 
-  const detail = useDetail(detailItem, services.tmdb);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const loadAgain = useCallback(() => setLoadAttempt((n) => n + 1), []);
+  const detail = useDetail(detailItem, services.tmdb, loadAttempt);
 
   // Series episode selection: a user's explicit pick (persisted per title so
   // "I was browsing S3" survives a restart) wins; otherwise default to the
@@ -550,13 +553,15 @@ export function Detail() {
     services.indexers,
     services.debrid,
     detail.loading || episodeGuidePending,
+    loadAttempt,
   );
   // When the server could not look the title up at all, say that instead of
   // sending the person to check a TMDB key that may be fine.
   const lookupError =
     isServerMode() && !detail.loading && detail.data.imdbId == null ? detail.error : null;
   const confirmedMissingImdbId =
-    streams.missingImdbId && !detail.loading && detail.data.imdbId == null;
+    streams.missingImdbId && !detail.loading && detail.data.imdbId == null && lookupError == null;
+  useRetryWhenServerReturns(lookupError != null || streams.error != null, loadAgain);
 
   // Download selection intentionally follows the current list's source order.
   // The first row at a selected resolution is the same "best currently listed"
@@ -2462,6 +2467,7 @@ export function Detail() {
             directTorrentAvailable={directTorrentAvailable}
             onOpenSettings={openSettingsSection}
             onCheckProvider={() => openSettingsSection("debrid")}
+            onRetry={loadAgain}
           />
         </div>
       )}
@@ -2507,6 +2513,7 @@ export function Detail() {
               <StreamPicker
                 state={streams}
                 openError={openNextError}
+                onRetry={loadAgain}
                 resolveStream={resolvePickerStream}
                 onPlay={handlePlay}
                 episodeLabel={episodeLabel(selected.season, selected.episode)}

@@ -442,6 +442,8 @@ export function useStreams(
   indexers: IndexerManager,
   debrid: DebridManager | null,
   imdbIdPending = false,
+  /** A new number searches again after the search failed. */
+  attempt = 0,
 ): StreamsState {
   const serverURL = configuredServerURL();
   const serverMode = serverURL != null;
@@ -620,7 +622,7 @@ export function useStreams(
     return () => {
       controller.abort();
     };
-  }, [run]);
+  }, [run, attempt]);
 
   return ownerChanged ? initialState() : state;
 }

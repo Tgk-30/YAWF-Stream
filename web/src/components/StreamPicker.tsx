@@ -101,6 +101,8 @@ interface StreamPickerProps {
   /** Opens Settings on the section that fixes the panel the user is looking at. */
   onOpenSettings?: (section: SettingsSection) => void;
   onCheckProvider?: () => void;
+  /** Searches again after the search itself failed. */
+  onRetry?: () => void;
   /** "S2 E5" when a series episode is selected - shown in the header so the
    *  user can see WHY the list is episode-scoped. Null for movies. */
   episodeLabel?: string | null;
@@ -123,6 +125,7 @@ export function StreamPicker({
   openError = null,
   onOpenSettings,
   onCheckProvider,
+  onRetry,
   episodeLabel = null,
   episodeContext = null,
   runtimeMinutes = null,
@@ -406,6 +409,7 @@ export function StreamPicker({
         }}
         onShowMore={() => setVisibleCount((count) => count + 20)}
         onOpenSettings={onOpenSettings}
+        onRetry={onRetry}
         episodeLabel={episodeLabel}
         episodeContext={episodeContext}
       />
@@ -428,6 +432,7 @@ function StreamBody({
   onClearChips,
   onShowMore,
   onOpenSettings,
+  onRetry,
   episodeLabel = null,
   episodeContext = null,
 }: {
@@ -446,6 +451,7 @@ function StreamBody({
   onShowMore: () => void;
   /** Opens Settings on the section that fixes the panel the user is looking at. */
   onOpenSettings?: (section: SettingsSection) => void;
+  onRetry?: () => void;
   episodeLabel?: string | null;
   episodeContext?: { season: number; episode: number } | null;
 }) {
@@ -521,6 +527,11 @@ function StreamBody({
       <div className="streams-empty glass-rest">
         <p className="streams-empty-title">Couldn't search streams</p>
         <p className="t-secondary streams-empty-sub">{state.error}</p>
+        {onRetry != null && (
+          <button type="button" className="btn" onClick={onRetry}>
+            Try again
+          </button>
+        )}
       </div>
     );
   }

@@ -293,7 +293,7 @@ describe("Server settings profile refresh", () => {
       pendingSave.resolve({ ok: false });
     });
     expect(screen.getByRole("button", { name: "Up to date" })).toBeDisabled();
-    expect(screen.queryByText(/Could not save to this device/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not save to/)).not.toBeInTheDocument();
   });
 
   it("ignores a rejected save from the profile that was switched away from", async () => {
@@ -325,7 +325,7 @@ describe("Server settings profile refresh", () => {
       pendingSave.reject(new Error("owner save rejected"));
     });
     expect(screen.getByRole("button", { name: "Up to date" })).toBeDisabled();
-    expect(screen.queryByText(/Could not save to this device/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not save to/)).not.toBeInTheDocument();
   });
 
   it("does not accept an old save after switching away and back to the same profile", async () => {

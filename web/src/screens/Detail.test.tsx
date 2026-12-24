@@ -146,10 +146,14 @@ vi.mock("../data/detail", () => ({
   useDetail: () => mockDetail,
 }));
 
+let streamsAttempt: unknown;
 vi.mock("../data/streams", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../data/streams")>()),
+  // The last argument only counts the retries; the other checks are about what
+  // is searched for.
   useStreams: (...args: unknown[]) => {
-    useStreamsMock(...args);
+    useStreamsMock(...args.slice(0, 9));
+    streamsAttempt = args[9];
     return mockStreams;
   },
   filterStreamRows: (rows: unknown[]) => rows,
@@ -842,6 +846,21 @@ describe("Detail on a kids profile", () => {
   it("doesn't blame an age limit on a profile without one", () => {
     refusedAs("movie", false);
     expect(screen.queryByText(/age limit/)).toBeNull();
+  });
+});
+
+describe("Detail while the server is away", () => {
+  it("keeps Play, and loads again once the server is back", () => {
+    // It offered to set up streaming, which was set up.
+    serverModeOn = true;
+    mockDetailItem = preview("m9", { type: "movie", title: "Glass Mountain" });
+    mockDetail = { ...detailState({ imdbId: null }), error: "The server could not be reached." };
+    mockStreams = { ...streamsState(), missingImdbId: true };
+    render(<Detail />);
+    expect(screen.getByTestId("hero-play-label")).toHaveTextContent("Play");
+    expect(streamsAttempt).toBe(0);
+    act(() => void window.dispatchEvent(new Event("yawf:server-returned")));
+    expect(streamsAttempt).toBe(1);
   });
 });
 

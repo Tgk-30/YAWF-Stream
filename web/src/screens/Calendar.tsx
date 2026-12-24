@@ -14,6 +14,7 @@ import {
 import { rememberEpisodeSelection } from "../lib/episodeOverrides";
 import { MediaPreview as MediaPreviewNS } from "../models/media";
 import { useAppStore } from "../store/AppStore";
+import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import "./LibraryScreens.css";
 import "./Calendar.css";
 
@@ -300,6 +301,7 @@ export function Calendar() {
     refreshCalendar();
     setMovieRefreshKey((current) => current + 1);
   };
+  useRetryWhenServerReturns(state.error != null, retryCalendar);
   const shiftMonth = (delta: number) => {
     setVisibleMonth((current) =>
       new Date(current.getFullYear(), current.getMonth() + delta, 1),
@@ -413,7 +415,7 @@ export function Calendar() {
         <EmptyState
           icon="calendar"
           title="Couldn't load the release calendar"
-          subtitle="We couldn't reach TMDB for release dates. Check your connection and try again."
+          subtitle="The release dates could not be loaded. Check your connection and try again."
           note={state.error}
           actions={(
             <div className="cal-error-actions">

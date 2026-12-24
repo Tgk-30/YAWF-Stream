@@ -18,9 +18,9 @@ html[data-tv-mode="true"]
   outline: 4px solid var(--accent);
 }
 
-/* After a move to another section, focus is on the page itself, for screen
-   readers and so the next press starts there. A ring around something larger
-   than the screen shows only as a stray line along its edges. */
+/* If the menu item for a page is not on screen, the page has focus as a
+   whole. A ring around something larger than the screen shows only as a stray
+   line along its edges. */
 html[data-tv-mode="true"] :is(.app-content, .route-frame):focus-visible {
   outline: none;
 }
@@ -104,6 +104,16 @@ html[data-tv-mode="true"] .media-card:focus-visible .media-card-poster {
   html[data-tv-mode="true"] :where(.field, .settings-search, .watchlist-search) input:focus-visible {
     outline: none;
   }
+}
+
+/* Advice for whoever runs the server. On a TV it only covered the page title. */
+html[data-tv-mode="true"] .host-availability p + p {
+  display: none;
+}
+
+/* "See all" keeps its ring inside (see Rail.css), here a thicker one. */
+html[data-tv-mode="true"] .rail-see-all:focus-visible {
+  outline-offset: -4px;
 }
 
 /* A focused card lifts to the top of its rail, and the TV focus outline sits

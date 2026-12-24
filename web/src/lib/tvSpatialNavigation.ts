@@ -320,11 +320,12 @@ function scrollInstead(current: HTMLElement, scope: HTMLElement | Document, dire
 
 /** What takes focus as a whole when it opens, and the button the remote starts
  *  on: Play, Resume or Set up streaming on a title page, Next in the welcome
- *  tour, the first stream in a list of streams, the profile now in use, Close
- *  on the phone remote's code. */
+ *  tour, the first title in a "See all" list, the first stream in a list of
+ *  streams, the profile now in use, Close on the phone remote's code. */
 const START_ON: [holder: string, button: string][] = [
   [".detail", ".detail-play:not([disabled])"],
   [".welcome-scrim", ".welcome-foot .btn-prominent"],
+  [".browse", ".browse-grid button.media-card:not([disabled])"],
   [".streams-title, .episode-streams", "button.stream-row:not([disabled])"],
   [".profile-picker", ".profile-tile.is-active:not([disabled])"],
   [".tv-pairing-dock", ".tv-pairing-close"],
@@ -408,6 +409,15 @@ export function installTVSpatialNavigation(): () => void {
     if (!pressed && target.matches(".skip-to-content")) {
       leaveSkipLink();
       return;
+    }
+    // Opening a page from the menu gives focus to the page as a whole, which
+    // shows no ring anywhere. The remote stays on the menu item it used.
+    if (target.matches(".route-frame")) {
+      const item = currentNavItem();
+      if (item != null && visible(item)) {
+        focusAgain(item);
+        return;
+      }
     }
     startIfOpening(target);
     if (target.closest('[aria-modal="true"]') == null) {

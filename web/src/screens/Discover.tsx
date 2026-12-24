@@ -17,6 +17,8 @@ import { Rail } from "../components/Rail";
 import { EmptyState } from "../components/EmptyState";
 import { useAttentionParked } from "../lib/attention";
 import { useIsKidProfile } from "../lib/ServerSessionContext";
+import { isServerMode } from "../lib/serverMode";
+import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import "./Discover.css";
 
 interface DiscoverProps {
@@ -37,7 +39,8 @@ export function Discover({ onSelect }: DiscoverProps) {
     settings,
   } = useAppStore();
   const attentionParked = useAttentionParked();
-  const { data, loading, railsLoading, error, source } = useDiscover(services.tmdb);
+  const { data, loading, railsLoading, error, source, retry } = useDiscover(services.tmdb);
+  useRetryWhenServerReturns(error != null, retry);
 
   // Continue Watching surfaces real resume points and explicit queued-next
   // handoffs. Ordinary zero-progress viewed rows remain excluded.
@@ -135,9 +138,20 @@ export function Discover({ onSelect }: DiscoverProps) {
                 : "No catalog key is configured. These are bundled sample titles, not live trending results."}
             </p>
           </div>
-          <button type="button" className="btn" onClick={() => openSettingsSection("keys")}>
-            Open metadata settings
-          </button>
+          <div className="discover-catalog-actions">
+            {error != null && (
+              <button type="button" className="btn btn-prominent" onClick={retry}>
+                Try again
+              </button>
+            )}
+            {/* In Server Mode a failed catalog is the server's to fix, not a
+                missing key. */}
+            {(error == null || !isServerMode()) && (
+              <button type="button" className="btn" onClick={() => openSettingsSection("keys")}>
+                Open metadata settings
+              </button>
+            )}
+          </div>
         </section>
       )}
       {source === "offline" && (

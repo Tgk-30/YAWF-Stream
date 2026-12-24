@@ -212,6 +212,22 @@ describe("Library - error", () => {
       await screen.findByText("Couldn't load your library"),
     ).toBeInTheDocument();
     expect(screen.getByText("disk gone")).toBeInTheDocument();
+    expect(screen.getByText(/from this device/)).toBeInTheDocument();
+  });
+
+  it("blames the server in Server Mode and reads again on Try again", async () => {
+    mockServerMode = true;
+    listLibraryImpl = async () => {
+      throw new Error("The server could not be reached.");
+    };
+    render(<Library />);
+    expect(await screen.findByText(/kept on the server, and it did not answer/)).toBeInTheDocument();
+    expect(screen.queryByText(/from this device/)).toBeNull();
+
+    listLibraryImpl = async () => [entry("e1", "__root__", preview("m1", "Die Hard"))];
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("card:Die Hard")).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load your library")).toBeNull();
   });
 });
 

@@ -1183,7 +1183,7 @@ describe("Settings · Providers in Server Mode", () => {
     await screen.findByText(/This profile uses a TorBox credential shared by the server/);
     await userEvent.type(screen.getByPlaceholderText("API token"), "new-candidate");
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await screen.findByText(/Could not save to this device/);
+    await screen.findByText(/Could not save to the server/);
     expect(fetchCalls.filter((call) => call.path === "/api/credentials/effective")).toHaveLength(1);
   });
 

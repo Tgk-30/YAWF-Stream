@@ -45,16 +45,18 @@
   cursor: pointer;
 }
 
-.host-availability-retry:disabled {
+.host-availability-retry[aria-disabled="true"] {
   cursor: wait;
   opacity: 0.65;
 }
 
-@media (max-width: 560px) {
+@media (max-width: 699px), (max-width: 950px) and (max-height: 500px) {
   .host-availability {
     align-items: flex-start;
     gap: var(--sp-sm);
   }
+  /* The advice for whoever runs the server; there is no room for it here. */
+  .host-availability p + p { display: none; }
 }
 
 @media (pointer: coarse) {

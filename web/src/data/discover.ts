@@ -9,7 +9,7 @@
 // IMPORTANT: imports the ported service/models READ-ONLY. Nothing under
 // services/ or models/ is modified.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { MediaPreview } from "../models/media";
 import { MediaPreview as MediaPreviewNS } from "../models/media";
 import { TMDBService } from "../services/metadata/TMDBService";
@@ -136,7 +136,9 @@ function offlineDiscoverState(): DiscoverState {
  * live failure (bad key, offline) also falls back to fixtures so the UI never
  * dead-ends during this design phase.
  */
-export function useDiscover(tmdb: TMDBService | null): DiscoverState {
+export function useDiscover(tmdb: TMDBService | null): DiscoverState & { retry: () => void } {
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const [state, setState] = useState<DiscoverState>({
     data: null,
     loading: true,
@@ -276,7 +278,7 @@ export function useDiscover(tmdb: TMDBService | null): DiscoverState {
     return () => {
       cancelled = true;
     };
-  }, [tmdb]);
+  }, [tmdb, attempt]);
 
-  return state.data ? state : { ...state, data: state.data ?? EMPTY };
+  return { ...state, data: state.data ?? EMPTY, retry };
 }

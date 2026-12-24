@@ -19,6 +19,7 @@ import type { UpcomingEpisode } from "./metadata";
 import type { MovieRelease } from "../services/metadata/TMDBService";
 import type { PortableProfileBundle } from "../data/portableBackup";
 import { EPISODE_GUIDE_VERSION } from "../data/episodeSource";
+import { serverFetch } from "./serverFetch";
 import { configuredServerURL } from "./serverMode";
 import { notifyUnauthorized, readCsrfToken } from "./serverSession";
 
@@ -45,7 +46,7 @@ async function serverRequest<T>(
     if (csrf != null) headers["x-csrf-token"] = csrf;
   }
 
-  const response = await fetch(`${serverBaseURL()}${path}`, {
+  const response = await serverFetch(`${serverBaseURL()}${path}`, {
     method,
     credentials: "include",
     headers,
@@ -315,7 +316,7 @@ export async function fetchServerStreams(input: {
     return normalize(response);
   }
 
-  const response = await fetch(`${serverBaseURL()}${path}`, {
+  const response = await serverFetch(`${serverBaseURL()}${path}`, {
     method: "GET",
     credentials: "include",
     signal: input.signal,

@@ -650,6 +650,10 @@ export function Settings() {
   // Edit a local draft; "Save" commits it through the store.
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [saved, setSaved] = useState(false);
+  /** The last save did not reach the store, so saving again has to stay possible
+   * although the draft and the screen agree. */
+  const [saveFailed, setSaveFailed] = useState(false);
+  const appearanceSave = useRef(0);
   const [providerStatusRevision, setProviderStatusRevision] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [appVersion, setAppVersion] = useState<string | null>(null);
@@ -881,6 +885,7 @@ export function Settings() {
     draftProfileGeneration.current += 1;
     setDraft(settings);
     setSaved(false);
+    setSaveFailed(false);
     setSaveError(null);
   }, [settingsProfileId, settings]);
 
@@ -924,17 +929,24 @@ export function Settings() {
       if (draftProfileGeneration.current !== saveGeneration) return;
       if (result.ok) {
         setSaved(true);
+        setSaveFailed(false);
         setProviderStatusRevision((revision) => revision + 1);
         return;
       }
     } catch {
       if (draftProfileGeneration.current !== saveGeneration) return;
     }
-    // Don't claim a save that didn't happen (e.g. a keychain write failing
-    // closed on desktop). The in-memory value still applies for this session.
+    reportFailedSave();
+  }
+
+  /** Don't claim a save that didn't happen (a server that is away, or a keychain
+   * write failing closed on desktop). The in-memory value still applies for this
+   * session. */
+  function reportFailedSave() {
     setSaved(false);
+    setSaveFailed(true);
     setSaveError(
-      "Could not save to this device. Your changes apply for now, but will be lost when the app restarts.",
+      `Could not save to ${isServerMode() ? "the server" : "this device"}. Your changes apply for now, but will be lost when the app restarts.`,
     );
   }
 
@@ -945,8 +957,21 @@ export function Settings() {
     // unsaved edits from other tabs (e.g. a half-typed API key or debrid token)
     // and wrongly clear the "unsaved changes" indicator on a mere theme nudge.
     setDraft((d) => ({ ...d, ...next }));
-    updateSettings({ ...settings, ...next });
-    setSaved(true);
+    const saveGeneration = draftProfileGeneration.current;
+    const sequence = ++appearanceSave.current;
+    void updateSettings({ ...settings, ...next }).then((result) => {
+      if (
+        draftProfileGeneration.current !== saveGeneration ||
+        appearanceSave.current !== sequence
+      ) return;
+      if (!result.ok) {
+        reportFailedSave();
+        return;
+      }
+      setSaved(true);
+      setSaveFailed(false);
+      setSaveError(null);
+    });
   }, [settings, updateSettings]);
 
   const modeTabs = visibleTabs({ serverMode, simpleMode, isKid });
@@ -1008,7 +1033,14 @@ export function Settings() {
     () => JSON.stringify(draft) !== JSON.stringify(settings),
     [draft, settings],
   );
-  const saveLabel = hasUnsavedChanges ? "Save changes" : saved ? "Saved" : "Up to date";
+  const canSave = hasUnsavedChanges || saveFailed;
+  const saveLabel = hasUnsavedChanges
+    ? "Save changes"
+    : saveFailed
+      ? "Save again"
+      : saved
+        ? "Saved"
+        : "Up to date";
   // A failed durable write must not read as "Profile saved".
   const saveNote = saveError
     ? saveError
@@ -1027,7 +1059,7 @@ export function Settings() {
         </div>
 
         {tab !== "install" && (
-          <div className={`settings-footer${hasUnsavedChanges ? " is-dirty" : " is-clean"}`}>
+          <div className={`settings-footer${canSave ? " is-dirty" : " is-clean"}${saveError != null ? " has-error" : ""}`}>
             <span className="settings-note t-secondary" aria-live="polite">
               {saveNote}
             </span>
@@ -1035,12 +1067,12 @@ export function Settings() {
               type="button"
               className="btn btn-prominent"
               onClick={save}
-              disabled={!hasUnsavedChanges}
+              disabled={!canSave}
               aria-label={saveLabel}
               title={saveLabel}
             >
               <Icon
-                name={hasUnsavedChanges ? "save" : "check"}
+                name={canSave ? "save" : "check"}
                 size={16}
                 className="settings-save-icon"
               />

@@ -20,6 +20,7 @@ import { MediaPreview as MediaPreviewNS } from "../models/media";
 import type { LibraryEntryRecord, LibraryFolderRecord } from "../storage/models";
 import type { MediaPreview } from "../models/media";
 import { isServerMode } from "../lib/serverMode";
+import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import { listRequested } from "../lib/serverApi";
 import { useWatchedIds } from "../data/useWatchedIds";
 import "../components/Select.css";
@@ -65,6 +66,7 @@ export function Library() {
     setEntries(favEntries);
   }, []);
 
+  const [loadAttempt, setLoadAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -82,7 +84,13 @@ export function Library() {
     return () => {
       cancelled = true;
     };
-  }, [load]);
+  }, [load, loadAttempt]);
+
+  const loadAgain = () => {
+    setLoading(true);
+    setLoadAttempt((n) => n + 1);
+  };
+  useRetryWhenServerReturns(error != null, loadAgain);
 
   // The shared "Requested" rail surfaces APPROVED titles to the whole household.
   // Server Mode only; failures degrade silently to a hidden (empty) rail.
@@ -381,8 +389,17 @@ export function Library() {
         <EmptyState
           icon="library"
           title="Couldn't load your library"
-          subtitle="Something went wrong reading your saved titles from this device. Try reopening the app."
+          subtitle={
+            isServerMode()
+              ? "Your saved titles are kept on the server, and it did not answer. Check that it is running, then try again."
+              : "Something went wrong reading your saved titles from this device."
+          }
           note={error}
+          actions={
+            <button type="button" className="btn btn-prominent" onClick={loadAgain}>
+              Try again
+            </button>
+          }
         />
       ) : showingEmptyFolder ? (
         <EmptyState

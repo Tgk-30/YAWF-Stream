@@ -30,8 +30,12 @@ describe("stale asset recovery classification", () => {
     const event = new Event("vite:preloadError", { cancelable: true });
     Object.defineProperty(event, "payload", { value: payload });
 
+    const lookNow = vi.fn();
+    window.addEventListener("yawf:server-request-failed", lookNow);
     window.dispatchEvent(event);
+    window.removeEventListener("yawf:server-request-failed", lookNow);
 
+    expect(lookNow).toHaveBeenCalledTimes(1);
     expect(event.defaultPrevented).toBe(false);
     expect(isStaleAssetLoadError(payload)).toBe(true);
     cleanup();

@@ -1524,6 +1524,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const consumePendingSearch = useCallback(() => setPendingSearch(null), []);
 
+  // After a failed save the screen shows settings the store never got. The next
+  // save must compare with what the store last had, not with the screen, or it
+  // skips exactly the changes that were lost and still reports success.
+  const unsavedBaseRef = useRef<{ generation: number; settings: AppSettings } | null>(null);
+
   const updateSettings = useCallback((next: AppSettings): Promise<SaveResult> => {
     // Optimistically update in-memory (and rebuild services only when their
     // config changes), then persist to the durable Store. Persisting can reject
@@ -1537,9 +1542,25 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     // every existing caller safe to ignore the result.
     setNetworkMode(next.networkMode);
     setSettings(next);
-    return saveSettingsToStore(next, { previous: settingsRef.current }).then(
-      () => ({ ok: true as const }),
+    const generation = profileReadGenerationRef.current;
+    const unsavedBase = () =>
+      unsavedBaseRef.current?.generation === generation ? unsavedBaseRef.current : null;
+    const startedFrom = unsavedBase();
+    const previous = startedFrom?.settings ?? settingsRef.current;
+    return saveSettingsToStore(next, { previous }).then(
+      () => {
+        if (startedFrom != null && unsavedBaseRef.current === startedFrom) {
+          unsavedBaseRef.current = null;
+        }
+        return { ok: true as const };
+      },
       (err: unknown) => {
+        if (profileReadGenerationRef.current === generation) {
+          unsavedBaseRef.current = {
+            generation,
+            settings: unsavedBase()?.settings ?? previous,
+          };
+        }
         // eslint-disable-next-line no-console
         console.error("Failed to persist settings:", err);
         return { ok: false as const };

@@ -179,6 +179,21 @@ describe("StreamPicker", () => {
     );
     expect(screen.getByText("Couldn't search streams")).toBeInTheDocument();
     expect(screen.getByText("Indexer timed out")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("offers to search again after the search failed", async () => {
+    const onRetry = vi.fn();
+    render(
+      <StreamPicker
+        state={baseState({ error: "The server could not be reached." })}
+        resolveStream={neverResolve}
+        onPlay={noop}
+        onRetry={onRetry}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it("renders the 'No streams found' empty state when there are no rows", () => {

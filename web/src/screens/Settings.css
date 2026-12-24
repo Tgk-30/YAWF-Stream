@@ -1967,6 +1967,9 @@
     flex: 1 1 220px;
     text-align: left;
   }
+  .settings-footer.has-error .settings-note {
+    display: block;
+  }
 
   .settings-footer .btn {
     flex: 0 0 auto;
@@ -2090,6 +2093,14 @@
     display: none;
     flex: 0 1 auto;
     text-align: left;
+  }
+  /* Why a save failed has to be readable on a phone too. */
+  .settings-footer.has-error {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .settings-footer.has-error .settings-note {
+    display: block;
   }
 
   .appearance-profile-head {

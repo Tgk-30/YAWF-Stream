@@ -268,7 +268,8 @@ beforeEach(() => {
   platformState.standardMse = true;
   platformState.managedMse = false;
   smartPreloadOn = false;
-  updateSettings.mockClear();
+  updateSettings.mockReset();
+  updateSettings.mockResolvedValue({ ok: true });
   clearPendingSettingsSection.mockClear();
   getAppVersion.mockClear();
   setSmartPreloadEnabled.mockClear();
@@ -1613,6 +1614,27 @@ describe("Settings · Appearance", () => {
     renderAt("appearance");
     await user.click(screen.getByRole("button", { name: "Apply Midnight Studio style" }));
     expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ theme: "midnight" }));
+  });
+
+  it("does not say Saved when a style could not be saved, and lets you save again", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderAt("appearance");
+    // Like the real store: the screen shows the change whether it was stored or not.
+    let stored = false;
+    updateSettings.mockImplementation(async (next: AppSettings) => {
+      mockSettings = next;
+      return { ok: stored };
+    });
+    await user.click(screen.getByRole("button", { name: "Apply Midnight Studio style" }));
+    expect(await screen.findByText(/Could not save to this device/)).toBeInTheDocument();
+    rerender(<Settings />);
+    expect(screen.queryByRole("button", { name: "Saved" })).toBeNull();
+
+    stored = true;
+    await user.click(screen.getByRole("button", { name: "Save again" }));
+    expect(updateSettings).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole("button", { name: "Saved" })).toBeInTheDocument();
+    expect(screen.queryByText(/Could not save to/)).toBeNull();
   });
 
   it("the glass-blur range applies appearanceBlur", () => {
