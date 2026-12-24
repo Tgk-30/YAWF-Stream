@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { FirstRunHost } from "./App";
+import { startAppWorker } from "./lib/appWorker";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ServerModeGate } from "./components/ServerModeGate";
 import { AppStoreProvider } from "./store/AppStore";
@@ -122,7 +123,7 @@ createRoot(document.getElementById("root")!).render(
 
 if ("serviceWorker" in navigator && !import.meta.env.DEV) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
+    startAppWorker(navigator.serviceWorker).catch(() => {
       // Installability should never block the app itself.
     });
   });
