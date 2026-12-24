@@ -723,19 +723,20 @@ async fn open_in_external_player(
 
 /// Explorer reads its own command line and wants quotes around the path alone.
 /// The usual quoting goes around the whole argument when the path has a space,
-/// and Explorer then opens Documents instead. No Windows path contains a quote.
+/// and Explorer then opens Documents instead. It does the same for a path with
+/// forward slashes. No Windows path contains a quote.
 #[cfg(any(windows, test))]
 fn explorer_select_argument(path: &str) -> Result<String, String> {
     if path.contains('"') {
         return Err("The file path is not valid.".into());
     }
-    Ok(format!("/select,\"{path}\""))
+    Ok(format!("/select,\"{}\"", path.replace('/', "\\")))
 }
 
 #[cfg(desktop)]
 /// Reveal a completed download without opening the media file. Every platform
 /// command receives the path as one argument, never through a shell, and any
-/// launch/status failure is returned to the webview as a normal Tauri error.
+/// failure the system reports is returned to the webview as a normal Tauri error.
 fn reveal_in_file_manager_blocking(path: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -752,8 +753,11 @@ fn reveal_in_file_manager_blocking(path: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        // Explorer answers 1 when it has done what was asked, so only a failed
-        // launch means anything here.
+        // Explorer answers 1 when it has done what was asked, and opens another
+        // folder when the file is gone, so that has to be checked here.
+        if !Path::new(&path).exists() {
+            return Err("The file is no longer in that folder.".into());
+        }
         return Command::new("explorer")
             .raw_arg(explorer_select_argument(&path)?)
             .spawn()
@@ -1099,6 +1103,10 @@ mod tests {
         assert_eq!(
             explorer_select_argument(r"C:\Users\me\Videos\YAWF Stream\A Film.mkv").unwrap(),
             r#"/select,"C:\Users\me\Videos\YAWF Stream\A Film.mkv""#
+        );
+        assert_eq!(
+            explorer_select_argument("D:/Films/A Film.mkv").unwrap(),
+            r#"/select,"D:\Films\A Film.mkv""#
         );
         assert!(explorer_select_argument(r#"C:\a" /root,"C:\b"#).is_err());
     }
