@@ -3852,3 +3852,26 @@ Design observations rather than defects; each works as built.
   zoom of a title picture stands still and goes on from there.
 - **Verified:** a new test, and measured on the start page, Search, Library, Settings, a
   title page, a playing film and the tour, for a covered window and a hidden tab.
+
+## 320. On an old phone the film could stop for good after a jump and a pause (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** the video decoder of the Android 11 test phone often dies when a paused
+  film starts again. The player fetches a fresh stream by itself, but only once a minute.
+  Jumping or pausing again within that minute could end in "Playback interrupted".
+- **Fix:** each press of Play may be helped once more. Without a press it stays at once a
+  minute, so the player can't go in circles.
+- **Verified:** a new test. On the phone, eight rounds of jump, Play, Pause and Play: the
+  decoder died five times and the film went on each time. With the old rule the message
+  came in the third round.
+
+## 321. On an Android phone, closing the app soon after signing in signed you out (fixed)
+
+- **Where:** `scripts/patch_tauri_android.mjs` (the phone app's own start screen code).
+- **What happened:** Android writes a sign-in to disk up to half a minute late. Whoever
+  signed in to a server and swept the app away, or updated it, before then had to sign in
+  again. The TV app already took care of this.
+- **How it was found:** updating the published phone app 2.3.105 to this version.
+- **Fix:** the phone app writes it down when you leave the app.
+- **Verified:** a new test, and on the phone: signed in and stopped five seconds later, lost
+  before, kept three times out of three now.

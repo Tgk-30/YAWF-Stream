@@ -19785,6 +19785,15 @@ describe("terminal post-start source recovery", () => {
     } finally { restoreVisibility?.(); clock.mockRestore(); }
   });
 
+  it("[earned-controls] helps itself once more after a person paused the new stream and pressed Play", async () => {
+    const { video, state, refresh } = await prepareEarnedSuccessor();
+    await advanceEligiblePlayback(video, 3);
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-label="Pause"]')!); state.paused = true; fireEvent.pause(video);
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-label="Play"]')!); state.paused = false; fireEvent.play(video); fireEvent.playing(video);
+    terminalError(video, state, 3); await flushTerminal();
+    expect(refresh).toHaveBeenCalledTimes(2); expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("[earned-owner] a captured old-child callback cannot rearm a newer committed reader", async () => {
     healthyRecoveryObserver.enabled = true; healthyRecoveryObserver.callbacks = [];
     try {

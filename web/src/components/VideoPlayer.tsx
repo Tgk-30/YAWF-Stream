@@ -4851,6 +4851,9 @@ function WebviewPlayer({
       if (!video.paused) video.pause();
       return;
     }
+    // Some decoders die whenever a paused film starts again. Each press of Play
+    // may be helped once more; only a press does this, so it can't go in circles.
+    if (shouldPlay && video.paused && verifiedPlaybackProgressReportedRef.current) onRecoveryPlaybackHealthyRef.current(video);
     const pendingRecoverySeek = pendingRecoverySeekFor(video);
     if (pendingRecoverySeek != null) pendingRecoverySeek.state.paused = !shouldPlay;
     const pendingNativeSeek = pendingNativeHlsSeekRef.current;
