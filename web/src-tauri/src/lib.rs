@@ -1062,11 +1062,11 @@ pub fn run() {
         let app = builder
             .build(tauri::generate_context!())
             .expect("error while running tauri application");
-        // Windows open in `run`, so nothing is using this folder yet. If another
-        // copy of the app is, this fails and the next start tries again.
+        // Windows open in `run`, so this comes first. If it fails, the app still
+        // opens and the next start tries again.
         #[cfg(windows)]
         if let Ok(app_data) = tauri::Manager::path(&app).app_local_data_dir() {
-            let _ = saved_app_worker::remove(&app_data);
+            let _ = saved_app_worker::remove_once(&app_data, Duration::from_secs(5));
         }
         app.run(|_, _| {});
     }
