@@ -206,6 +206,23 @@ fn player_launchers(bin: &str) -> Vec<std::path::PathBuf> {
     windows_player(bin).into_iter().collect()
 }
 
+/// The players looked for outside macOS, best first.
+#[cfg(any(all(desktop, not(target_os = "macos")), test))]
+const OTHER_PLAYERS: [&str; 5] = ["mpv", "vlc", "mpc-hc64", "mpc-hc", "PotPlayerMini64"];
+
+/// The chosen player, then every other one the app can list, so a computer with
+/// only one of them can play without a choice in Settings.
+#[cfg(any(all(desktop, not(target_os = "macos")), test))]
+fn other_player_order(preferred: Option<String>) -> Vec<String> {
+    let mut order: Vec<String> = preferred.into_iter().filter(|p| !p.is_empty()).collect();
+    for bin in OTHER_PLAYERS {
+        if !order.iter().any(|chosen| chosen == bin) {
+            order.push(bin.to_string());
+        }
+    }
+    order
+}
+
 #[cfg(desktop)]
 /// The external media players actually installed on this machine, so the UI can
 /// offer only real choices (and pick a sensible default).
@@ -224,7 +241,7 @@ fn list_external_players_blocking() -> Vec<String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        ["mpv", "vlc", "mpc-hc64", "mpc-hc", "PotPlayerMini64"]
+        OTHER_PLAYERS
             .iter()
             .filter(|b| player_installed(b))
             .map(|s| s.to_string())
@@ -715,18 +732,7 @@ fn open_in_external_player_blocking(
 
     #[cfg(not(target_os = "macos"))]
     {
-        let mut order: Vec<String> = Vec::new();
-        if let Some(p) = preferred {
-            if !p.is_empty() {
-                order.push(p);
-            }
-        }
-        for bin in ["mpv", "vlc"] {
-            if !order.iter().any(|o| o == bin) {
-                order.push(bin.to_string());
-            }
-        }
-        for bin in &order {
+        for bin in &other_player_order(preferred) {
             let args = player_args(bin, &url, start);
             let opened = player_launchers(bin)
                 .into_iter()
@@ -1151,8 +1157,8 @@ pub fn run() {
 mod tests {
     use super::{
         classify_install_format, detect_app_install_info, explorer_select_argument,
-        flatpak_player_in, macos_open_args, nearest_app_bundle_ancestor, player_args,
-        player_start_seconds, windows_player_in,
+        flatpak_player_in, macos_open_args, nearest_app_bundle_ancestor, other_player_order,
+        player_args, player_start_seconds, windows_player_in, OTHER_PLAYERS,
     };
     use std::path::Path;
 
@@ -1254,6 +1260,16 @@ mod tests {
         assert_eq!(flatpak_player_in(&roots, "mpc-hc"), None);
         assert_eq!(flatpak_player_in(&[user], "mpv"), None);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn tries_every_listed_player_after_the_chosen_one() {
+        assert_eq!(other_player_order(None), OTHER_PLAYERS);
+        assert_eq!(other_player_order(Some(String::new())), OTHER_PLAYERS);
+        assert_eq!(
+            other_player_order(Some("mpc-hc64".into())),
+            ["mpc-hc64", "mpv", "vlc", "mpc-hc", "PotPlayerMini64"]
+        );
     }
 
     #[test]
