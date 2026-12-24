@@ -5,7 +5,7 @@
 // native app submitting routes to the Search screen via pendingSearchQuery;
 // here it's wired through a callback (Search is a placeholder this phase).
 
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { useAppActions } from "../store/AppStore";
 import { Icon } from "./Icon";
 import "./GlobalSearch.css";
@@ -13,6 +13,7 @@ import "./GlobalSearch.css";
 export const GlobalSearch = memo(function GlobalSearch() {
   const { search } = useAppActions();
   const [text, setText] = useState("");
+  const input = useRef<HTMLInputElement>(null);
 
   function submit() {
     const q = text.trim();
@@ -24,6 +25,7 @@ export const GlobalSearch = memo(function GlobalSearch() {
     <div className="global-search glass-raised glass-lit field">
       <Icon name="search" size={14} className="t-secondary" />
       <input
+        ref={input}
         type="text"
         enterKeyHint="search"
         placeholder="Search movies & shows"
@@ -38,7 +40,11 @@ export const GlobalSearch = memo(function GlobalSearch() {
         <button
           type="button"
           className="global-search-clear"
-          onClick={() => setText("")}
+          onClick={() => {
+            setText("");
+            // This button is about to go.
+            input.current?.focus();
+          }}
           title="Clear"
           aria-label="Clear search"
         >

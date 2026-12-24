@@ -83,8 +83,9 @@
 }
 .lib-remove {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  /* The poster starts one step inside the card. Stay within its corner. */
+  top: calc(var(--sp-sm) + 5px);
+  right: calc(var(--sp-sm) + 5px);
   /* Above the card, which lifts to 6 while the mouse is on it. */
   z-index: 7;
   display: inline-grid;

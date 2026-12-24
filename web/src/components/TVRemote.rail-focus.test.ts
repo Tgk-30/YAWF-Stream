@@ -24,3 +24,22 @@ describe("TV rail focus ring", () => {
     expect(px(tv, "padding-top") + px(tv, "margin-top")).toBe(basePadding + baseMargin);
   });
 });
+
+// The collapsed side menu holds square buttons as large as the remote needs.
+// The menu clips, so it must be at least as wide as a button and its padding.
+describe("TV collapsed menu", () => {
+  const nav = readFileSync("src/components/NavRail.css", "utf8");
+  const tablet = nav.slice(nav.indexOf("@media (min-width: 700px) and (max-width: 1199px)"));
+  const padding = Number(/padding: [^;]*calc\((\d+)px \* var\(--density-scale\)\) max/.exec(tablet)?.[1]);
+  const button = /:where\(button:not\(\.btn\)\),[^}]*min-width: ([\d.]+)rem/.exec(css)?.[1];
+  const width = /html\[data-tv-mode="true"\]\[data-nav-collapsed="true"\] \.app \{\s*--nav-rail-width: calc\(([\d.]+)rem \+ (\d+)px \* var\(--density-scale\) \+ (\d+)px\)/.exec(css);
+
+  it("is as wide as its buttons with their padding and border", () => {
+    expect(padding).toBe(10);
+    expect(width?.slice(1)).toEqual([button, String(2 * padding), "2"]);
+  });
+
+  it("leaves room beside a button for the whole ring", () => {
+    expect(padding + 1).toBeGreaterThanOrEqual(9);
+  });
+});

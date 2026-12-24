@@ -478,7 +478,7 @@
   background: rgba(var(--accent-rgb), 0.13);
 }
 .cal-release-kind--movie {
-  color: #e4bd7b;
+  color: var(--warning);
   background: rgba(214, 168, 95, 0.14);
 }
 .cal-agenda-empty {

@@ -46,7 +46,15 @@ export function nextSpatialCandidate<T extends FocusCandidate>(
       direction === "left" ? right < fromX : direction === "right" ? rect.left > fromX : direction === "up" ? bottom < fromY : rect.top > fromY;
     const ahead =
       direction === "left" ? fromX - x : direction === "right" ? x - fromX : direction === "up" ? fromY - y : y - fromY;
-    if (!beyond || ahead <= 1) continue;
+    // A small button on a card (Remove, on a poster) lies inside the card's box.
+    // Towards the middle of the card, the card itself comes next.
+    const under =
+      rect.left <= from.left &&
+      rect.top <= from.top &&
+      right >= from.left + from.width &&
+      bottom >= from.top + from.height &&
+      !(candidate as { contains?: Node["contains"] }).contains?.(current as unknown as Node);
+    if ((!beyond && !under) || ahead <= 1) continue;
     // Measure between edges, not centres: a full-width row directly below a
     // small chip is the next stop, even though its centre is far to the side.
     const primary = Math.max(
@@ -153,7 +161,8 @@ function focusCandidates(scope: HTMLElement | Document): HTMLElement[] {
       candidate.getAttribute("aria-hidden") !== "true" &&
       candidate.closest("[inert]") == null &&
       // "Skip to content" is for the Tab key. Up from the top row reached it.
-      !candidate.matches(".skip-to-content") &&
+      // The invisible cover behind a menu is for a tap. The remote has Back.
+      !candidate.matches('.skip-to-content, [class*="-scrim"]') &&
       visible(candidate),
   );
 }
@@ -309,8 +318,17 @@ function scrollInstead(current: HTMLElement, scope: HTMLElement | Document, dire
   window.scrollBy(vertical ? { top: sign * step, behavior: "smooth" } : { left: sign * step, behavior: "smooth" });
 }
 
-/** The main button of a title page: Play, Resume or Set up streaming. */
-const TITLE_PLAY = ".detail-play:not([disabled])";
+/** What takes focus as a whole when it opens, and the button the remote starts
+ *  on: Play, Resume or Set up streaming on a title page, Next in the welcome
+ *  tour, the first stream in a list of streams, the profile now in use, Close
+ *  on the phone remote's code. */
+const START_ON: [holder: string, button: string][] = [
+  [".detail", ".detail-play:not([disabled])"],
+  [".welcome-scrim", ".welcome-foot .btn-prominent"],
+  [".streams-title, .episode-streams", "button.stream-row:not([disabled])"],
+  [".profile-picker", ".profile-tile.is-active:not([disabled])"],
+  [".tv-pairing-dock", ".tv-pairing-close"],
+];
 
 const inNavRail = (element: Element) => element.closest(".nav-rail") != null;
 
@@ -341,25 +359,37 @@ export function installTVSpatialNavigation(): () => void {
   window.__yawfTVEdit = handleTVEdit;
   // When the TV app focuses the page after it loads, the WebView sometimes
   // gives focus to its first control, the "Skip to content" link above the
-  // nav, and sometimes to nothing. Either way, start on the current nav item
-  // until the remote has been used.
+  // nav, and sometimes to nothing. Either way, start on the current nav item,
+  // or in the dialog that covers it, until the remote has been used.
   let pressed = false;
   let startTimer: ReturnType<typeof setTimeout> | undefined;
-  // A title page takes focus as a whole when it opens, which shows no ring
-  // anywhere, and the first press then landed on its Back button. Start on
-  // Play instead, unless the remote moved first. This watches for ten
-  // seconds, because loading a title brings Play later, or replaces it.
-  const startOnPlay = (page: HTMLElement, attempt = 0) => {
+  // Some pages take focus as a whole when they open (see START_ON). That shows
+  // no ring anywhere, OK does nothing, and the first press landed on a title
+  // page's Back button. Start on the main button instead, unless the remote
+  // moved first. This watches for ten seconds, because loading a title or its
+  // streams brings the button later, or replaces it.
+  const startInside = (holder: HTMLElement, button: string, attempt = 0) => {
     clearTimeout(startTimer);
     startTimer = setTimeout(() => {
       const active = document.activeElement;
-      const play = page.querySelector<HTMLElement>(TITLE_PLAY);
-      if (!page.isConnected || page.scrollTop > 0 || (active !== page && active !== document.body && active !== play)) return;
-      if (play != null && active !== play && navigationScope() === page && visible(play)) focusAgain(play);
-      if (attempt < 200) startOnPlay(page, attempt + 1);
+      // The heading of a list takes focus for the list below it.
+      const within = holder.matches(".streams-title") ? holder.closest(".streams") : holder;
+      const first = within?.querySelector<HTMLElement>(button) ?? null;
+      if (!holder.isConnected || holder.scrollTop > 0 || (active !== holder && active !== document.body && active !== first)) return;
+      const scope = navigationScope();
+      if (first != null && active !== first && scope.contains(holder) && visible(first)) focusAgain(first);
+      if (attempt < 200) startInside(holder, button, attempt + 1);
     }, 50);
   };
+  const startIfOpening = (target: HTMLElement) => {
+    const start = START_ON.find(([holder]) => target.matches(holder));
+    if (start != null) startInside(target, start[1]);
+  };
   const currentNavItem = () => document.querySelector<HTMLElement>('nav [aria-current="page"]');
+  const leaveSkipLink = () => {
+    const front = navigationScope();
+    (front instanceof HTMLElement ? front : currentNavItem())?.focus({ preventScroll: true });
+  };
   // The last control focused outside any dialog. When a dialog closes, the
   // dialog itself returns focus to whatever opened it, but a title page that
   // loads lazily can find focus already gone, leaving the remote nowhere.
@@ -376,10 +406,10 @@ export function installTVSpatialNavigation(): () => void {
     // D-pad never reaches the page, so the remote could not leave it.
     holdKeyboard(target);
     if (!pressed && target.matches(".skip-to-content")) {
-      currentNavItem()?.focus({ preventScroll: true });
+      leaveSkipLink();
       return;
     }
-    if (target.matches(".detail")) startOnPlay(target);
+    startIfOpening(target);
     if (target.closest('[aria-modal="true"]') == null) {
       lastOutside = target;
       lastOutsideBox = target.getBoundingClientRect();
@@ -391,10 +421,13 @@ export function installTVSpatialNavigation(): () => void {
   };
   document.addEventListener("focusout", onFocusOut);
   // This module loads after the page starts, so the WebView may have focused
-  // the skip link already.
+  // the skip link already, or the tour may be open.
   const early = document.activeElement;
-  if (early instanceof HTMLElement && early.matches(".skip-to-content")) currentNavItem()?.focus({ preventScroll: true });
-  else if (early instanceof HTMLElement) holdKeyboard(early);
+  if (early instanceof HTMLElement && early.matches(".skip-to-content")) leaveSkipLink();
+  else if (early instanceof HTMLElement) {
+    holdKeyboard(early);
+    startIfOpening(early);
+  }
   let restoreTimer: ReturnType<typeof setTimeout> | undefined;
   const focusAgain = (target: HTMLElement) => {
     holdKeyboard(target);
@@ -413,9 +446,12 @@ export function installTVSpatialNavigation(): () => void {
           return;
         }
         // Signing in replaces the whole page. What now lies where the password
-        // field was is a matter of chance, so start on the menu.
+        // field was is a matter of chance, so start on the menu. The same goes
+        // when nothing had focus before, such as after a tour that was open
+        // from the start.
         const start = currentNavItem();
-        if (target != null && !target.isConnected && target.closest("form") != null && start != null && visible(start)) {
+        const noPlace = target == null || (!target.isConnected && target.closest("form") != null);
+        if (noPlace && start != null && visible(start)) {
           focusAgain(start);
           return;
         }
@@ -509,11 +545,7 @@ export function installTVSpatialNavigation(): () => void {
         : [];
     const day = direction === "up" ? current.parentElement?.closest<HTMLElement>(GRID_CELL) : null;
     let next: HTMLElement | null;
-    const section = direction === "left" && inside.length > 0 && scope === document ? currentNavItem() : null;
     if (day != null && candidates.includes(day)) next = day;
-    // Left from the page itself goes to the section it belongs to, not to
-    // the menu's collapse button, which happens to be level with the top.
-    else if (section != null && candidates.includes(section) && !current.contains(section)) next = section;
     else if (dayItems.length > 0) next = nextFromContainer(current, dayItems, [], direction, viewport);
     else if (inside.length > 0)
       next = nextFromContainer(
@@ -525,6 +557,12 @@ export function installTVSpatialNavigation(): () => void {
       );
     else next = nextInLayer(current, candidates, direction);
     if (next == null && outside) next = candidates[0] ?? null;
+    // Left into the menu goes to the section you are in, not to the menu's
+    // collapse button or whatever else is level with the control you leave.
+    if (direction === "left" && next != null && inNavRail(next) && !inNavRail(current)) {
+      const section = currentNavItem();
+      if (section != null && candidates.includes(section)) next = section;
+    }
     if (next == null) {
       // A text field keeps its caret keys and a list its own choice.
       if (current.matches(`${TEXT_ENTRY}, select`)) return;

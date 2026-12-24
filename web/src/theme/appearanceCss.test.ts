@@ -46,6 +46,16 @@ describe("appearance CSS controls", () => {
     expect(unscaled).toEqual([]);
   });
 
+  it.each([
+    ".episode-rollup-btn.is-watched",
+    ".episode-rollup-series-btn.is-watched",
+    ".cal-release-kind--movie",
+    ".settings-profile-remove:hover",
+  ])("takes the text colour of %s from the style, so it stays readable on white", (selector) => {
+    const rule = css.slice(css.indexOf(`\n${selector} {`)).split("}")[0];
+    expect(rule).toMatch(/\n\s*color: var\(--(?:success|warning|danger)\);/);
+  });
+
   it("allows an explicit normal-motion choice to override the OS preference", () => {
     const theme = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
     expect(theme).toContain(':root:not([data-motion="normal"]) *');

@@ -13,8 +13,10 @@ import { TVPairingDock } from "./TVPairingDock";
 
 const noop = () => {};
 
+let server = "http://192.168.1.20:43110/";
 vi.mock("../lib/serverMode", () => ({
   isServerMode: () => true,
+  configuredServerURL: () => server,
 }));
 
 vi.mock("../lib/serverApi", () => ({
@@ -79,6 +81,20 @@ describe("TVPairingDock", () => {
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(screen.getByText("123456")).toBeInTheDocument();
     expect(createSession).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["http://192.168.1.20:43110/", "On your phone, open 192.168.1.20:43110/remote and enter"],
+    ["https://films.example/yawf", "On your phone, open films.example/yawf/remote and enter"],
+    ["http://localhost:43110", "On your phone, open this server’s address with /remote after it"],
+  ])("tells a phone where to go for %s", async (address, text) => {
+    server = address;
+    createSession.mockResolvedValue(session("session-1", "123456", "2026-07-24T12:15:00.000Z"));
+    render(<TVPairingDock open onClose={noop} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("dialog", { name: "Phone remote" })).toHaveTextContent(text);
   });
 
   it("replaces a code the server no longer knows when the dialog opens", async () => {

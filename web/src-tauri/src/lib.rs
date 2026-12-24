@@ -855,7 +855,7 @@ pub fn run() {
         #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         render_player::debug_log_startup();
         #[cfg(target_os = "linux")]
-        page_recovery::reload_after_crash(app.handle());
+        page_recovery::reload_dead_page(app.handle());
         // Dev-only player smoke: DS_PLAYER_SMOKE=<url> auto-loads a stream in
         // the in-window player a few seconds after launch, so the surface can
         // be exercised without configuring indexers/debrid.

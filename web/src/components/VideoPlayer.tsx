@@ -123,7 +123,7 @@ import {
 import { registerPlayerMount } from "../lib/attention";
 import { copyText } from "../lib/copyText";
 import { recordDiagnostic } from "../lib/diagnostics";
-import { observePlaybackDiagnostics } from "../lib/playbackDiagnostics";
+import { bufferAhead, observePlaybackDiagnostics } from "../lib/playbackDiagnostics";
 import { mediaErrorMessage, nextHlsRecovery } from "../lib/playerReliability";
 import {
   findPreferredLanguageMatch,
@@ -6822,6 +6822,10 @@ function WebviewPlayer({
         setPlaybackStatus((status) => status === "buffering" ? null : status);
       }
     };
+    // A paused film never gets that second of running clock, so there the label
+    // would stay for good. With enough loaded there is nothing to wait for.
+    const pausedWithFilmLoaded = () =>
+      video.paused && !video.seeking && (bufferAhead(video, video.currentTime) ?? 0) >= 1;
     const onTimeUpdate = () => {
       if (!currentMediaEvent(video, HTMLMediaElement.HAVE_CURRENT_DATA)) return;
       if (reportMissingPicture()) return;
@@ -7108,6 +7112,10 @@ function WebviewPlayer({
     };
     const onPause = () => {
       if (!currentMediaEvent(video) || (sourceLoadRef.current.reused && !video.paused)) return;
+      if (waitingFrom != null && pausedWithFilmLoaded()) {
+        waitingFrom = null;
+        setPlaybackStatus((status) => status === "buffering" ? null : status);
+      }
       if (watchNativeFullscreen && video.paused && nativeExitEligible()) {
         if (!ownedPlaybackPausedRef.current && verifiedPlaybackPlayingRef.current) {
           if (nativeFullscreenOpen) {
@@ -7239,7 +7247,7 @@ function WebviewPlayer({
     // Network stalled can occur while buffered media is still playing. Keep
     // readiness unchanged until waiting actually reports buffer starvation.
     const onWaiting = () => {
-      if (!currentMediaEvent(video)) return;
+      if (!currentMediaEvent(video) || pausedWithFilmLoaded()) return;
       waitingFrom = { time: video.currentTime, shown: shownFrames() ?? 0 };
       setPlaybackStatus(exactHandoffPendingRef.current ? "seeking" : "buffering");
     };

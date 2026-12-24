@@ -178,6 +178,7 @@ describe("SettingsSearch", () => {
 
     await user.click(screen.getByRole("button", { name: "Clear" }));
     expect(input).toHaveValue("");
+    expect(input).toHaveFocus();
     expect(screen.queryByText(/No settings match/)).toBeNull();
   });
 

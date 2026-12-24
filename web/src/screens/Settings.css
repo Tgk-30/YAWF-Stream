@@ -349,6 +349,7 @@
 }
 
 .settings-action-row ~ .settings-fields,
+.settings-action-row ~ .settings-hint,
 .settings-action-row ~ .settings-status {
   margin-top: var(--sp-md);
 }
@@ -797,8 +798,9 @@
   gap: var(--sp-md);
   padding: calc(12px * var(--density-scale)) var(--sp-md);
   list-style: none;
-  /* The focus ring follows it, so it matches the panel's own corners. */
-  border-radius: inherit;
+  /* The focus ring follows it, so it matches the panel's own corners. Newer
+     Chromium puts a layer in between, and "inherit" gets nothing there. */
+  border-radius: var(--r-md);
   cursor: pointer;
 }
 
@@ -2722,7 +2724,7 @@
   transition: color 0.14s, background 0.14s, border-color 0.14s;
 }
 .settings-profile-remove:hover {
-  color: #fca5a5;
+  color: var(--danger);
   background: rgba(248, 113, 113, 0.1);
   border-color: rgba(248, 113, 113, 0.32);
 }

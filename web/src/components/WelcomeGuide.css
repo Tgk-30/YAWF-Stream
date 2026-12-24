@@ -156,6 +156,8 @@
 .welcome-cta {
   max-width: 100%;
   margin-top: calc(18px * var(--density-scale));
+  /* Room for the focus ring, which the scrolling part would cut off. */
+  margin-bottom: calc(8px * var(--density-scale));
   white-space: normal;
   display: inline-flex;
   align-items: center;
@@ -230,8 +232,9 @@
   }
 }
 
-/* A phone held sideways: a wider, tighter card, so each step fits. */
-@media (max-height: 480px) {
+/* A phone held sideways or a TV (540 lines): a wider, tighter card, so each
+   step fits. */
+@media (max-height: 560px) {
   .welcome-card {
     width: min(620px, 100%);
     padding-block: calc(16px * var(--density-scale));

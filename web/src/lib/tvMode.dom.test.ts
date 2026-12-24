@@ -78,6 +78,19 @@ describe("TV spatial navigation", () => {
     expect(document.activeElement).not.toBe(behind);
   });
 
+  it("never lands on the invisible cover behind a menu", () => {
+    const cover = document.createElement("button");
+    cover.className = "profile-menu-scrim";
+    cover.getBoundingClientRect = () => new DOMRect(0, 0, 960, 540);
+    document.body.append(cover);
+    const current = button("Rename", 800, 100);
+    current.focus();
+
+    press("ArrowLeft");
+
+    expect(document.activeElement).toBe(current);
+  });
+
   it("skips controls in an inert subtree", () => {
     const covered = document.createElement("div");
     covered.setAttribute("inert", "");
@@ -425,7 +438,7 @@ describe("TV spatial navigation", () => {
     expect(document.activeElement).toBe(first);
   });
 
-  it("goes Left from a focused page to its own section in the menu", () => {
+  it.each(["the page itself", "a poster"])("goes Left from %s to the section you are in", (from) => {
     const nav = document.createElement("nav");
     nav.className = "nav-rail";
     document.body.append(place(nav, 0, 0, 150, 540));
@@ -435,8 +448,8 @@ describe("TV spatial navigation", () => {
     const page = document.createElement("div");
     page.tabIndex = -1;
     document.body.append(place(page, 188, 0, 760, 1500));
-    button("Filter", 212, 170, page);
-    page.focus();
+    const poster = button("Poster", 212, 20, page);
+    (from === "a poster" ? poster : page).focus();
     pressOnFocus("ArrowLeft");
     expect(document.activeElement).toBe(section);
   });
@@ -589,6 +602,57 @@ describe("TV spatial navigation", () => {
     uninstall = installTVSpatialNavigation();
 
     expect(document.activeElement).toBe(current);
+  });
+
+  function openTour() {
+    const tour = document.createElement("div");
+    tour.className = "welcome-scrim";
+    tour.setAttribute("role", "dialog");
+    tour.setAttribute("aria-modal", "true");
+    tour.tabIndex = -1;
+    document.body.append(place(tour, 0, 0));
+    button("Skip", 580, 80, tour);
+    const foot = document.createElement("div");
+    foot.className = "welcome-foot";
+    tour.append(foot);
+    const next = button("Next", 580, 420, foot);
+    next.className = "btn btn-prominent";
+    return { tour, next };
+  }
+
+  it("starts on Next, not on the menu behind it, when the tour is already open", async () => {
+    const { skip } = skipLinkAndNav();
+    const { tour, next } = openTour();
+    tour.focus();
+
+    skip.focus();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(document.activeElement).toBe(next);
+  });
+
+  it("goes to the menu when a tour that was open from the start closes", async () => {
+    const { current } = skipLinkAndNav();
+    const { tour } = openTour();
+    tour.focus();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    pressOnFocus("Enter");
+    tour.remove();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(document.activeElement).toBe(current);
+  });
+
+  it("starts on Next when the tour opened before navigation loaded", async () => {
+    uninstall();
+    const { tour, next } = openTour();
+    tour.focus();
+
+    uninstall = installTVSpatialNavigation();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(document.activeElement).toBe(next);
   });
 
   it("leaves the skip link reachable once the remote has been used", () => {
@@ -812,6 +876,82 @@ describe("TV spatial navigation", () => {
     await new Promise((resolve) => setTimeout(resolve, 120));
 
     expect(document.activeElement).toBe(play);
+  });
+
+  it("starts on the first stream when Play opens the list below", async () => {
+    const { page } = openTitlePage();
+    const list = document.createElement("section");
+    list.className = "streams";
+    page.append(list);
+    const heading = document.createElement("h2");
+    heading.className = "streams-title";
+    heading.tabIndex = -1;
+    list.append(place(heading, 30, 60));
+    heading.focus();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(document.activeElement).toBe(heading);
+
+    const first = button("1080p", 30, 300, list);
+    first.className = "stream-row";
+    button("480p", 30, 380, list).className = "stream-row";
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(document.activeElement).toBe(first);
+  });
+
+  it("starts on the first stream of an episode, not on its Back button", async () => {
+    openTitlePage();
+    const page = document.createElement("div");
+    page.className = "episode-streams";
+    page.tabIndex = -1;
+    page.setAttribute("role", "dialog");
+    page.setAttribute("aria-modal", "true");
+    document.body.append(place(page, 0, 0, 960, 540));
+    button("Episodes", 20, 20, page);
+    const first = button("1080p", 30, 300, page);
+    first.className = "stream-row";
+
+    page.focus();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(document.activeElement).toBe(first);
+  });
+
+  it("starts on the profile in use when Who's watching opens", async () => {
+    openTitlePage();
+    const picker = document.createElement("div");
+    picker.className = "profile-picker";
+    picker.tabIndex = -1;
+    picker.setAttribute("role", "dialog");
+    picker.setAttribute("aria-modal", "true");
+    document.body.append(place(picker, 0, 0, 960, 540));
+    button("Kim", 200, 200, picker).className = "profile-tile";
+    const inUse = button("Walker", 400, 200, picker);
+    inUse.className = "profile-tile is-active";
+    button("Close", 400, 440, picker);
+
+    picker.focus();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(document.activeElement).toBe(inUse);
+  });
+
+  it("starts on Close in the phone remote dialog, not on New code", async () => {
+    openTitlePage();
+    const dialog = document.createElement("div");
+    dialog.className = "tv-pairing-dock";
+    dialog.tabIndex = -1;
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    document.body.append(place(dialog, 300, 150, 360, 240));
+    button("New code", 400, 280, dialog);
+    const close = button("Close", 400, 330, dialog);
+    close.className = "btn tv-pairing-close";
+
+    dialog.focus();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(document.activeElement).toBe(close);
   });
 
   it("goes back to Play when loading the title replaces the button", async () => {

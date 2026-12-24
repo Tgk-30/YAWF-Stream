@@ -38,6 +38,13 @@ html[data-tv-mode="true"] .search-filters .chip {
   min-width: 3.25rem;
 }
 
+/* The collapsed menu is as wide as one of those buttons plus its own padding
+   and border. At its usual 76px they ran over its right edge, and the ring
+   around the chosen one was cut off. */
+html[data-tv-mode="true"][data-nav-collapsed="true"] .app {
+  --nav-rail-width: calc(3.25rem + 20px * var(--density-scale) + 2px);
+}
+
 /* These two sit inside a key's text field, which is shorter than that. */
 html[data-tv-mode="true"] .settings-secret-btn {
   min-width: 36px;

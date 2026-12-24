@@ -12951,6 +12951,35 @@ describe("WebviewPlayer", () => {
     expect(screen.queryByText("Buffering…") != null).toBe(buffering);
   });
 
+  it.each([
+    ["with the next part loaded", 60, false],
+    ["with nothing loaded", 20.2, true],
+  ] as const)("a film paused %s decides whether it is still buffering", (_name, loadedTo, buffering) => {
+    render(<VideoPlayer url="https://x/movie.mp4" title="T" onClose={() => {}} />);
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    let paused = false;
+    Object.defineProperties(video, {
+      currentTime: { configurable: true, get: () => 20, set: () => {} },
+      paused: { configurable: true, get: () => paused },
+      readyState: { configurable: true, get: () => HTMLMediaElement.HAVE_CURRENT_DATA },
+      buffered: { configurable: true, get: () => ({ length: 1, start: () => 0, end: () => loadedTo }) },
+    });
+    fireEvent(video, new Event("canplay"));
+    // Linux's WebKit says this at every Play and never says it is over.
+    fireEvent(video, new Event("waiting"));
+    expect(screen.getByRole("status")).toHaveTextContent("Buffering");
+
+    paused = true;
+    fireEvent.pause(video);
+    expect(screen.queryByText("Buffering…") != null).toBe(buffering);
+    fireEvent(video, new Event("waiting"));
+    expect(screen.queryByText("Buffering…") != null).toBe(buffering);
+
+    paused = false;
+    fireEvent(video, new Event("waiting"));
+    expect(screen.getByRole("status")).toHaveTextContent("Buffering");
+  });
+
   it("surfaces startup recovery after a finite media-ready deadline", () => {
     vi.useFakeTimers();
     try {

@@ -3052,18 +3052,27 @@ Design observations rather than defects; each works as built.
 - **Verified:** a new test. In the Linux app the page was killed four times. It came
   back within seconds the first three times.
 
-## 232. On Linux without graphics acceleration, Pause can freeze the app (open)
+## 232. On Linux without graphics acceleration, Pause could freeze the app for good (the app now recovers)
 
-- **Where:** WebKit on Linux, not our code.
-- **What happens:** when graphics acceleration is switched off, pressing Pause can
+- **Where:** the freeze is in WebKit on Linux, not in our code. The recovery is in
+  `web/src-tauri/src/page_recovery.rs`.
+- **What happened:** when graphics acceleration is switched off, pressing Pause could
   freeze the window for good. Seen twice in about 90 pauses.
 - **Who it affects:** people who set `WEBKIT_DISABLE_DMABUF_RENDERER=1`, a common
   tip for graphics driver problems. Films also play badly then, at about one
   picture a second in our test.
 - **Cause:** the part that draws the film and the part that pauses it wait for each
   other. The recorded threads show it.
-- **What helps:** leave that setting off. With normal graphics films play smoothly,
-  and it did not freeze.
+- **What the app does now:** after a click or a key press it asks the page for a sign
+  of life. If none comes within 15 seconds, it loads the page again, at most three
+  times a minute. You stay signed in and on the same screen, and the film is under
+  Continue Watching.
+- **Not fixed:** the freeze itself. That is up to WebKit. Leaving that setting off
+  avoids it.
+- **Verified:** in the Linux app the page was frozen by hand and then clicked, twice.
+  It was back after 15.3 seconds and worked. A page that only took 11 seconds was left
+  alone. The real freeze did not come back in 350 more pauses, so the app has not been
+  seen recovering from that one.
 
 ## 233. On Linux, "Buffering…" stayed on a film that was playing (fixed)
 
@@ -3875,3 +3884,94 @@ Design observations rather than defects; each works as built.
 - **Fix:** the phone app writes it down when you leave the app.
 - **Verified:** a new test, and on the phone: signed in and stopped five seconds later, lost
   before, kept three times out of three now.
+
+## 322. On a TV, nothing was highlighted while the welcome tour was open, or after it (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** if the tour was open when the TV app started, the highlight sat in
+  the menu behind it, or nowhere. After the tour nothing was highlighted either.
+- **Fix:** the tour starts on Next. After it, the menu has the highlight.
+- **Verified:** three new tests, and with the remote on a TV emulator from a cold start.
+
+## 323. On a TV, the last page of the welcome tour ran off the screen (fixed)
+
+- **Where:** `web/src/components/WelcomeGuide.css`.
+- **What happened:** "Get started" was partly cut off. A TV shows the page at 540 lines
+  high, and the smaller layout started at 480.
+- **Fix:** the smaller layout starts at 560 lines.
+- **Verified:** on the TV, in a low browser window and on a phone, upright and sideways.
+
+## 324. On a TV, some pages opened with nothing highlighted (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** after Play or Resume, on an episode's streams, on "Who's watching?"
+  and in the phone remote window OK did nothing, and the first arrow press could land on
+  a Back button.
+- **Fix:** they start on the first stream, on the profile in use, and on Close.
+- **Verified:** four new tests, and with the remote: Resume, OK, and the film plays.
+
+## 325. On a TV, Left went to the wrong place (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** Left from the page went to the button that folds the menu. Left or
+  Down from the × on a Watchlist poster skipped the poster itself.
+- **Fix:** Left goes to the section you are in, and from the × back to its poster.
+- **Verified:** new tests, and with the remote on the TV.
+
+## 326. The × on a Watchlist poster stuck out over its corner (fixed)
+
+- **Where:** `web/src/screens/LibraryScreens.css`.
+- **Fix:** it sits a little further in.
+- **Verified:** seen on the TV, on a desktop and at phone size, light and dark.
+
+## 327. On a TV, the folded menu cut off its own highlight (fixed)
+
+- **Where:** `web/src/components/TVMode.css`.
+- **What happened:** the folded menu is 76 pixels wide. A TV's buttons are larger than
+  what fits in it, so they stood off centre and the ring lost its right side.
+- **Fix:** on a TV the folded menu is as wide as its buttons need, at every text size.
+- **Verified:** a new test, and seen on the TV before and after.
+
+## 328. In the light style, some green and amber text was hard to read (fixed)
+
+- **Where:** `web/src/components/EpisodePicker.css`, `web/src/screens/Calendar.css`,
+  `web/src/screens/Settings.css`.
+- **What happened:** "Mark season unwatched", the calendar's "Movie" and a red button in
+  Settings used the pale colours of the dark style on white.
+- **Fix:** they use the light style's own colours.
+- **Verified:** a new test, and the watched texts seen in both styles.
+
+## 329. Clearing a search field lost your place (fixed)
+
+- **Where:** `web/src/components/GlobalSearch.tsx`, `web/src/components/SettingsSearch.tsx`.
+- **What happened:** after Clear you had to click in the field again before typing. On a
+  TV the highlight was gone.
+- **Fix:** Clear puts you back in the field.
+- **Verified:** tests for both, and in the browser.
+
+## 330. On Linux, "Buffering…" could stay on a paused film (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** pausing within a second of Play left "Buffering…" on the picture
+  until the film ran again. Found in the pictures of the pause test for entry 232.
+- **Cause:** see entry 233. The label only went away once the film had run for a second.
+- **Fix:** a paused film with at least a second loaded ahead is not buffering.
+- **Verified:** two new tests, and 21 quick pauses in the Linux app without graphics
+  acceleration: no label on the paused picture.
+
+## 331. Two small flaws on the Settings pages (fixed)
+
+- **Where:** `web/src/screens/Settings.css`.
+- **What happened:** the highlight around a fold-out row had square corners around a
+  rounded row, and the text under Export touched the button.
+- **Verified:** seen on the TV.
+
+## 332. The TV didn't say where to open the phone remote (fixed)
+
+- **Where:** `web/src/components/TVPairingDock.tsx`, `web/src/components/TVRemote.css`.
+- **What happened:** the window with the code said "Open /remote on your phone". That is
+  only the end of an address.
+- **Fix:** it shows the whole address, for example `192.168.1.20:43110/remote`. On the
+  server's own computer, whose address is no use to a phone, it says to put /remote after
+  the server's address. The window is also lower, and scrolls if the text is very large.
+- **Verified:** three new tests, and seen at a TV's size with every text size.

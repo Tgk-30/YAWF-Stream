@@ -4,7 +4,7 @@ import {
   fetchTVRemoteSession,
   revokeTVRemoteSession,
 } from "../lib/serverApi";
-import { isServerMode } from "../lib/serverMode";
+import { configuredServerURL, isServerMode } from "../lib/serverMode";
 import {
   acknowledgedRemoteSequence,
   setTVRemoteSession,
@@ -14,6 +14,14 @@ import { useModalA11y } from "./useModalA11y";
 import "./TVRemote.css";
 
 const PAIRED_CHECK_MS = 2_000;
+
+/** What to type in the phone's browser, or null when this TV is the server's own
+ *  computer: the address it uses for itself leads a phone nowhere. */
+function phoneAddress(): string | null {
+  const base = (configuredServerURL() ?? window.location.origin).replace(/\/+$/, "");
+  const address = base.replace(/^https?:\/\//, "");
+  return /^(localhost|127\.|\[::1\])/.test(address) ? null : `${address}/remote`;
+}
 
 /** Keeps the TV's phone-remote session alive, and shows its one-time pairing
  *  code in a dialog when the nav rail's "Phone remote" opens it. Nothing is
@@ -137,7 +145,11 @@ export function TVPairingDock({
             ) : (
               <>
                 <strong className="tv-pairing-code">{session.pairingCode}</strong>
-                <p>Open <b>/remote</b> on your phone and enter this one-time code.</p>
+                {phoneAddress() != null ? (
+                  <p>On your phone, open <b>{phoneAddress()}</b> and enter this one-time code.</p>
+                ) : (
+                  <p>On your phone, open this server&rsquo;s address with <b>/remote</b> after it, and enter this one-time code.</p>
+                )}
               </>
             )}
             <p id={newCodeHintId}>
