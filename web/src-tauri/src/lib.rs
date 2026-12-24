@@ -103,7 +103,7 @@ pub(crate) fn without_console_window(command: &mut Command) -> &mut Command {
     command
 }
 
-#[cfg(desktop)]
+#[cfg(all(desktop, not(windows)))]
 fn cli_on_path(bin: &str) -> bool {
     without_console_window(&mut Command::new(bin))
         .arg("--version")
@@ -143,9 +143,84 @@ fn flatpak_player(bin: &str) -> Option<std::path::PathBuf> {
     flatpak_player_in(&roots, bin)
 }
 
+#[cfg(target_os = "linux")]
+fn player_installed(bin: &str) -> bool {
+    cli_on_path(bin) || flatpak_player(bin).is_some()
+}
+
+#[cfg(target_os = "linux")]
+fn player_launchers(bin: &str) -> Vec<std::path::PathBuf> {
+    std::iter::once(bin.into())
+        .chain(flatpak_player(bin))
+        .collect()
+}
+
+/// A player's program file on Windows, from the PATH or from the folder its
+/// installer uses, which is not on the PATH. This only looks for the file:
+/// `vlc --version` opens a window and does not end until someone presses a key.
+#[cfg(any(windows, test))]
+fn windows_player_in(
+    path: &[std::path::PathBuf],
+    program_files: &[std::path::PathBuf],
+    bin: &str,
+) -> Option<std::path::PathBuf> {
+    let folders: &[&str] = match bin {
+        "mpv" => &[],
+        "vlc" => &["VideoLAN/VLC"],
+        "mpc-hc64" => &["MPC-HC", "K-Lite Codec Pack/MPC-HC64"],
+        "mpc-hc" => &["MPC-HC", "K-Lite Codec Pack/MPC-HC"],
+        "PotPlayerMini64" => &["DAUM/PotPlayer"],
+        _ => return None,
+    };
+    let installed = program_files
+        .iter()
+        .flat_map(|root| folders.iter().map(move |folder| root.join(folder)));
+    path.iter()
+        .cloned()
+        .chain(installed)
+        .filter(|folder| folder.is_absolute())
+        .map(|folder| folder.join(format!("{bin}.exe")))
+        .find(|program| program.is_file())
+}
+
 #[cfg(windows)]
-fn flatpak_player(_bin: &str) -> Option<std::path::PathBuf> {
-    None
+fn windows_player(bin: &str) -> Option<std::path::PathBuf> {
+    let path: Vec<_> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
+    let program_files: Vec<_> = ["ProgramFiles", "ProgramFiles(x86)"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(Into::into)
+        .collect();
+    windows_player_in(&path, &program_files, bin)
+}
+
+#[cfg(windows)]
+fn player_installed(bin: &str) -> bool {
+    windows_player(bin).is_some()
+}
+
+#[cfg(windows)]
+fn player_launchers(bin: &str) -> Vec<std::path::PathBuf> {
+    windows_player(bin).into_iter().collect()
+}
+
+/// The players looked for outside macOS, best first.
+#[cfg(any(all(desktop, not(target_os = "macos")), test))]
+const OTHER_PLAYERS: [&str; 5] = ["mpv", "vlc", "mpc-hc64", "mpc-hc", "PotPlayerMini64"];
+
+/// The chosen player, then every other one the app can list, so a computer with
+/// only one of them can play without a choice in Settings.
+#[cfg(any(all(desktop, not(target_os = "macos")), test))]
+fn other_player_order(preferred: Option<String>) -> Vec<String> {
+    let mut order: Vec<String> = preferred.into_iter().filter(|p| !p.is_empty()).collect();
+    for bin in OTHER_PLAYERS {
+        if !order.iter().any(|chosen| chosen == bin) {
+            order.push(bin.to_string());
+        }
+    }
+    order
 }
 
 #[cfg(desktop)]
@@ -166,9 +241,9 @@ fn list_external_players_blocking() -> Vec<String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        ["mpv", "vlc", "mpc-hc64", "mpc-hc", "PotPlayerMini64"]
+        OTHER_PLAYERS
             .iter()
-            .filter(|b| cli_on_path(b) || flatpak_player(b).is_some())
+            .filter(|b| player_installed(b))
             .map(|s| s.to_string())
             .collect()
     }
@@ -657,22 +732,11 @@ fn open_in_external_player_blocking(
 
     #[cfg(not(target_os = "macos"))]
     {
-        let mut order: Vec<String> = Vec::new();
-        if let Some(p) = preferred {
-            if !p.is_empty() {
-                order.push(p);
-            }
-        }
-        for bin in ["mpv", "vlc"] {
-            if !order.iter().any(|o| o == bin) {
-                order.push(bin.to_string());
-            }
-        }
-        for bin in &order {
+        for bin in &other_player_order(preferred) {
             let args = player_args(bin, &url, start);
-            let opened = Command::new(bin).args(&args).spawn().is_ok()
-                || flatpak_player(bin)
-                    .is_some_and(|launcher| Command::new(launcher).args(&args).spawn().is_ok());
+            let opened = player_launchers(bin)
+                .into_iter()
+                .any(|launcher| Command::new(launcher).args(&args).spawn().is_ok());
             if opened {
                 let name = match bin.as_str() {
                     "vlc" => "VLC",
@@ -683,7 +747,7 @@ fn open_in_external_player_blocking(
                 return Ok(format!("Opened in {name}"));
             }
         }
-        Err("No external player (mpv/vlc) found on PATH".into())
+        Err("No external player (mpv/vlc) found".into())
     }
 }
 
@@ -1093,8 +1157,8 @@ pub fn run() {
 mod tests {
     use super::{
         classify_install_format, detect_app_install_info, explorer_select_argument,
-        flatpak_player_in, macos_open_args, nearest_app_bundle_ancestor, player_args,
-        player_start_seconds,
+        flatpak_player_in, macos_open_args, nearest_app_bundle_ancestor, other_player_order,
+        player_args, player_start_seconds, windows_player_in, OTHER_PLAYERS,
     };
     use std::path::Path;
 
@@ -1195,6 +1259,47 @@ mod tests {
         );
         assert_eq!(flatpak_player_in(&roots, "mpc-hc"), None);
         assert_eq!(flatpak_player_in(&[user], "mpv"), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn tries_every_listed_player_after_the_chosen_one() {
+        assert_eq!(other_player_order(None), OTHER_PLAYERS);
+        assert_eq!(other_player_order(Some(String::new())), OTHER_PLAYERS);
+        assert_eq!(
+            other_player_order(Some("mpc-hc64".into())),
+            ["mpc-hc64", "mpv", "vlc", "mpc-hc", "PotPlayerMini64"]
+        );
+    }
+
+    #[test]
+    fn finds_windows_players_without_running_them() {
+        let root = std::env::temp_dir().join(format!("yawf-players-{}", std::process::id()));
+        let (on_path, programs) = (root.join("path"), root.join("programs"));
+        let add = |folder: &Path, file: &str| {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join(file), "").unwrap();
+        };
+        add(&programs.join("VideoLAN/VLC"), "vlc.exe");
+        add(&programs.join("Other"), "other.exe");
+        add(&on_path, "mpv.exe");
+        let path = [on_path.clone()];
+        let program_files = [programs.clone()];
+        let find = |bin: &str| windows_player_in(&path, &program_files, bin);
+
+        assert_eq!(find("mpv"), Some(on_path.join("mpv.exe")));
+        assert_eq!(find("vlc"), Some(programs.join("VideoLAN/VLC/vlc.exe")));
+        assert_eq!(find("mpc-hc64"), None);
+        assert_eq!(find("PotPlayerMini64"), None);
+
+        // The PATH comes first, and only a known player is ever started.
+        add(&on_path, "vlc.exe");
+        assert_eq!(find("vlc"), Some(on_path.join("vlc.exe")));
+        let other = programs.join("Other/other");
+        assert_eq!(find(other.to_str().unwrap()), None);
+
+        // A relative folder depends on where the app was started.
+        assert_eq!(windows_player_in(&["".into()], &[], "vlc"), None);
         std::fs::remove_dir_all(root).unwrap();
     }
 
