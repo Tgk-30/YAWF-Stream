@@ -17,6 +17,9 @@ use serde::Serialize;
 #[cfg(any(target_os = "linux", test))]
 mod page_recovery;
 
+#[cfg(any(windows, test))]
+mod saved_app_worker;
+
 // Both exist for the desktop external-player handoff: a revocable loopback
 // capability that lets VLC/mpv/IINA fetch a stream without handing them server
 // credentials. Mobile exposes no such command, so neither is reachable there.
@@ -1055,9 +1058,18 @@ pub fn run() {
     }
 
     #[cfg(not(target_os = "android"))]
-    builder
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+    {
+        let app = builder
+            .build(tauri::generate_context!())
+            .expect("error while running tauri application");
+        // Windows open in `run`, so nothing is using this folder yet. If another
+        // copy of the app is, this fails and the next start tries again.
+        #[cfg(windows)]
+        if let Ok(app_data) = tauri::Manager::path(&app).app_local_data_dir() {
+            let _ = saved_app_worker::remove(&app_data);
+        }
+        app.run(|_, _| {});
+    }
 }
 
 #[cfg(test)]
