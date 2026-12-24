@@ -102,6 +102,7 @@ describe("Downloads honest desktop gate", () => {
     tauriState.on = true;
     render(<Downloads />);
     expect(screen.getByText("Open the desktop app to download")).toBeInTheDocument();
+    expect(screen.queryByText(/browser/i)).not.toBeInTheDocument();
     expect(downloadsFfmpegAvailable).not.toHaveBeenCalled();
   });
 });

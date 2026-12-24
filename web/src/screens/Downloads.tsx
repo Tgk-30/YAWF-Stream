@@ -289,7 +289,7 @@ export function Downloads() {
         <EmptyState
           icon="debrid"
           title="Open the desktop app to download"
-          subtitle="Browser builds can stream but cannot write debrid files to your device. Open YAWF Stream for desktop to queue and manage downloads."
+          subtitle="Here you can stream, but films can't be saved to this device. Use YAWF Stream on a computer to queue and manage downloads."
           actions={
             <a
               className="btn btn-prominent"

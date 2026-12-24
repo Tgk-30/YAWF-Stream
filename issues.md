@@ -3704,6 +3704,74 @@ Design observations rather than defects; each works as built.
   see-through, while the buttons beside them are dark. In the desktop apps every round
   button was. Over white their labels and icons had a contrast of 2 or 3 to 1. For "More"
   and "Fullscreen" the dark ground was already written down, but another rule won.
-- **Fix:** every button of both players has a dark ground of its own.
-- **Verified:** two style tests, on a sideways phone screen, and in the Mac app, both over
-  the test picture's white bar.
+- **Fix:** every button of both players has a dark ground of its own, also while it is
+  switched on or pointed at, which the first try had missed.
+- **Verified:** three style tests, on the phone emulator upright and sideways, and in the
+  Mac app, over the test picture's bright bars.
+
+## 306. The phone app called itself a browser (fixed)
+
+- **Where:** `web/src/screens/Downloads.tsx`.
+- **What happened:** without a server, the Downloads page of the Android app began with
+  "Browser builds can stream but cannot write debrid files to disk". Settings, Install &
+  setup, spoke of "the browser or desktop app you are using".
+- **Fix:** it says that films can't be saved to this device, and Settings speaks of the
+  device, in words that fit a phone and a browser alike.
+- **Verified:** the page's test, and on the phone emulator.
+
+## 307. "Save changes" could undo a change that was already stored (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`.
+- **What happened:** without a server, choosing "Advanced" is stored at once, but Settings
+  still offered "Save changes". Pressing it put "Simple" back. The same happened to a name
+  or picture changed under Settings, Profiles, and to a style chosen with Command K.
+- **Fix:** Settings takes such changes over and only counts what was edited on its pages.
+- **Verified:** two new tests (each fails without the change), in the browser and on the
+  phone emulator.
+
+## 308. Pause covered part of a subtitle on Android phones (fixed)
+
+- **Where:** `web/src/lib/captionLayout.ts`, `web/src/components/VideoPlayer.tsx`.
+- **What happened:** entry 56 lifts a subtitle above the center buttons. Chrome and
+  Android's web engine do not know the setting it uses (`lineAlign`) and let the subtitle
+  hang lower. On a sideways phone the Pause button hid part of the line. In Chrome on a
+  computer, two lines hung a little lower than meant.
+- **Fix:** in those engines the position now allows for the height of the subtitle.
+- **Verified:** two tests with the sizes measured on the phone, on the phone emulator, and
+  in Chrome with one and two lines.
+
+## 309. The shading behind the player's controls ended in a hard line (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.css`.
+- **What happened:** over a bright scene the dark shading at the top and bottom stopped
+  abruptly on the left two thirds of the picture.
+- **Fix:** it fades out on every side.
+- **Verified:** seen in Chrome and on the phone emulator, over the test picture.
+
+## 310. In the light style, a checkbox that was off could hardly be seen (fixed)
+
+- **Where:** `web/src/screens/Settings.css`.
+- **What happened:** "Data Saver" and others looked like a label without a box: a white
+  square on a white panel with a very faint edge.
+- **Fix:** the edge has the color of small text, in every style.
+- **Verified:** a style test, and seen in the light, dark and rose styles.
+
+## 311. On an old Android web engine, rows can start in the middle after turning (accepted)
+
+- **Where:** the rows on Discover.
+- **What happened:** if the app was opened sideways and a row was short enough to fit, the
+  row showed its second or third title first once the phone was upright. Swiping back
+  works, and nothing is lost.
+- **Why it stays:** only engine version 91 of the Android 11 emulator does it. Chrome 145
+  keeps the first title, and phones update this engine by themselves.
+
+## 312. The phone app hid the way back from a server (fixed)
+
+- **Where:** `web/src/lib/serverMode.ts`, `web/src/screens/Settings.tsx`,
+  `web/src/components/ServerModeGate.tsx`.
+- **What happened:** after "Connect to a server", "Use Local Mode" in Settings was grey and
+  the sign-in page offered nothing. The choice only came up when Back reached the very
+  first page. After an evening in the app and "Sign out", that took 24 presses.
+- **Fix:** the button works in the phone app and is on its sign-in page, as in the desktop
+  app since entry 216. The apps themselves did not change.
+- **Verified:** two new tests, and on the phone emulator from both places.

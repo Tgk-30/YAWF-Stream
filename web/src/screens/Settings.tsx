@@ -129,7 +129,7 @@ import { connectToServer } from "../lib/connectServer";
 import {
   configuredServerURL,
   configuredServerURLSource,
-  desktopLocalModeURL,
+  appLocalModeURL,
   isServerMode,
   saveServerURL,
 } from "../lib/serverMode";
@@ -592,6 +592,15 @@ function freshPhysicalOrientationChange(
   return null;
 }
 
+/** The new stored settings, plus only the fields the user has edited in the draft. */
+function rebaseDraft(draft: AppSettings, base: AppSettings, next: AppSettings): AppSettings {
+  const keys = new Set([...Object.keys(base), ...Object.keys(draft)]) as Set<keyof AppSettings>;
+  const edits = [...keys].filter((key) => JSON.stringify(draft[key]) !== JSON.stringify(base[key]));
+  return edits.length === 0
+    ? next
+    : { ...next, ...Object.fromEntries(edits.map((key) => [key, draft[key]])) };
+}
+
 export function Settings() {
   const {
     settings,
@@ -874,6 +883,19 @@ export function Settings() {
     setSaved(false);
     setSaveError(null);
   }, [settingsProfileId, settings]);
+
+  // Some controls store their change at once, without this draft: the experience
+  // tier, the active profile's name and picture, and the command palette's
+  // styles. The draft has to follow them in every field that was not edited
+  // here. Otherwise Settings offers "Save changes" for a change that is already
+  // stored, and pressing it writes the old value back.
+  const draftBase = useRef(settings);
+  useLayoutEffect(() => {
+    const base = draftBase.current;
+    if (base === settings) return;
+    draftBase.current = settings;
+    setDraft((current) => rebaseDraft(current, base, settings));
+  }, [settings]);
 
   useEffect(() => {
     let mounted = true;
@@ -2989,8 +3011,7 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
     <div className="settings-fields">
       <p className="settings-hint t-secondary">
         Set up this device for native playback, launcher access, and self-hosted
-        streaming. The options below adjust to the browser or desktop app you are
-        using now.
+        streaming. The options below fit the device you are using now.
       </p>
 
       <div className="settings-install-picker">
@@ -3399,9 +3420,9 @@ function ServerConnectionPanel() {
     }
   }
 
-  // The desktop app shows the server's own pages. Its way back is to open its
-  // own pages again.
-  const appPages = source === "same-origin" ? desktopLocalModeURL() : null;
+  // The desktop and phone apps show the server's own pages. Their way back is to
+  // open their own pages again.
+  const appPages = source === "same-origin" ? appLocalModeURL() : null;
 
   function disconnect() {
     if (appPages != null) {

@@ -41,6 +41,16 @@ describe("modal surface legibility", () => {
     ]) expect(selectors.split(",\n"), button).toContain(button);
   });
 
+  it("keeps that dark ground while a player button is pointed at or switched on", () => {
+    const css = readFileSync(new URL("./VideoPlayer.css", import.meta.url), "utf8");
+    expect(css).toMatch(/^\.player \{[^}]*--player-ground:\s*rgba\(10, 12, 20, 0\.7\d*\)/ms);
+    for (const button of [".player-info-button", ".player-info-button:hover", ".player-osd .chip", ".player-osd .chip:hover", ".player-osd .chip.is-active"]) {
+      const start = css.indexOf(`\n${button} {`);
+      expect(start, button).toBeGreaterThan(-1);
+      expect(css.slice(start, css.indexOf("}", start)), button).toMatch(/background:[^;]*, var\(--player-ground\);/);
+    }
+  });
+
   it("puts a dark ground under every see-through button of the desktop player", () => {
     const css = readFileSync(new URL("./EmbeddedPlayer.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.embed-player \{[^}]*--embed-ground:\s*rgba\(10, 12, 20, 0\.6\d*\)/s);
@@ -49,5 +59,11 @@ describe("modal surface legibility", () => {
       expect(start, button).toBeGreaterThan(-1);
       expect(css.slice(start, css.indexOf("}", start)), button).toMatch(/background:[^;]*, var\(--embed-ground\);/);
     }
+  });
+
+  it("draws an empty checkbox in Settings with a text color, not the faint panel border", () => {
+    const css = readFileSync(new URL("../screens/Settings.css", import.meta.url), "utf8");
+    const box = css.match(/\.settings-toggle-row input\[type="checkbox"\],\n[^{]*\{([^}]*)\}/)?.[1] ?? "";
+    expect(box).toMatch(/border:\s*1px solid var\(--text-tertiary\)/);
   });
 });

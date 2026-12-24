@@ -43,10 +43,20 @@ function isDesktopApp(): boolean {
     runtime.__YAWF_TAURI_MOBILE__ !== true && !/Android|iPhone|iPad/.test(navigator.userAgent);
 }
 
-/** Where the desktop app's own pages are, while it shows a server's pages.
- * Null everywhere else. Android has its own way back. */
-export function desktopLocalModeURL(): string | null {
-  if (!isDesktopApp() || bundledAppDocument() != null) return null;
+/** The Android phone app, which adds this getter to every page it shows. The TV
+ * app doesn't, and has no pages of its own to go back to. */
+function isAndroidPhoneApp(): boolean {
+  if (typeof window === "undefined") return false;
+  const { __YAWF_NATIVE_SAFE_AREA__: insets } = window as { __YAWF_NATIVE_SAFE_AREA__?: { getInsets?: unknown } };
+  return typeof insets?.getInsets === "function";
+}
+
+/** Where the app's own pages are, while it shows a server's pages. Null in a
+ * browser, on the TV and on the app's own pages. */
+export function appLocalModeURL(): string | null {
+  if (bundledAppDocument() != null) return null;
+  if (isAndroidPhoneApp()) return `http://tauri.localhost/${LOCAL_ENTRY_HASH}`;
+  if (!isDesktopApp()) return null;
   const origin = /Windows/.test(navigator.userAgent) ? "http://tauri.localhost" : "tauri://localhost";
   return `${origin}/${LOCAL_ENTRY_HASH}`;
 }

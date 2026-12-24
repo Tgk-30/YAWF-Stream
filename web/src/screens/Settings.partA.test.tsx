@@ -66,7 +66,7 @@ vi.mock("../lib/serverMode", () => ({
   isServerMode: () => false,
   configuredServerURL: () => null,
   configuredServerURLSource: () => null,
-  desktopLocalModeURL: () => null,
+  appLocalModeURL: () => null,
   saveServerURL: vi.fn(),
 }));
 
@@ -309,6 +309,38 @@ describe("Settings shell", () => {
 
     expect(search.compareDocumentPosition(experience) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText("Control center")).toBeNull();
+  });
+
+  it("does not offer to save an experience tier that is already stored", async () => {
+    const user = userEvent.setup();
+    mockSettings = { ...defaultSettings(), simpleMode: true };
+    mockSimpleMode = true;
+    const { rerender } = renderAt("playback");
+
+    await user.click(screen.getByRole("radio", { name: "Advanced" }));
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ simpleMode: false }));
+    mockSettings = updateSettings.mock.calls[0]![0] as AppSettings;
+    mockSimpleMode = false;
+    rerender(<Settings />);
+
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Up to date" })).toBeDisabled();
+  });
+
+  it("saves an edited key without undoing a name that was stored meanwhile", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderAt("keys", { userName: "Ada" });
+    await user.type(screen.getByLabelText("v3 API key"), "typed-key");
+
+    mockSettings = { ...mockSettings, userName: "Grace" };
+    rerender(<Settings />);
+    expect(screen.getByLabelText("v3 API key")).toHaveValue("typed-key");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(updateSettings).toHaveBeenCalledWith({
+      ...mockSettings,
+      tmdbKey: "typed-key",
+    });
   });
 
   it("shows the app version on the landing shell", async () => {

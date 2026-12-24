@@ -5574,6 +5574,7 @@ function WebviewPlayer({
         mediaWidth: video.videoWidth, mediaHeight: video.videoHeight,
         fit: presentation.getFitSnapshot(), position: subtitlePositionRef.current,
         fontScale, zoom: presentation.getAdjustmentsSnapshot().zoom,
+        ignoresLineAlign: typeof VTTCue === "function" && !("lineAlign" in VTTCue.prototype),
       };
       let fontSize = oldFont;
       for (const [cue, geometry] of currentCues) {

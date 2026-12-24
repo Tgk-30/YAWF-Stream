@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "re
 import {
   configuredServerURL,
   configuredServerURLSource,
-  desktopLocalModeURL,
+  appLocalModeURL,
   saveServerURL,
 } from "../lib/serverMode";
 import {
@@ -529,7 +529,7 @@ export function ServerModeGate({ children }: { children: ReactNode }) {
 
 /** How this device can leave the server for Local Mode, when it can. */
 function wayBackToLocalMode(): (() => void) | undefined {
-  const appPages = desktopLocalModeURL();
+  const appPages = appLocalModeURL();
   if (appPages != null) return () => window.location.assign(appPages);
   if (configuredServerURLSource() !== "saved") return undefined;
   return () => {

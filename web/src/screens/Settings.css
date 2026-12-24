@@ -520,7 +520,8 @@
   min-height: 22px;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--glass-border);
+  /* The outline is all there is to see of a box that is off. */
+  border: 1px solid var(--text-tertiary);
   border-radius: calc(7px * var(--radius-scale));
   background: var(--glass-tint-control);
   cursor: pointer;

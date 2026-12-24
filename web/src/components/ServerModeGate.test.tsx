@@ -24,7 +24,7 @@ const desktopHome = vi.hoisted(() => ({ url: null as string | null }));
 vi.mock("../lib/serverMode", () => ({
   configuredServerURL: () => configuredServerURL(),
   configuredServerURLSource: () => configuredServerURLSource(),
-  desktopLocalModeURL: () => desktopHome.url,
+  appLocalModeURL: () => desktopHome.url,
   saveServerURL: (value: string | null) => saveServerURL(value),
 }));
 

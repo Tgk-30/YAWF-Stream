@@ -59,7 +59,7 @@ vi.mock("../lib/serverMode", () => ({
   isServerMode: () => mockServerMode,
   configuredServerURL: () => mockServerURL,
   configuredServerURLSource: () => mockServerURLSource,
-  desktopLocalModeURL: () => mockDesktopHome,
+  appLocalModeURL: () => mockDesktopHome,
   isBundledAndroidApp: () => mockBundledAndroidApp,
   saveServerURL: (v: string | null) => saveServerURL(v),
 }));
