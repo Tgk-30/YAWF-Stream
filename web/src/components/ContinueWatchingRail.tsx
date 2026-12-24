@@ -8,6 +8,7 @@ import { MediaPreview } from "../models/media";
 import type { WatchHistoryRecord } from "../storage/models";
 import { watchProgressPercent } from "../storage/models";
 import { parseEpisodeId, episodeLabel } from "../data/episodes";
+import { useKeepRowStart } from "../lib/useKeepRowStart";
 import { Icon } from "./Icon";
 import "./ContinueWatchingRail.css";
 
@@ -48,6 +49,7 @@ export function ContinueWatchingRail({ records, onResume }: Props) {
     if (track == null || track.contains(document.activeElement)) return;
     track.scrollLeft = 0;
   }, [firstId]);
+  useKeepRowStart(trackRef, records.length > 0);
   if (records.length === 0) return null;
   const shown = records.slice(0, 8);
 

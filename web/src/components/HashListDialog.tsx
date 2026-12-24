@@ -151,6 +151,7 @@ function ImportTab({
       </p>
       <textarea
         className="hl-textarea"
+        aria-label="Hash list"
         placeholder="dshl1:… or 40-character infoHashes"
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -254,6 +255,7 @@ function ExportTab({ torrents }: { torrents: DebridTorrent[] }) {
         <>
           <textarea
             className="hl-textarea hl-readonly"
+            aria-label="Hash list to share"
             value={encoded}
             readOnly
             rows={4}
@@ -384,6 +386,7 @@ function GenerateTab() {
         <>
           <textarea
             className="hl-textarea hl-readonly"
+            aria-label="Hash list to share"
             value={encoded}
             readOnly
             rows={4}

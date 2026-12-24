@@ -1,4 +1,4 @@
-import { isBundledAndroidApp, saveServerURL } from "./serverMode";
+import { isBundledAndroidApp, isBundledApp, saveServerURL } from "./serverMode";
 
 const CHECK_TIMEOUT_MS = 10_000;
 const UNREACHABLE =
@@ -27,19 +27,24 @@ async function answers(baseURL: string): Promise<boolean> {
   }
 }
 
+/** Show the server's own pages, now and at the next start. */
+function openServer(baseURL: string): "opening" {
+  saveServerURL(baseURL, { follow: true });
+  window.location.assign(baseURL);
+  return "opening";
+}
+
 /** Check a server address typed in Settings and switch to it.
  *
- * The Android app opens the server itself, as the first-run choice does: a
- * server does not let the app's own pages sign in from another address.
- * Everywhere else the app keeps its page and reloads into Server Mode. */
+ * A page keeps its place and reloads into Server Mode if the server trusts its
+ * address. Most servers don't know the apps' own address, so an app then opens
+ * the server itself, as the first-run choice does. The Android app always does. */
 export async function connectToServer(
   baseURL: string,
 ): Promise<"opening" | "sign-in" | "setup"> {
   if (isBundledAndroidApp()) {
     if (!(await answers(baseURL))) throw new Error(UNREACHABLE);
-    saveServerURL(baseURL, { follow: true });
-    window.location.assign(baseURL);
-    return "opening";
+    return openServer(baseURL);
   }
 
   let response: Response;
@@ -48,7 +53,9 @@ export async function connectToServer(
     response = await requestHealth(baseURL, { method: "GET", credentials: "include" });
     text = await response.text();
   } catch {
-    throw new Error((await answers(baseURL)) ? NOT_TRUSTED : UNREACHABLE);
+    if (!(await answers(baseURL))) throw new Error(UNREACHABLE);
+    if (!isBundledApp()) throw new Error(NOT_TRUSTED);
+    return openServer(baseURL);
   }
   let health: { ok?: unknown; setupRequired?: unknown } = {};
   try {

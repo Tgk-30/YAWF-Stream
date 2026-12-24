@@ -97,6 +97,3 @@
 @media (prefers-reduced-motion: reduce) {
   .browser-update-banner { animation: none; }
 }
-/* It starts invisible, and animations stand still in a window not in front. */
-:root[data-suspended] .browser-update-banner,
-:root[data-unfocused] .browser-update-banner { animation: none; }

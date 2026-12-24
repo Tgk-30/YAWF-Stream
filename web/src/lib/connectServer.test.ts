@@ -4,8 +4,10 @@ import { connectToServer } from "./connectServer";
 
 const saveServerURL = vi.fn();
 let bundledAndroid = false;
+let bundledApp = false;
 vi.mock("./serverMode", () => ({
   isBundledAndroidApp: () => bundledAndroid,
+  isBundledApp: () => bundledAndroid || bundledApp,
   saveServerURL: (...args: unknown[]) => saveServerURL(...args),
 }));
 
@@ -25,6 +27,7 @@ describe("connecting to a server from Settings", () => {
 
   beforeEach(() => {
     bundledAndroid = false;
+    bundledApp = false;
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
     Object.defineProperty(window, "location", { configurable: true, value: { assign } });
@@ -52,6 +55,15 @@ describe("connecting to a server from Settings", () => {
     await expect(connectToServer(server)).rejects.toThrow("could not reach that server");
     expect(saveServerURL).not.toHaveBeenCalled();
     expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("opens a server that does not trust the desktop app, as the first-run choice does", async () => {
+    bundledApp = true;
+    fetchMock.mockImplementation(refusesReadableReplies);
+
+    await expect(connectToServer(server)).resolves.toBe("opening");
+    expect(saveServerURL).toHaveBeenCalledExactlyOnceWith(server, { follow: true });
+    expect(assign).toHaveBeenCalledExactlyOnceWith(server);
   });
 
   it.each([

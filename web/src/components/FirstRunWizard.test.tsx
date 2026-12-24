@@ -539,7 +539,7 @@ describe("FirstRunWizard", () => {
     await user.click(screen.getByRole("button", { name: "Test token & finish" }));
     expect(
       await screen.findByText(
-        "Couldn't verify that token - it may be mistyped, or your browser may be blocked from reaching the provider.",
+        "Couldn't verify that token - it may be mistyped, or this device can't reach the provider.",
       ),
     ).toBeInTheDocument();
     expect(onDone).not.toHaveBeenCalled();

@@ -884,16 +884,9 @@ check(
 );
 
 check(
-  "hero remains visible when window animations are suspended",
-  /:root\[data-suspended\][\s\S]*:root\[data-unfocused\][\s\S]*\.hero-backdrop-layer[\s\S]*animation:\s*none\s*!important[\s\S]*opacity:\s*1\s*!important/.test(heroCss) &&
-    /:root\[data-input-idle\][\s\S]*\.hero-content[\s\S]*animation:\s*none\s*!important[\s\S]*opacity:\s*1\s*!important/.test(heroCss),
-  "HeroSpotlight.css must settle animated hero layers into a visible state when the window is suspended, unfocused, or idle.",
-);
-
-check(
-  "interactive overlays cannot freeze on an invisible entrance frame",
-  /:root\[data-suspended\]\s*:is\([\s\S]*\.detail[\s\S]*\.player-backdrop[\s\S]*:root\[data-unfocused\]\s*:is\([\s\S]*animation:\s*none\s*!important/.test(themeCss),
-  "theme.css must settle Detail, Browse, and player/dialog entrances while global animation work is parked.",
+  "interactive overlays and the hero cannot freeze on an invisible entrance frame",
+  /:root:is\(\[data-suspended\], \[data-unfocused\], \[data-input-idle\]\) :is\([^)]*\.hero-backdrop-layer[^)]*\.hero-content[\s\S]*:root:is\(\[data-suspended\], \[data-unfocused\]\) :is\([^)]*\.detail,[^)]*\.player-backdrop[\s\S]*animation-duration:\s*1ms\s*!important;\s*animation-delay:\s*-1s\s*!important/.test(themeCss),
+  "theme.css must finish entrances at once while the window is hidden, unfocused, or idle, without removing them.",
 );
 
 check(

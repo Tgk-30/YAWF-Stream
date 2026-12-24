@@ -27,6 +27,11 @@ export function isBundledAndroidApp(): boolean {
   return bundledAndroidDocument() != null;
 }
 
+/** Whether these are the pages that came with the app, on a phone or a computer. */
+export function isBundledApp(): boolean {
+  return bundledAppDocument() != null;
+}
+
 /** The app's own pages, on Android or a computer. */
 function bundledAppDocument(): URL | null {
   const android = bundledAndroidDocument();

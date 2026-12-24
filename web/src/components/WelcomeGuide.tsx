@@ -164,9 +164,8 @@ export function WelcomeGuide({
           Skip
         </button>
 
-        <div className="welcome-stage">
+        <div className="welcome-stage" key={step}>
             <div
-              key={step}
               className={`welcome-step ${dir > 0 ? "welcome-step-forward" : "welcome-step-backward"}`}
             >
               <div className="welcome-halo">

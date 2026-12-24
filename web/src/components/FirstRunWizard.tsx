@@ -870,7 +870,7 @@ function StreamingStep({
     // Hedged on purpose: validateToken() can't distinguish a bad token from
     // an offline/CORS-blocked check.
     setError(
-      "Couldn't verify that token - it may be mistyped, or your browser may be blocked from reaching the provider.",
+      "Couldn't verify that token - it may be mistyped, or this device can't reach the provider.",
     );
     setUnverifiedOk(true);
     setBusy(false);

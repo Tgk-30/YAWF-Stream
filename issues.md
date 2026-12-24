@@ -3756,14 +3756,17 @@ Design observations rather than defects; each works as built.
 - **Fix:** the edge has the color of small text, in every style.
 - **Verified:** a style test, and seen in the light, dark and rose styles.
 
-## 311. On an old Android web engine, rows can start in the middle after turning (accepted)
+## 311. On an old Android web engine, rows could start in the middle after turning (fixed)
 
-- **Where:** the rows on Discover.
+- **Where:** `web/src/components/Rail.tsx`, `ContinueWatchingRail.tsx`, and the new
+  `web/src/lib/useKeepRowStart.ts`.
 - **What happened:** if the app was opened sideways and a row was short enough to fit, the
-  row showed its second or third title first once the phone was upright. Swiping back
-  works, and nothing is lost.
-- **Why it stays:** only engine version 91 of the Android 11 emulator does it. Chrome 145
-  keeps the first title, and phones update this engine by themselves.
+  row showed its second or third title first once the phone was upright. Chrome 145 keeps
+  the first title; engine version 91 of Android 11 does not.
+- **Fix:** a row that showed its first title still does after the window changes size. A
+  row you moved yourself stays where you left it.
+- **Verified:** two new tests, and on the phone emulator: turned both ways, with a row at
+  its start and with one moved to its last title.
 
 ## 312. The phone app hid the way back from a server (fixed)
 
@@ -3775,3 +3778,77 @@ Design observations rather than defects; each works as built.
 - **Fix:** the button works in the phone app and is on its sign-in page, as in the desktop
   app since entry 216. The apps themselves did not change.
 - **Verified:** two new tests, and on the phone emulator from both places.
+
+## 313. Held sideways, a phone cut off the buttons of the welcome tour (fixed)
+
+- **Where:** `web/src/components/WelcomeGuide.tsx`, `WelcomeGuide.css`.
+- **What happened:** the card grew with its text and could not scroll. Sideways, "Next" was
+  cut in half on two of the seven steps, and on a small iPhone it was out of reach. With
+  text at twice the size the last step was also wider than the phone.
+- **Fix:** the card never outgrows the window. Sideways it is wider and lower, so each step
+  fits. If the text is still too long, it scrolls and the buttons stay.
+- **Verified:** all steps at 830 x 393, 667 x 375 and 568 x 320, with double text at
+  390 x 844 and 667 x 375, and on the phone emulator.
+
+## 314. Held sideways, "Sign out" lay under the bottom bar (fixed)
+
+- **Where:** `web/src/components/ProfileMenu.css`.
+- **What happened:** the profile menu hung below the picture and ran behind the bottom bar.
+  "Sign out" could not be tapped, on a small iPhone "Switch profile" neither, and the menu
+  did not scroll.
+- **Fix:** sideways the menu opens beside the picture. In every phone layout it ends above
+  the bar and scrolls if it has to.
+- **Verified:** every button of the menu can be tapped at 830 x 393, 667 x 375, 568 x 320,
+  320 x 568 and 390 x 664, and on the phone emulator.
+
+## 315. Held sideways, the app tour ran off the lower edge (fixed)
+
+- **Where:** `web/src/components/SpotlightTour.tsx`, `SpotlightTour.css`.
+- **What happened:** the card was placed as if it were always 184 pixels high. It is taller,
+  so its lower edge was cut off sideways and with large text.
+- **Fix:** it is placed by its real height and never outgrows the window.
+- **Verified:** a new test, and seen at the same sizes as entry 313.
+
+## 316. On a computer, Settings > Connect to server failed with a normal server (fixed)
+
+- **Where:** `web/src/lib/connectServer.ts`, `web/src/screens/Settings.tsx`.
+- **What happened:** "That server is running, but it does not let this app connect to it
+  directly." A server only trusts its own pages, so this was the answer for nearly every
+  server. The same choice in the first-run guide worked. The message was also below the
+  edge of the window: after pressing "Connect" nothing seemed to happen.
+- **Fix:** the desktop app opens the server itself, as the first-run guide does and the
+  Android app since entry 97. A server that does trust the app is used as before. Messages
+  appear right under the address. The server's rules are unchanged.
+- **Verified:** a new test, and in the Mac and Linux apps with a wrong and a right address.
+
+## 317. Some fields had no name for a screen reader (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`, `settings/ServerStatusPanels.tsx`,
+  `web/src/components/HashListDialog.tsx`.
+- **What happened:** the server address, the password change, new members, invites, tokens
+  and profiles only showed a hint inside the field. It is gone once you type.
+- **Fix:** each has a name.
+- **Verified:** a check of every field and button on all screens and settings pages.
+
+## 318. The Linux app asked you to install it with your browser (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`, `web/src/components/FirstRunWizard.tsx`.
+- **What happened:** Settings > Install & setup in the Linux app said "Install this server.
+  Use your browser's install app action". The Mac app spoke of pinning a server address in
+  the browser. A failed token check in the first-run guide also blamed "your browser".
+- **Fix:** a desktop app says that it is installed and offers "Open Help & updates", like
+  the Android app. The token message says "this device".
+- **Verified:** a new test for both kinds of computer, and seen in the Mac and Linux apps.
+
+## 319. The page, or a playing film, faded in again at every return to the window (fixed)
+
+- **Where:** `web/src/theme/theme.css`, `web/src/App.css`, `web/src/components/HeroSpotlight.css`,
+  `ProfileMenu.css`, `UpdateBanner.css`, `BrowserUpdateBanner.css`.
+- **What happened:** while the window or tab was not in front, the opening effects of the
+  page, a title page, the player and the tour were switched off. Coming back switched them
+  on again, so they played from the start: the film or page blinked, from invisible.
+  In the Linux app the player was half see-through after VLC closed.
+- **Fix:** away from the window an opening effect is finished at once, not removed. The slow
+  zoom of a title picture stands still and goes on from there.
+- **Verified:** a new test, and measured on the start page, Search, Library, Settings, a
+  title page, a playing film and the tour, for a covered window and a hidden tab.

@@ -35,7 +35,7 @@ describe("animations in a window that is not in front", () => {
     expect(hidden.length).toBeGreaterThan(10);
 
     const settled = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      .filter(([, selector, body]) => selector.includes("[data-unfocused]") && /animation:\s*none/.test(body))
+      .filter(([, selector, body]) => selector.includes("[data-unfocused]") && /animation-delay:\s*-1s/.test(body))
       .map(([, selector]) => selector)
       .join("\n");
     const missing: string[] = [];
@@ -49,5 +49,15 @@ describe("animations in a window that is not in front", () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+
+  it("play no second time when the window comes back", () => {
+    // An entrance removed with `animation: none` starts over once that rule no
+    // longer applies: the page, or a playing film, blinked at every return.
+    const removed = cssFiles("src").flatMap((file) =>
+      [...readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter(([, selector, body]) => /\[data-(?:unfocused|suspended|input-idle)\]/.test(selector) && /animation(?:-name)?:\s*none/.test(body))
+        .map(([, selector]) => `${file}: ${selector.trim()}`));
+    expect(removed).toEqual([]);
   });
 });

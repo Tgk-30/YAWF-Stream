@@ -704,6 +704,7 @@ export function PasswordPanel({
               currentPassword: event.target.value,
             }))
           }
+          aria-label="Current password"
           placeholder="Current password"
         />
       </div>
@@ -718,6 +719,7 @@ export function PasswordPanel({
               newPassword: event.target.value,
             }))
           }
+          aria-label="New password"
           placeholder="New password"
         />
         <input
@@ -730,6 +732,7 @@ export function PasswordPanel({
               confirmPassword: event.target.value,
             }))
           }
+          aria-label="Confirm new password"
           placeholder="Confirm new password"
         />
         <button
@@ -896,6 +899,7 @@ export function TotpPanel({
             type="password"
             value={currentPassword}
             onChange={(event) => onCurrentPasswordChange(event.target.value)}
+            aria-label="Current password"
             placeholder="Current password"
           />
           <input
@@ -960,6 +964,7 @@ export function ProfileCredentialPanel({
               label: event.target.value,
             }))
           }
+          aria-label="Label"
           placeholder="Label"
         />
       </div>
@@ -973,6 +978,7 @@ export function ProfileCredentialPanel({
               value: event.target.value,
             }))
           }
+          aria-label="Token or API key"
           placeholder="Token or API key"
         />
         <button

@@ -733,60 +733,6 @@ textarea::placeholder {
   animation-play-state: paused !important;
 }
 
-/* Interactive surfaces can mount after focus is lost, for example while a
-   native-player handoff or asynchronous stream failure is resolving. Their
-   one-shot entrance keyframes start at opacity: 0, so merely pausing all
-   animation work can leave the dialog completely invisible until Back or a
-   later focus event. Disable keyframes inside mounted surfaces instead: their
-   normal CSS is the fully visible resting state, while background loops remain
-   parked by the rules above. */
-:root[data-suspended] :is(
-    .detail,
-    .browse,
-    .player-backdrop,
-    .episode-streams,
-    .trailer-backdrop,
-    .profile-picker,
-    .welcome-scrim,
-    .first-run,
-    .cmdk-scrim
-  ),
-:root[data-suspended] :is(
-    .detail,
-    .browse,
-    .player-backdrop,
-    .episode-streams,
-    .trailer-backdrop,
-    .profile-picker,
-    .welcome-scrim,
-    .first-run,
-    .cmdk-scrim
-  ) *,
-:root[data-unfocused] :is(
-    .detail,
-    .browse,
-    .player-backdrop,
-    .episode-streams,
-    .trailer-backdrop,
-    .profile-picker,
-    .welcome-scrim,
-    .first-run,
-    .cmdk-scrim
-  ),
-:root[data-unfocused] :is(
-    .detail,
-    .browse,
-    .player-backdrop,
-    .episode-streams,
-    .trailer-backdrop,
-    .profile-picker,
-    .welcome-scrim,
-    .first-run,
-    .cmdk-scrim
-  ) * {
-  animation: none !important;
-}
-
 /* After input has been idle, park only the route under the interactive chrome.
    Overlays and player controls stay live for someone reading a long synopsis. */
 :root[data-input-idle] .route-frame *,
@@ -803,6 +749,48 @@ textarea::placeholder {
 :root[data-overlay-open] .route-frame *::before,
 :root[data-overlay-open] .route-frame *::after {
   animation-play-state: paused !important;
+}
+
+/* A screen or dialog can open after focus is lost, for example while a film
+   goes to another player. Its entrance starts invisible, so pausing it would
+   hide the whole thing. Finish entrances at once instead. Don't remove them
+   (`animation: none`): each one would play again when the window comes back,
+   and the page or the film would blink. The two slow picture drifts are
+   visible from their first frame, so they stay paused and simply go on. */
+:root:is([data-suspended], [data-unfocused], [data-input-idle]) :is(
+    .hero-backdrop-layer,
+    .hero-content
+  ),
+:root:is([data-suspended], [data-unfocused]) :is(
+    .route-frame,
+    .update-banner,
+    .browser-update-banner,
+    .profile-menu-pop,
+    .detail,
+    .browse,
+    .player-backdrop,
+    .episode-streams,
+    .trailer-backdrop,
+    .profile-picker,
+    .welcome-scrim,
+    .first-run,
+    .cmdk-scrim
+  ),
+:root:is([data-suspended], [data-unfocused]) :is(
+    .detail,
+    .browse,
+    .player-backdrop,
+    .episode-streams,
+    .trailer-backdrop,
+    .profile-picker,
+    .welcome-scrim,
+    .first-run,
+    .cmdk-scrim
+  ) :not(.detail-hero-backdrop-layer, .player-pause-art) {
+  animation-play-state: running !important;
+  animation-duration: 1ms !important;
+  animation-delay: -1s !important;
+  animation-iteration-count: 1 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

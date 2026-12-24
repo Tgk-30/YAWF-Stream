@@ -1563,7 +1563,7 @@ function ProfilesTab({
                     </div>
                   </div>
                   <div className="settings-profile-password">
-                    <input type="password" value={passwords[profile.id] ?? ""} placeholder={profile.passwordHash ? "New password" : "Set a password"} onChange={(event) => setPasswords((previous) => ({ ...previous, [profile.id]: event.target.value }))} />
+                    <input type="password" value={passwords[profile.id] ?? ""} aria-label={`Password for ${profile.name}`} placeholder={profile.passwordHash ? "New password" : "Set a password"} onChange={(event) => setPasswords((previous) => ({ ...previous, [profile.id]: event.target.value }))} />
                     <button type="button" className="btn" onClick={() => void savePassword(profile)}>{profile.passwordHash ? "Change" : "Set"}</button>
                     {profile.passwordHash && <button type="button" className="btn settings-profile-clearpw" onClick={() => void updateProfileRecord(profile.id, { passwordHash: undefined }).then(() => refresh("Password cleared."))}>Clear</button>}
                   </div>
@@ -1576,7 +1576,7 @@ function ProfilesTab({
 
       {canManage && (
         <div className="settings-profile-add">
-          <input value={newName} maxLength={40} placeholder="New profile name" onChange={(event) => setNewName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void addProfile(); }} />
+          <input value={newName} maxLength={40} aria-label="New profile name" placeholder="New profile name" onChange={(event) => setNewName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void addProfile(); }} />
           <button type="button" className="btn btn-prominent" onClick={() => void addProfile()}>Add profile</button>
         </div>
       )}
@@ -2921,7 +2921,8 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
   const nativeAndroidApp = isAndroidAppUiContext();
   // The Android TV app is its own shell: installed, but with no in-app updater.
   const androidTVApp = !nativeAndroidApp && hasAndroidTVBridge();
-  const installed = nativeAndroidApp || androidTVApp || pwaInstalled;
+  const desktopApp = isDesktopTauri();
+  const installed = nativeAndroidApp || androidTVApp || desktopApp || pwaInstalled;
 
   useEffect(() => {
     const onPrompt = (event: Event) => {
@@ -2979,16 +2980,20 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
         ? "Installed Android app"
         : androidTVApp
           ? "Installed Android TV app"
-          : installed
-            ? "Installed app"
-            : primary.title,
+          : desktopApp
+            ? "Installed desktop app"
+            : installed
+              ? "Installed app"
+              : primary.title,
       summary: nativeAndroidApp
         ? "The signed Android app is installed on this device."
         : androidTVApp
           ? "The Android TV app is installed on this TV."
-          : installed
-            ? "This device already has launcher access."
-            : "Set up launcher access or desktop hosting on this device.",
+          : desktopApp
+            ? "Host YAWF Stream for your other devices, or check for updates."
+            : installed
+              ? "This device already has launcher access."
+              : "Set up launcher access or desktop hosting on this device.",
     },
     {
       id: "connect",
@@ -3056,21 +3061,25 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
                     ? "Android app installed"
                     : androidTVApp
                       ? "Android TV app installed"
-                      : installed
-                        ? "Installed"
-                        : primary.title}
+                      : desktopApp
+                        ? "Desktop app installed"
+                        : installed
+                          ? "Installed"
+                          : primary.title}
                 </h3>
                 <p className="t-secondary">
                   {nativeAndroidApp
                     ? "YAWF Stream is installed. Open Help & updates to check for signed Android updates."
                     : androidTVApp
                       ? "YAWF Stream is installed on this TV."
-                      : installed
-                        ? "This web app is already installed on this device."
-                        : primary.body}
+                      : desktopApp
+                        ? "YAWF Stream is installed on this computer. Open Help & updates to check for signed updates."
+                        : installed
+                          ? "This web app is already installed on this device."
+                          : primary.body}
                 </p>
               </div>
-              {nativeAndroidApp && (
+              {(nativeAndroidApp || desktopApp) && (
                 <button type="button" className="btn" onClick={onOpenUpdates}>
                   Open Help & updates
                 </button>
@@ -3450,6 +3459,7 @@ function ServerConnectionPanel() {
         <input
           className="settings-server-url-input"
           type="url"
+          aria-label="Server address"
           value={input}
           onChange={(event) => setInput(event.target.value)}
           placeholder="https://stream.example.com"
@@ -3481,6 +3491,8 @@ function ServerConnectionPanel() {
           </button>
         )}
       </div>
+      {status && <p className="settings-status" role="status">{status}</p>}
+      {error && <p className="settings-status is-error" role="alert">{error}</p>}
       <p className="settings-hint t-secondary">
         Example: <code>http://192.168.1.5:43110</code>
       </p>
@@ -3497,11 +3509,8 @@ function ServerConnectionPanel() {
         </p>
       )}
       <p className="settings-hint t-secondary">
-        Opening the server URL directly is the simplest setup. Separate desktop
-        builds may need that server to allow this app as a trusted origin.
+        Opening the server URL directly is the simplest setup.
       </p>
-      {status && <p className="settings-status">{status}</p>}
-      {error && <p className="settings-status is-error">{error}</p>}
     </div>
   );
 }
@@ -4534,6 +4543,7 @@ function ServerTab() {
                     label: event.target.value,
                   }))
                 }
+                aria-label="Label"
                 placeholder="Label, e.g. Family"
               />
               <select
@@ -4670,6 +4680,7 @@ function ServerTab() {
                     username: event.target.value,
                   }))
                 }
+                aria-label="Username"
                 placeholder="Username"
               />
               <input
@@ -4681,6 +4692,7 @@ function ServerTab() {
                     displayName: event.target.value,
                   }))
                 }
+                aria-label="Display name"
                 placeholder="Display name"
               />
             </div>
@@ -4695,6 +4707,7 @@ function ServerTab() {
                     password: event.target.value,
                   }))
                 }
+                aria-label="Password"
                 placeholder="Password"
               />
               <select
@@ -4764,6 +4777,7 @@ function ServerTab() {
                     label: event.target.value,
                   }))
                 }
+                aria-label="Label"
                 placeholder="Label"
               />
             </div>
@@ -4777,6 +4791,7 @@ function ServerTab() {
                     value: event.target.value,
                   }))
                 }
+                aria-label="Token or API key"
                 placeholder="Token or API key"
               />
               <button
@@ -5931,6 +5946,7 @@ function SourcesTab({ draft, patch }: TabProps) {
                       onChange={(e) =>
                         updateSource(s.id, { displayName: e.target.value })
                       }
+                      aria-label="Display name"
                       placeholder="Display name"
                     />
                   </label>

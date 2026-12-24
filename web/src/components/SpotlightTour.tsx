@@ -108,21 +108,28 @@ export function SpotlightTour({
     return () => window.removeEventListener("keydown", onKey);
   }, [next, back, onDone]);
 
+  const tipRef = useRef<HTMLDivElement>(null);
+  // The card's real height, which changes with the text, its size and the width.
+  const [tipH, setTipH] = useState(184);
+  useLayoutEffect(() => {
+    const h = tipRef.current?.offsetHeight ?? 0;
+    if (h > 0) setTipH(h);
+  }, [i, rect, vp]);
   // Tooltip position: place beside the target on the side with the most room,
   // clamped to the viewport. Centered when there's no target.
   const tip = useMemo(() => {
     // Fit the tooltip on tiny viewports (never wider than the screen minus gutters).
     const w = Math.min(TOOLTIP_W, vp.w - 32);
     if (rect == null) {
-      return { left: vp.w / 2 - w / 2, top: vp.h / 2 - 90, width: w, arrow: "none" as const };
+      return { left: vp.w / 2 - w / 2, top: Math.max(16, (vp.h - tipH) / 2), width: w, arrow: "none" as const };
     }
     // Which sides actually have room. `placement` is a PREFERENCE - used only if
     // that side fits, else we flip to the first side that does.
     const fits = {
       right: vp.w - (rect.left + rect.width) >= w + GAP + 8,
       left: rect.left >= w + GAP + 8,
-      bottom: vp.h - (rect.top + rect.height) >= 200,
-      top: rect.top >= 200,
+      bottom: vp.h - (rect.top + rect.height) >= tipH + GAP + 8,
+      top: rect.top >= tipH + GAP + 8,
     };
     const order: Array<"right" | "left" | "bottom" | "top"> =
       step?.placement != null
@@ -141,18 +148,17 @@ export function SpotlightTour({
       top = rect.top + rect.height / 2 - 70;
     } else if (side === "top") {
       left = rect.left + rect.width / 2 - w / 2;
-      top = rect.top - GAP - 168;
+      top = rect.top - GAP - tipH;
     } else {
       left = rect.left + rect.width / 2 - w / 2;
       top = rect.top + rect.height + GAP;
     }
     left = Math.max(16, Math.min(left, vp.w - w - 16));
-    top = Math.max(16, Math.min(top, vp.h - 200));
+    top = Math.max(16, Math.min(top, vp.h - tipH - 16));
     return { left, top, width: w, arrow: side };
-  }, [rect, vp, step]);
+  }, [rect, vp, step, tipH]);
 
   // Focus the tooltip so keyboard nav works immediately.
-  const tipRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     tipRef.current?.focus();
   }, [i]);
