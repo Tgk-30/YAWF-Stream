@@ -351,7 +351,7 @@ fn spawn_server_process(launch: &ServerLaunch, generation: u64) -> Result<Server
         }
     }
 
-    let child = command
+    let child = crate::without_console_window(&mut command)
         .spawn()
         .map_err(|e| format!("Failed to start bundled server with Node: {e}"))?;
     Ok(ServerProcess {
