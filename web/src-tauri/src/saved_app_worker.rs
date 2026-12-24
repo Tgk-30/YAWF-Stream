@@ -11,12 +11,13 @@ use std::{
 };
 
 /// Deletes the web view's saved workers and the pages they cached. The app's
-/// settings and library are in other folders. This happens once, because later
-/// workers belong to servers the user opened, which need them to work offline.
+/// settings and library are in other folders. This happens once per version: later
+/// workers belong to servers the user opened, which need them to work offline, but
+/// someone who went back to an older build and updated again has the bad one again.
 /// A web view that is still closing holds the files, so this tries for `patience`.
-pub(crate) fn remove_once(app_data: &Path, patience: Duration) -> io::Result<()> {
+pub(crate) fn remove_once(app_data: &Path, version: &str, patience: Duration) -> io::Result<()> {
     let done = app_data.join("saved-worker-removed");
-    if done.exists() {
+    if fs::read_to_string(&done).is_ok_and(|by| by == version) {
         return Ok(());
     }
     let started = Instant::now();
@@ -29,7 +30,7 @@ pub(crate) fn remove_once(app_data: &Path, patience: Duration) -> io::Result<()>
         }
     }
     fs::create_dir_all(app_data)?;
-    fs::write(done, "")
+    fs::write(done, version)
 }
 
 #[cfg(test)]
@@ -42,7 +43,7 @@ mod tests {
     }
 
     #[test]
-    fn removes_only_the_worker_and_only_once() {
+    fn removes_only_the_worker_and_once_per_version() {
         let root = std::env::temp_dir().join(format!("yawf-worker-{}", std::process::id()));
         let profile = root.join("EBWebView/Default");
         let worker = profile.join("Service Worker/Database/000003.log");
@@ -50,14 +51,19 @@ mod tests {
         save(&worker);
         save(&settings);
 
-        remove_once(&root, Duration::ZERO).unwrap();
+        remove_once(&root, "2.0.1", Duration::ZERO).unwrap();
         assert!(!worker.exists());
         assert!(settings.exists());
 
         // A server the user opens later keeps its worker.
         save(&worker);
-        remove_once(&root, Duration::ZERO).unwrap();
+        remove_once(&root, "2.0.1", Duration::ZERO).unwrap();
         assert!(worker.exists());
+
+        // An older build used in between saves the bad one again.
+        remove_once(&root, "2.0.2", Duration::ZERO).unwrap();
+        assert!(!worker.exists());
+        assert!(settings.exists());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -76,7 +82,7 @@ mod tests {
         };
 
         let held = hold().unwrap();
-        assert!(remove_once(&root, Duration::ZERO).is_err());
+        assert!(remove_once(&root, "2.0.1", Duration::ZERO).is_err());
         drop(held);
 
         let held = hold().unwrap();
@@ -84,7 +90,7 @@ mod tests {
             sleep(Duration::from_millis(300));
             drop(held);
         });
-        remove_once(&root, Duration::from_secs(10)).unwrap();
+        remove_once(&root, "2.0.1", Duration::from_secs(10)).unwrap();
         assert!(!worker.exists());
         closing.join().unwrap();
         fs::remove_dir_all(root).unwrap();

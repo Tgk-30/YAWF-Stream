@@ -1066,7 +1066,8 @@ pub fn run() {
         // opens and the next start tries again.
         #[cfg(windows)]
         if let Ok(app_data) = tauri::Manager::path(&app).app_local_data_dir() {
-            let _ = saved_app_worker::remove_once(&app_data, Duration::from_secs(5));
+            let version = app.package_info().version.to_string();
+            let _ = saved_app_worker::remove_once(&app_data, &version, Duration::from_secs(5));
         }
         app.run(|_, _| {});
     }
