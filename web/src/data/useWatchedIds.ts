@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { getStore } from "../storage";
+import { useQuietRetry } from "../lib/useRetryWhenServerReturns";
 import type { WatchHistoryRecord } from "../storage/models";
 import {
   watchedEpisodeIdsForMedia,
@@ -16,6 +17,7 @@ const EMPTY: ReadonlySet<string> = new Set<string>();
 
 export function useWatchedIds(refreshKey: unknown = 0): ReadonlySet<string> {
   const [ids, setIds] = useState<ReadonlySet<string>>(EMPTY);
+  const [round, missed] = useQuietRetry();
   useEffect(() => {
     let cancelled = false;
     void getStore()
@@ -24,12 +26,14 @@ export function useWatchedIds(refreshKey: unknown = 0): ReadonlySet<string> {
         if (!cancelled) setIds(watchedMediaIds(records));
       })
       .catch(() => {
-        if (!cancelled) setIds(EMPTY);
+        if (cancelled) return;
+        setIds(EMPTY);
+        missed();
       });
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, round, missed]);
   return ids;
 }
 
@@ -61,6 +65,7 @@ export function useDetailWatchedState(
   refreshKey: unknown = 0,
 ): DetailWatchedState {
   const [state, setState] = useState<DetailWatchedState>(EMPTY_DETAIL);
+  const [round, missed] = useQuietRetry();
 
   useEffect(() => {
     if (mediaId == null || mediaType == null) {
@@ -88,12 +93,14 @@ export function useDetailWatchedState(
         setState(next);
       })
       .catch(() => {
-        if (!cancelled) setState(EMPTY_DETAIL);
+        if (cancelled) return;
+        setState(EMPTY_DETAIL);
+        missed();
       });
     return () => {
       cancelled = true;
     };
-  }, [mediaId, mediaType, refreshKey]);
+  }, [mediaId, mediaType, refreshKey, round, missed]);
 
   return state;
 }

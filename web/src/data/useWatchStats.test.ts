@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { WatchHistoryRecord, TasteEventRecord } from "../storage/models";
 
 const listHistory = vi.fn<() => Promise<WatchHistoryRecord[]>>();
@@ -122,5 +122,19 @@ describe("useWatchStats", () => {
 
     rerender({ enabled: false, deps: ["b"] as readonly string[] });
     expect(listHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads again when the server is back, but only after a failure", async () => {
+    listHistory.mockRejectedValueOnce(new Error("offline")).mockResolvedValue([]);
+    recentTasteEvents.mockResolvedValue([]);
+    const { result } = renderHook(() => useWatchStats(true));
+    await waitFor(() => expect(listHistory).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(result.current).toBeNull();
+
+    act(() => void window.dispatchEvent(new Event("yawf:server-returned")));
+    await waitFor(() => expect(result.current).not.toBeNull());
+    act(() => void window.dispatchEvent(new Event("yawf:server-returned")));
+    expect(listHistory).toHaveBeenCalledTimes(2);
   });
 });

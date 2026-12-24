@@ -60,6 +60,23 @@ describe("transcode HLS assets", () => {
     expect(rewritten[3]).toContain('NAME="subtitle_0"');
   });
 
+  it.each([
+    ["eng", ',LANGUAGE="en",'],
+    ["fre", ',LANGUAGE="fr",'],
+    ["pt-BR", ',LANGUAGE="pt-BR",'],
+    ["und", null],
+    ["English", null],
+    ['en",URI="https://elsewhere.example/', null],
+    [null, null],
+  ])("says that FFmpeg's subtitle rendition is in %s", (language, expected) => {
+    const line = '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="subtitle_0",DEFAULT=YES,URI="480p_subtitles.m3u8"';
+    const rewritten = rewriteTranscodeManifest(`#EXTM3U\n${line}\n`, "g", language).split("\n")[1];
+    expect(rewritten).toContain('NAME="Embedded subtitles"');
+    if (expected == null) expect(rewritten).not.toContain("LANGUAGE");
+    else expect(rewritten).toContain(expected);
+    expect(rewritten).not.toContain("elsewhere.example");
+  });
+
   it("does not rewrite lookalike, remote, or already attributed URIs", () => {
     const manifest = [
       "#EXTM3U",

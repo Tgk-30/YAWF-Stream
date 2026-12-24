@@ -20,7 +20,7 @@ import { MediaPreview as MediaPreviewNS } from "../models/media";
 import type { LibraryEntryRecord, LibraryFolderRecord } from "../storage/models";
 import type { MediaPreview } from "../models/media";
 import { isServerMode } from "../lib/serverMode";
-import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
+import { useQuietRetry, useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import { listRequested } from "../lib/serverApi";
 import { useWatchedIds } from "../data/useWatchedIds";
 import "../components/Select.css";
@@ -94,6 +94,7 @@ export function Library() {
 
   // The shared "Requested" rail surfaces APPROVED titles to the whole household.
   // Server Mode only; failures degrade silently to a hidden (empty) rail.
+  const [round, missed] = useQuietRetry();
   useEffect(() => {
     if (!isServerMode()) return;
     let cancelled = false;
@@ -102,23 +103,29 @@ export function Library() {
         const { items } = await listRequested();
         if (!cancelled) setRequested(items.map((r) => r.preview));
       } catch {
-        if (!cancelled) setRequested([]);
+        if (!cancelled) {
+          setRequested([]);
+          missed();
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [round, missed]);
 
   // ── folder writes ──────────────────────────────────────────────────────────
-  async function runWrite(fn: () => Promise<void>) {
+  /** False when it failed: the field you typed in then stays open. */
+  async function runWrite(fn: () => Promise<void>): Promise<boolean> {
     setBusy(true);
     try {
       await fn();
       await load();
       setError(null);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -127,10 +134,11 @@ export function Library() {
   async function createFolder() {
     const name = newName.trim();
     if (name.length === 0) return;
-    await runWrite(async () => {
+    const made = await runWrite(async () => {
       const folder = await getStore().createFolder(name, "favorites", null);
       setSelectedFolder(folder.id);
     });
+    if (!made) return;
     setNewName("");
     setCreating(false);
   }
@@ -140,13 +148,14 @@ export function Library() {
     if (renamingId == null || name.length === 0) return;
     const folder = folders.find((f) => f.id === renamingId);
     if (folder == null) return;
-    await runWrite(async () => {
+    const renamed = await runWrite(async () => {
       await getStore().saveFolder({
         ...folder,
         name,
         updatedAt: new Date().toISOString(),
       });
     });
+    if (!renamed) return;
     setRenamingId(null);
     setRenameName("");
   }

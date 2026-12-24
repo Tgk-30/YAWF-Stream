@@ -450,7 +450,8 @@ html.film-covers-page .episode-streams {
   justify-content: space-between;
   margin: calc(-1 * var(--sp-md)) calc(-1 * var(--sp-md)) var(--sp-md);
   padding: var(--sp-md);
-  background: rgba(10, 12, 20, 0.98);
+  /* Opaque: rows scroll underneath and must not shine through the title. */
+  background: rgb(10, 12, 20);
 }
 .player-options-disclosure-toggle {
   display: flex;
@@ -501,6 +502,10 @@ html.film-covers-page .episode-streams {
 .player-options-choice-row .chip.is-active {
   border-color: rgba(var(--accent-rgb), 0.68);
   background: rgba(var(--accent-rgb), 0.24);
+}
+.player-options-choice-row .chip:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 .player-options-sliders label {
   display: grid;

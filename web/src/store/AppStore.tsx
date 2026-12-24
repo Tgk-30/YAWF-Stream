@@ -59,6 +59,7 @@ import { getStore, swapLocalProfileStore } from "../storage";
 import { RemoteStore } from "../storage/RemoteStore";
 import type { ProgressWriteQueue } from "./progressWriteQueue";
 import { AutoResolveScheduler } from "../lib/autoResolve";
+import { LOST_SETTINGS_SAVED_EVENT, SERVER_RETURNED_EVENT } from "../lib/serverFetch";
 import { isServerMode } from "../lib/serverMode";
 import { isTVMode } from "../lib/tvMode";
 import { onBackDismissOpened, topBackDismiss } from "../components/backDismiss";
@@ -347,7 +348,7 @@ export interface AppStore {
    * factory so its implementation stays off the initial load. For series pass
    * the playing episode's id (`s2e5`); movies omit it / pass null. */
   recordResume: (
-    createQueue: () => ProgressWriteQueue,
+    createQueue: (onSavedLate?: () => void) => ProgressWriteQueue,
     item: MediaPreview,
     progressSeconds: number,
     durationSeconds: number | null,
@@ -1568,6 +1569,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  // The server is back: store what it missed. The page the change was made on may
+  // be closed or scrolled away from its "Save again" by now.
+  useEffect(() => {
+    const saveLost = async () => {
+      if (unsavedBaseRef.current?.generation !== profileReadGenerationRef.current) return;
+      const { ok } = await updateSettings(settingsRef.current);
+      if (ok) window.dispatchEvent(new Event(LOST_SETTINGS_SAVED_EVENT));
+    };
+    window.addEventListener(SERVER_RETURNED_EVENT, saveLost);
+    return () => window.removeEventListener(SERVER_RETURNED_EVENT, saveLost);
+  }, [updateSettings]);
+
   const markCalendarSeen = useCallback(() => {
     bumpAuxiliaryRevision("calendarLastSeenAt");
     const seenAt = Date.now();
@@ -1787,14 +1800,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (resumeWritesBlockedRef.current) return;
       // Detail already has the queue code loaded. Admit the first report
       // synchronously, with one queue owned by this provider across sessions.
-      const queue = resumeWriteQueueRef.current ??= createQueue();
+      const queue = resumeWriteQueueRef.current ??= createQueue(() => void refreshContinueWatching());
       const store = getStore();
       queue.recordResume(
         store, profileReadGenerationRef.current, store instanceof RemoteStore,
         item, progressSeconds, durationSeconds, episodeId, prefs,
       );
     },
-    [],
+    [refreshContinueWatching],
   );
 
   // Effective experience tier. Server Mode is authoritative from the profile

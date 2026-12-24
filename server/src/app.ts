@@ -6605,6 +6605,9 @@ function registerRoutes(
       (await transcode.registry.subtitleAvailableFor(row.id, upstreamUrl, {
         signal: controller.signal,
       })) === true;
+    const subtitleLanguage = preserveSubtitles
+      ? await transcode.registry.subtitleLanguageFor(row.id, upstreamUrl, { signal: controller.signal })
+      : null;
     const dir = await transcode.registry.ensureJob(row.id, upstreamUrl, {
       profile,
       quality,
@@ -6657,7 +6660,7 @@ function registerRoutes(
       }
       reply.header("access-control-expose-headers", "x-yawf-transcode-quality, x-yawf-transcode-start, x-yawf-transcode-audio, x-yawf-hls-snapshot-version, x-yawf-hls-snapshot-generation, x-yawf-hls-snapshot-frontier, x-yawf-hls-snapshot-target, x-yawf-hls-snapshot-endlist");
     }
-    const rewritten = rewriteTranscodeManifest(manifest, generation);
+    const rewritten = rewriteTranscodeManifest(manifest, generation, subtitleLanguage);
     reply.header("content-type", "application/vnd.apple.mpegurl");
     reply.header("cache-control", "no-store");
     reply.header("x-yawf-playback-decision", "transcode");

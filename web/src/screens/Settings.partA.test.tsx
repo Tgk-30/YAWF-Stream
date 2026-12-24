@@ -18,6 +18,7 @@ import { act, render, screen, within, fireEvent, waitFor } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { defaultSettings, type AppSettings } from "../data/settings";
 import type { SettingsSection } from "../lib/settingsNavigation";
+import { LOST_SETTINGS_SAVED_EVENT } from "../lib/serverFetch";
 
 // --- mutable mock state -----------------------------------------------------
 
@@ -1635,6 +1636,17 @@ describe("Settings · Appearance", () => {
     expect(updateSettings).toHaveBeenCalledTimes(2);
     expect(await screen.findByRole("button", { name: "Saved" })).toBeInTheDocument();
     expect(screen.queryByText(/Could not save to/)).toBeNull();
+  });
+
+  it("says Saved when the store stored the lost change by itself", async () => {
+    const user = userEvent.setup();
+    updateSettings.mockResolvedValueOnce({ ok: false });
+    renderAt("appearance");
+    await user.click(screen.getByRole("button", { name: "Apply Midnight Studio style" }));
+    expect(await screen.findByText(/Could not save to/)).toBeInTheDocument();
+    act(() => void window.dispatchEvent(new Event(LOST_SETTINGS_SAVED_EVENT)));
+    expect(screen.queryByText(/Could not save to/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save again" })).toBeNull();
   });
 
   it("the glass-blur range applies appearanceBlur", () => {

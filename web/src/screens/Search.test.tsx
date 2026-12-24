@@ -12,6 +12,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   render,
   screen,
   fireEvent,
@@ -229,6 +230,15 @@ describe("Search - idle state", () => {
     expect(await screen.findByText("A New Film")).toBeInTheDocument();
   });
 
+  it("loads the trending titles by itself when the server is back", async () => {
+    loadBrowsePage.mockRejectedValue(new Error("offline"));
+    render(<Search />);
+    await screen.findByRole("button", { name: "Try again" });
+    loadBrowsePage.mockImplementation(trendingPage);
+    act(() => void window.dispatchEvent(new Event("yawf:server-returned")));
+    expect(await screen.findByText("A New Film")).toBeInTheDocument();
+  });
+
   it("clicking a trending title opens Detail", async () => {
     render(<Search />);
     await userEvent.click(await screen.findByText("A New Film"));
@@ -430,6 +440,23 @@ describe("Search - server mode", () => {
       }),
     );
     await screen.findByText("Server Hit");
+  });
+
+  it("searches again by itself when the server is back", async () => {
+    mockServerMode = true;
+    mockServices = { tmdb: null, ai: null };
+    searchServerMedia.mockRejectedValueOnce(new Error("offline"));
+    render(<Search />);
+    const input = fieldInput();
+    await userEvent.type(input, "hit");
+    fireEvent.keyDown(input, { key: "Enter" });
+    await screen.findByText("Search unavailable");
+    searchServerMedia.mockResolvedValue({
+      items: [{ id: "sv1", type: "movie", title: "Server Hit" }],
+    });
+    act(() => void window.dispatchEvent(new Event("yawf:server-returned")));
+    await screen.findByText("Server Hit");
+    expect(screen.queryByText("Search unavailable")).toBeNull();
   });
 });
 

@@ -126,6 +126,7 @@ import {
   isStandaloneDisplay,
 } from "../lib/platform";
 import { connectToServer } from "../lib/connectServer";
+import { LOST_SETTINGS_SAVED_EVENT } from "../lib/serverFetch";
 import {
   configuredServerURL,
   configuredServerURLSource,
@@ -912,6 +913,18 @@ export function Settings() {
     };
   }, []);
 
+  // The store saves a lost change by itself once the server is back.
+  useEffect(() => {
+    if (!saveFailed) return;
+    const saved = () => {
+      setSaved(true);
+      setSaveFailed(false);
+      setSaveError(null);
+    };
+    window.addEventListener(LOST_SETTINGS_SAVED_EVENT, saved);
+    return () => window.removeEventListener(LOST_SETTINGS_SAVED_EVENT, saved);
+  }, [saveFailed]);
+
   function patch(next: Partial<AppSettings>) {
     setDraft((d) => ({ ...d, ...next }));
     setSaved(false);
@@ -946,7 +959,7 @@ export function Settings() {
     setSaved(false);
     setSaveFailed(true);
     setSaveError(
-      `Could not save to ${isServerMode() ? "the server" : "this device"}. Your changes apply for now, but will be lost when the app restarts.`,
+      `Could not save to ${isServerMode() ? "the server" : "this device"}. Your changes apply for now, but will be lost if the app closes before they are saved.`,
     );
   }
 

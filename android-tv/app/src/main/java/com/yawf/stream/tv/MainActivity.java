@@ -920,6 +920,8 @@ public final class MainActivity extends ComponentActivity {
             }
             if (!subtitleLanguage.isEmpty()) {
                 tracks.setPreferredTextLanguage(subtitleLanguage);
+                // Subtitles in another language are no stand-in for it.
+                tracks.setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT);
             }
             tracks.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled);
             trackSelector.setParameters(tracks);

@@ -38,6 +38,14 @@ it("keeps existing fit choices visible in touch Playback settings without exposi
   expect(audio).not.toBeVisible();
   expect(getComputedStyle(menu).overflowY).toBe("auto");
   expect(getComputedStyle(menu.querySelector(".player-options-head")!).position).toBe("sticky");
+  // Rows scroll underneath the title, so it has to be fully opaque.
+  expect(getComputedStyle(menu.querySelector(".player-options-head")!).backgroundColor).toBe("rgb(10, 12, 20)");
+  // A choice that cannot be made has to look like it.
+  const choice = fit.querySelector<HTMLButtonElement>(".player-options-choice-row .chip")!;
+  expect(getComputedStyle(choice).opacity).not.toBe("0.5");
+  choice.disabled = true;
+  expect(getComputedStyle(choice).opacity).toBe("0.5");
+  choice.disabled = false;
   // Preserve existing wrapping choices and the coarse-pointer 44px contract.
   expect(getComputedStyle(fit.querySelector(".player-options-choice-row")!).flexWrap).toBe("wrap");
   expect(css).toMatch(/@media \(pointer: coarse\)\s*\{[\s\S]*?\.player-options-choice-row \.chip,[^{]+\{\s*min-height:\s*44px;/);

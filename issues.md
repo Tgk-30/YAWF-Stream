@@ -4335,3 +4335,229 @@ Design observations rather than defects; each works as built.
 - **Fix:** when a request failed and the server turns out to be there, the page loads
   again by itself. At most once a minute, in case only that one request keeps failing.
 - **Verified:** a new test, and in Firefox at two sizes.
+
+## 363. A change that was not saved could be lost without you noticing (fixed)
+
+- **Where:** `web/src/store/AppStore.tsx`, `web/src/screens/Settings.tsx`.
+- **What happened:** the server is away and you choose another style further down in
+  Settings, or in the quick switcher. "Could not save" and "Save again" (354) are at the
+  top of Settings, out of sight. Once the server was back, its message went away and
+  nothing told you that the style was still not stored. Seen in a picture of the Linux
+  app.
+- **Fix:** when the server is back, the app stores what it missed by itself, also when
+  you have left Settings. "Save again" stays for the time in between.
+- **Verified:** two new tests, and in the phone and Linux apps: change the style without
+  a server, open another page, server back, reload, the style is still there.
+
+## 364. The Mac player said "ENG · subrip" for English subtitles (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`, the player inside the Mac app.
+- **What happened:** the menu for sound said "English", the one for subtitles "ENG ·
+  subrip". Every other player says "English". The summary for people who listen to the
+  screen said only "Subtitles ." when the track had no title of its own, and "Audio no"
+  instead of "off".
+- **Fix:** subtitles are named by language, without their format, and get a number only
+  when two would have the same name. The spoken summary uses the same names.
+- **Verified:** a new test, and in the Mac app.
+
+## 365. The mark for "subtitles on" pushed the icon up in the Mac player (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.css`.
+- **What happened:** with subtitles on, or at another speed, the button shows a short
+  text ("CC", "1.5×"). It was meant to stand beside the icon but stood below it, in
+  purple on grey, which is hard to read.
+- **Fix:** beside the icon, in white.
+- **Verified:** in the Mac app.
+
+## 366. Some parts of a page stayed away after the server was back (fixed)
+
+- **Where:** `web/src/lib/useRetryWhenServerReturns.ts` and the places that use it.
+- **What happened:** parts that load without a message of their own did not come back by
+  themselves: "Your watching" in History, the marks for watched titles and episodes, the
+  Library button of a title and "Requested by your household". Search and its trending
+  titles waited for "Try again", and the red line in the Watchlist stayed although
+  everything had loaded. Seen in the Mac app.
+- **Fix:** all of them load again when the server is back, like the pages themselves.
+- **Verified:** seven new or extended tests, and in the Mac app.
+
+## 367. The name of a new folder was lost when it could not be saved (fixed)
+
+- **Where:** `web/src/screens/Library.tsx`, `web/src/screens/Watchlist.tsx`.
+- **What happened:** you type a name for a folder and the server does not answer. The
+  field closed and the name was gone. The same when renaming.
+- **Fix:** the field stays open with what you typed, so you can save it again.
+- **Verified:** two tests.
+
+## 368. In the Mac player the time bar ran through the subtitle line (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** you pause to read a line, the controls appear, and the time bar runs
+  through the text. The other players move the line above the controls. Also, a title
+  without saved choices showed 90% for "Subtitle position" while the line stood at 100%.
+- **Fix:** while the controls show, the line stands above the time bar and then goes back
+  to the chosen place. While Playback settings is open it stands at the chosen place, so
+  the slider shows what it does. The place is now always sent to the player at the start.
+  The note under "Streaming mode" now says the same as in the other players, instead of
+  "switches to webview HLS after the manifest is ready".
+- **Verified:** a new test, and in the Mac app: playing, paused, with the settings open.
+
+## 369. Choosing a smaller quality in the Mac app turned the subtitles off (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`, `web/src/lib/firstSubtitle.ts`.
+- **What happened:** you watch with English subtitles, open Playback settings and choose
+  360p. The film goes on at the same place, but the subtitles are off. The way back to
+  Device Original lost them too. And a film started on the Mac kept only the number of
+  its subtitle, which no other device can use.
+- **Fix:** the choice goes along in both directions. Smaller qualities carry only the
+  first subtitle of a file, without its language, so both sides know that one by the
+  same name. The Mac app now remembers the language instead of the number.
+- **Verified:** eight new tests, and in the Mac app: subtitles on, 360p, the line is
+  still there, Device Original, still there.
+
+## 370. On iPhone, iPad and Mac "Reload app" did not help the first time (fixed)
+
+- **Where:** `web/src/lib/browserAppRefresh.ts`, `web/src/components/ErrorBoundary.tsx`.
+- **What happened:** you open a page for the first time while the connection is gone:
+  "App files could not load". The connection returns, you press "Reload app", and the same
+  card is back. Safari's engine remembers that the file failed and refuses it again
+  without asking the server. In the Mac app a second press worked. In Safari's engine
+  three more did not.
+- **Fix:** before the reload the app fetches the missed files once, past that memory.
+- **Verified:** two tests, in Safari's engine (one press is enough) and in the Mac app.
+
+## 371. In the Mac player a menu opened on its first entry, not on the active one (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** with the keyboard, opening Subtitles stood on "Off" although
+  English was on, and Speed on 0.25×. Pressing Enter or Space right away switched the
+  subtitles off or slowed the film down. The code meant to start on the active entry.
+- **Fix:** it does now.
+- **Verified:** a corrected test, which had expected the first entry, and in the Mac app.
+
+## 372. The Mac player took a broken connection for the end of the film (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** the server disappears while a film plays at 0:18, and you jump to a
+  later part. After a few seconds the player said "Playback ended" at 5:00 and offered
+  Replay. The playback engine skips a part it cannot load, stands at the very end by
+  itself and reports the end. The film would also count as watched, and a series would
+  go on to the next episode.
+- **Fix:** a place at the very end that nobody asked for and nobody watched up to is not
+  taken over. The player tries a fresh stream at the place you chose, and if that fails
+  it says so and offers Retry. Jumping to the end yourself still ends the film.
+- **Verified:** two tests, the engine's own reports recorded with a film in both forms,
+  and in the Mac app: 4:30 is kept, and Retry goes on there once the server is back.
+
+## 373. No sign of loading while the Mac player looked for a later part (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** after a jump to a part that is not loaded yet the picture stood
+  still, for up to ten seconds, as if the app had frozen.
+- **Fix:** the loading ring appears when a jump takes longer than half a second, also
+  while the film is paused.
+- **Verified:** a test, and in the Mac app.
+
+## 374. The place in a film was lost when the server was away (fixed)
+
+- **Where:** `web/src/store/progressWriteQueue.ts`, `web/src/store/AppStore.tsx`.
+- **What happened:** a film goes on for a while from what is already loaded. The place it
+  reached could not be stored, was dropped, and after the server was back the film
+  opened at the older place. Same in every app and browser.
+- **Fix:** the newest place of each title waits and is stored when the server is back.
+  Continue Watching shows it right away. Changing the profile drops it, so it never
+  lands with someone else.
+- **Verified:** two tests, and in the Mac app: watched on to 1:31 without the server,
+  closed, and 1:31 was stored by itself after it returned.
+
+## 375. On Linux a film converted by the server never started at some places (fixed)
+
+- **Where:** new `web/src/lib/emptyStart.ts`, `web/src/components/VideoPlayer.tsx`.
+- **What happened:** in the Linux app, with another language or a smaller quality chosen,
+  jumping back to the very start showed "Synchronizing playback…" and nothing else, every
+  time. The same when a film was opened again at a place right on a full second, about
+  one start in twenty. After 45 seconds the app gave up and played the original file, in
+  its first language instead of the chosen one. The first picture of a converted film
+  lies about a tenth of a second after its start, and the browser engine of Linux waits
+  for that missing tenth forever. Safari's engine lets such a small gap pass.
+- **Fix:** a jump that waits just before the first picture goes on to that picture.
+- **Verified:** seven tests, and in the Linux app: before the fix 9 of 9 jumps to the
+  start hung and 2 of 40 starts in the middle.
+
+## 376. Text shone through the title of the player's settings (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.css`.
+- **What happened:** on the phone held sideways, rows of "Playback settings" could be seen
+  faintly behind the title while scrolling.
+- **Fix:** the title has a solid background, like the one of the subtitle list.
+- **Verified:** a test, and in the phone app.
+
+## 377. Subtitles went off when a film changed to the server's version (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** in the Linux app you watch with English subtitles and choose French
+  sound or a smaller quality. The film goes on, but the subtitles are off. Safari can
+  show the subtitles of some files by itself and uses the same code, so it must have
+  had this too (not tried). Going back with "Device Original" forgot the choice as well. The original file calls the track "English", the
+  server's version of the film carries the same track without its language, and nothing
+  told the player that they are one and the same. Like 369, which was the Mac app's own
+  player.
+- **Fix:** the player passes on that the chosen subtitle is the file's first one, and
+  "Device Original" keeps the choice too.
+- **Verified:** seven tests, and in the Linux app: English subtitles on, French chosen,
+  the line is still there, also after closing the film and opening it again.
+
+## 378. Subtitles chosen on one device were off on another (fixed)
+
+- **Where:** `server/src/transcode.ts`, `transcodeSession.ts`, `transcodeHls.ts`, `app.ts`;
+  the name in the menu in `web/src/components/VideoPlayer.tsx`.
+- **What happened:** you watch a film on the Mac with English subtitles and go on with it
+  on the phone. The phone plays the server's version of the film, and the subtitles are
+  off. The choice is saved as "English", but the server never said which language its one
+  subtitle track is in, so the phone could not find it.
+- **Fix:** the server passes on the language that the file itself gives for that track.
+  The menu then says "English" as well, instead of "Embedded subtitles".
+- **Limit:** the server's version carries only the file's first subtitle track. When
+  another one was chosen, subtitles stay off there.
+- **Verified:** eight new server tests and one player test. In the phone app and in Safari's
+  engine at iPhone and iPad size: a film last watched on the Mac with English subtitles
+  now shows them by itself.
+
+## 379. "Device Original" froze or moved a film on phones and in browsers (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`, `VideoPlayer.css`.
+- **What happened:** a phone, tablet or browser usually cannot play an MKV file itself, so
+  the film opens in the server's version. "Device Original" in the player's settings then
+  went back to that first version, which starts converting again where the film was
+  opened. Far into a film you saw a still picture from its beginning with
+  "Synchronizing playback…", and on a slow server "Playback interrupted" after 40
+  seconds. After jumping back to before that place, the film was thrown forward to it.
+  The same wait came when another quality or language broke off by itself.
+- **Fix:** "Device Original" cannot be chosen for such a film, looks like it, and the text
+  below says why. When a quality or language breaks off, the player offers "Retry
+  playback" at once, which continues at the right place.
+- **Verified:** three tests and a style check. In the phone app with a test server that
+  converts at twice the film's speed: before, frozen for 40 seconds and then the error.
+
+## 380. Choosing a language on a phone gave no sign while the server worked (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** with a slow server another language takes about ten seconds. The film
+  goes on, but the "Audio tracks" panel on phones and tablets kept the old language
+  marked and said nothing, as if the tap had been missed. When it failed, it did not say
+  so either: both messages were in a part of the panel that phones do not show.
+- **Fix:** the panel says "Getting French ready…" right below the languages, and says when
+  it did not work.
+- **Verified:** two tests, and in the phone app with the slow test server.
+
+## 381. The TV did not use the languages chosen for a film (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`, the TV app's `MainActivity.java`.
+- **What happened:** a film watched on the phone with English subtitles started on the TV
+  without them. The TV's own player was only told the general setting, never the choice
+  remembered for the film.
+- **Fix:** it gets the remembered subtitles, "Off" and sound language first. When the
+  wanted subtitles are not in the stream, none are shown, instead of another language.
+- **Limit:** what is chosen in the TV player's own menu is not remembered, and the server's
+  version of a film has one sound track there.
+- **Verified:** four tests, and on the TV emulator with the remote: before, no subtitles;
+  after, the lines appear by themselves and the menu has "English" ticked.

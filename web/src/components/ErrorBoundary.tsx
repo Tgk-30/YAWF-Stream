@@ -7,6 +7,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import {
   assertBrowserAppRefreshAllowed,
+  fetchMissedAppFiles,
   prepareBrowserAppRefresh,
   reloadBrowserAppPage,
 } from "../lib/browserAppRefresh";
@@ -104,6 +105,7 @@ export class ErrorBoundary extends Component<Props, State> {
       this.recoveryRequest === request && this.state.error === ownedError;
     try {
       await prepareBrowserAppRefresh();
+      await fetchMissedAppFiles();
       if (!isCurrent()) return;
       assertBrowserAppRefreshAllowed();
       if (!isCurrent()) return;

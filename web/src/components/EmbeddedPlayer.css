@@ -513,8 +513,11 @@ html.mpv-active .embed-player.is-casting .embed-bottom * {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 
-/* Menu buttons + value badge */
+/* Menu buttons + value badge, which stands beside the icon. */
 .embed-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: auto;
   min-width: 44px;
   padding: 0 calc(6px * var(--density-scale));
@@ -523,7 +526,6 @@ html.mpv-active .embed-player.is-casting .embed-bottom * {
 .embed-menu-badge {
   font-size: 0.625rem;
   font-weight: 800;
-  color: rgb(var(--accent-rgb));
 }
 
 .embed-next-btn {

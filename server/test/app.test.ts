@@ -83,7 +83,7 @@ function makeFakeTranscoder(opts: { detect?: boolean; writeOutput?: boolean; sou
             [
               "#EXTM3U",
               ...(includesSubtitle
-                ? [`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Embedded",DEFAULT=YES,URI="${subtitlePlaylist}"`]
+                ? [`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="subtitle_0",DEFAULT=YES,URI="${subtitlePlaylist}"`]
                 : []),
               ...renditions.flatMap((rendition) => [
                 `#EXT-X-STREAM-INF:BANDWIDTH=${metadata[rendition]![0]},RESOLUTION=${metadata[rendition]![1]}${includesSubtitle ? ',SUBTITLES="subs"' : ""}`,
@@ -5103,6 +5103,7 @@ describe("YAWF Stream server", () => {
         return {
           audio: true,
           subtitle: true,
+          subtitleLanguage: "eng",
           audioTracks: [
             { index: 0, language: "eng", label: "English", default: true },
           ],
@@ -5129,6 +5130,7 @@ describe("YAWF Stream server", () => {
       expect(manifest.headers["x-yawf-transcode-profile"]).toBe("data-saver");
       expect(manifest.headers["x-yawf-transcode-start"]).toBe("120");
       expect(manifest.body).toContain('TYPE=SUBTITLES,GROUP-ID="subs"');
+      expect(manifest.body).toContain('NAME="Embedded subtitles",LANGUAGE="en"');
       expect(manifest.body).toContain('SUBTITLES="subs"');
       const subtitleUri = manifest.body.match(/URI="([^"]+)"/)?.[1];
       expect(subtitleUri).toMatch(

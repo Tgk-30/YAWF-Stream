@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { Suspense } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const renderPlayerMock = vi.hoisted(() => ({
   callback: null as ((ev: { name: string; data: unknown }) => void) | null,
@@ -642,7 +642,55 @@ describe("EmbeddedPlayer playback controls", () => {
     expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("aid", "9");
 
     fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
-    expect(screen.getByRole("menuitemradio", { name: "eng · ENG" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitemradio", { name: "English" })).toBeInTheDocument();
+  });
+
+  it("lifts the subtitle line above the time bar while the controls show", async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return (this.classList.contains("embed-scrub")
+        ? { top: window.innerHeight * 0.83, height: 24 }
+        : { top: 0, height: 0 }) as DOMRect;
+    });
+    onTestFinished(() => rect.mockRestore());
+    const places = () => renderPlayerMock.setProperty.mock.calls
+      .filter(([name]) => name === "sub-pos").map(([, value]) => value);
+    render(
+      <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}}
+        savedPrefs={{ subtitlePosition: 95 } as never} />,
+    );
+    await waitFor(() => expect(places()).toEqual([83]));
+
+    // The slider in Playback settings shows where the line really goes.
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await waitFor(() => expect(places()).toEqual([83, 95]));
+    fireEvent.change(screen.getByRole("slider", { name: /^Subtitle position/ }), { target: { value: "60" } });
+    await waitFor(() => expect(places()).toEqual([83, 95, 60]));
+    // A place that is above the bar anyway stays when the menu closes.
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await act(async () => {});
+    expect(places()).toEqual([83, 95, 60]);
+  });
+
+  it("names subtitles by language, without their format, and numbers twins", async () => {
+    renderPlayerMock.getProperty.mockResolvedValue([
+      { id: 1, type: "sub", lang: "eng", codec: "subrip" },
+      { id: 2, type: "sub", lang: "fre", title: "Forced", codec: "hdmv_pgs_subtitle" },
+      { id: 3, type: "sub", lang: "spa", codec: "subrip" },
+      { id: 4, type: "sub", lang: "spa", codec: "ass" },
+      { id: 5, type: "sub", lang: "und", codec: "ass" },
+    ]);
+    render(<EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />);
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    emitProperty("track-list/count", 5);
+    await waitFor(() => expect(renderPlayerMock.getProperty).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    await screen.findByRole("menuitemradio", { name: "English" });
+    expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+      "Off", "English", "Forced · French", "Spanish · 1", "Spanish · 2", "Track 5",
+    ]);
+    // The spoken summary uses the same names, also for a track without a title.
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Spanish · 2" }));
+    expect(await screen.findByText(/Subtitles Spanish · 2\. Subtitle delay/)).toBeInTheDocument();
   });
 
   it("preserves the predecessor casing for unknown native language labels", async () => {
@@ -831,6 +879,57 @@ describe("EmbeddedPlayer playback controls", () => {
       expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("sid", "2"),
     );
     expect(renderPlayerMock.setProperty).not.toHaveBeenCalledWith("sid", "no");
+  });
+
+  // Another player knows the file's first subtitle only by its common name, and
+  // the number of a track means nothing outside this file.
+  it.each([
+    { chosen: "English", carried: "Embedded subtitles", saved: "eng" },
+    { chosen: "French", carried: "fre", saved: "fre" },
+    { chosen: "Songs · French", carried: "fre", saved: "3" },
+    { chosen: "Off", carried: "no", saved: "no" },
+  ])("takes the subtitle $chosen along to a smaller quality and to the next time", async ({ chosen, carried, saved }) => {
+    renderPlayerMock.getProperty.mockResolvedValue([
+      { id: 1, type: "sub", lang: "eng", codec: "subrip" },
+      { id: 2, type: "sub", lang: "fre", codec: "subrip" },
+      { id: 3, type: "sub", lang: "fre", title: "Songs", codec: "ass" },
+    ]);
+    const switchOptimized = vi.fn();
+    const onProgress = vi.fn();
+    render(
+      <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onProgress={onProgress}
+        serverOptimized={{ qualities: ["360p"] }} onSwitchServerOptimized={switchOptimized}
+        onSwitchDeviceOriginal={vi.fn()} onClose={() => {}} />,
+    );
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    emitProperty("track-list/count", 3);
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: chosen }));
+    emitProperty("duration", 600);
+    emitProperty("time-pos", 42);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "360p" }));
+    expect(switchOptimized).toHaveBeenCalledWith("360p", 42, expect.objectContaining({ subtitlePreference: carried }));
+    cleanup();
+    expect(onProgress.mock.lastCall?.[2]).toMatchObject({ preferredSubId: saved });
+  });
+
+  it.each([
+    ["Embedded subtitles", "1"], ["subtitle_0", "1"], ["fr", "2"], ["no", "no"],
+  ])("shows the subtitle %s chosen in the player before", async (carried, id) => {
+    renderPlayerMock.getProperty.mockResolvedValue([
+      { id: 1, type: "sub", lang: "eng" },
+      { id: 2, type: "sub", lang: "fre" },
+    ]);
+    render(
+      <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}}
+        savedPrefs={{ preferredSubId: id === "2" ? "1" : "2" }}
+        sourceSwitchState={{ paused: false, volume: 1, muted: false, playbackRate: 1, subtitlePreference: carried }} />,
+    );
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    emitProperty("track-list/count", 2);
+    await waitFor(() => expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("sid", id));
+    expect(renderPlayerMock.setProperty.mock.calls.filter(([name]) => name === "sid")).toHaveLength(1);
   });
 
   it("sets native default volume before unpausing", async () => {
@@ -1526,13 +1625,16 @@ describe("EmbeddedPlayer popover material", () => {
     const items = screen.getAllByRole("menuitemradio");
     expect(items).toHaveLength(9);
 
-    expect(document.activeElement).toBe(items[0]);
+    // It opens on the choice in use, so Enter changes nothing by accident.
+    const normal = items.findIndex((item) => item.textContent === "Normal");
+    expect(normal).toBeGreaterThan(0);
+    expect(items[normal]).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(items[1]);
+    expect(items[normal + 1]).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: "ArrowUp" });
-    expect(document.activeElement).toBe(items[0]);
+    expect(items[normal]).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: "End" });
     expect(document.activeElement).toBe(items[items.length - 1]);
@@ -2281,6 +2383,47 @@ describe("native terminal transport88", () => {
     emitProperty("eof-reached", true); emitProperty("end-file", { error: true, code: -13 }); emitProperty("eof-reached", true);
     expect(fresh).toHaveBeenCalledExactlyOnceWith(90.25, expect.objectContaining({ paused: false }));
     expect(ended).not.toHaveBeenCalled(); expect(next).not.toHaveBeenCalled(); pending.resolve(true);
+  });
+  it("does not take the film for finished when the connection breaks during a jump", async () => {
+    const fresh = vi.fn(async () => true), ended = vi.fn(), next = vi.fn(), progress = vi.fn();
+    await startNative({ onPlaybackStall: fresh, onEnded: ended, onPlayNext: next, onProgress: progress });
+    emitProperty("duration", 300); emitProperty("time-pos", 17); emitProperty("time-pos", 18);
+    fireEvent.keyDown(window, { key: "9" });
+    progress.mockClear();
+    // What mpv reports for a film converted by a server that is gone.
+    emitProperty("time-pos", 270); emitProperty("seeking", true);
+    emitProperty("time-pos", 300); emitProperty("seeking", false);
+    emitProperty("eof-reached", true); emitProperty("pause", true);
+    expect(ended).not.toHaveBeenCalled(); expect(next).not.toHaveBeenCalled(); expect(progress).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Replay" })).toBeNull();
+    expect(fresh).toHaveBeenCalledExactlyOnceWith(270, expect.objectContaining({ paused: false }));
+  });
+  it("still finishes when the viewer jumps to the end", async () => {
+    const fresh = vi.fn(async () => true), ended = vi.fn();
+    await startNative({ onPlaybackStall: fresh, onEnded: ended });
+    emitProperty("duration", 300); emitProperty("time-pos", 17); emitProperty("time-pos", 18);
+    const seek = screen.getByRole("slider", { name: "Seek" });
+    vi.spyOn(seek, "getBoundingClientRect").mockReturnValue({ left: 0, width: 100 } as DOMRect);
+    fireEvent(seek, new MouseEvent("pointerdown", { bubbles: true, clientX: 100 }));
+    expect(renderPlayerMock.command).toHaveBeenCalledWith("seek", [300, "absolute"]);
+    emitProperty("time-pos", 300); emitProperty("eof-reached", true);
+    expect(ended).toHaveBeenCalledTimes(1); expect(fresh).not.toHaveBeenCalled();
+  });
+  it("says that it is loading when a jump takes a while, also while paused", async () => {
+    vi.useFakeTimers();
+    try {
+      await startNative(); progressNative();
+      expect(screen.queryByLabelText("Buffering")).toBeNull();
+      emitProperty("seeking", true);
+      act(() => { vi.advanceTimersByTime(400); });
+      expect(screen.queryByLabelText("Buffering")).toBeNull();
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(screen.getByLabelText("Buffering")).toBeTruthy();
+      emitProperty("pause", true);
+      expect(screen.getByLabelText("Buffering")).toBeTruthy();
+      emitProperty("seeking", false);
+      expect(screen.queryByLabelText("Buffering")).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
   it("[native-sync88] snapshots native state and logical audio before React commits", async () => {
     renderPlayerMock.getProperty.mockImplementation(async (name: string) => name === "track-list" ? [{ id: 2, type: "audio", lang: "jpn" }] : []);

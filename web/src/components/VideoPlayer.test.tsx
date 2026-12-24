@@ -1023,6 +1023,43 @@ describe("VideoPlayer shell", () => {
     expect(openAndroidExternalPlayerMock).not.toHaveBeenCalled();
   });
 
+  it.each(["android", "ios"] as const)("says in the %s audio sheet that a chosen language is on its way, and when it failed", async (kind) => {
+    deviceKindMock.mockReturnValue(kind);
+    if (kind === "android") {
+      isTauriMock.mockReturnValue(true);
+      Object.defineProperty(window, "__YAWF_TAURI_ANDROID__", { configurable: true, value: true });
+    }
+    const answer = deferred<never>();
+    const request = vi.fn(() => answer.promise);
+    render(
+      <VideoPlayer
+        url="https://server.example/api/stream/session-1/index.m3u8?quality=480p"
+        title="Slow server"
+        serverOptimized={{
+          qualities: ["480p"],
+          loadAudioTracks: async () => [
+            { index: 0, language: "eng", label: "English", default: true },
+            { index: 1, language: "fra", label: "French", default: false },
+          ],
+          request,
+        }}
+        onClose={() => {}}
+      />,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /^Audio track/ }));
+    const sheet = screen.getByRole("dialog", { name: "Audio tracks" });
+    const audio = sheet.querySelector<HTMLElement>(".player-audio-options-section")!;
+    await userEvent.click(await within(audio).findByRole("button", { name: "French" }));
+    expect(within(audio).getByRole("status")).toHaveTextContent("Getting French ready…");
+    // Until then the film goes on in the old language.
+    expect(within(audio).getByRole("button", { name: "English" })).toHaveAttribute("aria-pressed", "true");
+
+    await act(async () => { answer.reject(new Error("The server is busy.")); await Promise.resolve(); });
+    // The other sections, where this used to be, are hidden in this sheet.
+    expect(await within(audio).findByRole("alert")).toBeInTheDocument();
+    expect(within(audio).queryByText(/^Getting French/)).toBeNull();
+  });
+
   it("shows touch PiP and fullscreen only when their browser APIs are implemented", () => {
     deviceKindMock.mockReturnValue("ios");
     const first = render(
@@ -1362,6 +1399,22 @@ describe("VideoPlayer shell", () => {
     view.unmount();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls.slice(before)).toEqual(['POST tvfilm/transcode/release {"generation":"transcode-tv","closed":true}']);
+  });
+
+  it.each([
+    // Chosen on another device for this title, against the general setting.
+    [{ preferredSubId: "en", preferredAudioLang: "fr" }, {}, { audioLanguage: "fr", subtitleLanguage: "en", subtitlesEnabled: true }],
+    [{ preferredSubId: "no" }, { defaultSubtitleBehavior: "preferred", defaultSubtitleLanguage: "de" }, { audioLanguage: null, subtitleLanguage: "de", subtitlesEnabled: false }],
+    // Saved by an older version, without a language: the file's first subtitle.
+    [{ preferredSubId: "Embedded subtitles" }, { defaultSubtitleLanguage: "de" }, { audioLanguage: null, subtitleLanguage: null, subtitlesEnabled: true }],
+    [{ preferredSubId: "en", preferredAudioLang: "fr" }, { rememberPerTitleTrackChoices: false, defaultAudioLanguage: "es" }, { audioLanguage: "es", subtitleLanguage: null, subtitlesEnabled: false }],
+  ] as const)("starts the TV's player with the languages remembered for the title: %o", async (savedPrefs, playerPreferences, expected) => {
+    const play = vi.fn();
+    window.YawfAndroidTV = { play, stop: vi.fn() };
+    render(<VideoPlayer url="https://server.example/api/stream/session/index.m3u8" externalPlaybackUrl={null}
+      engine="webview-hls-transcode" title="TV film" savedPrefs={savedPrefs} playerPreferences={playerPreferences} onClose={vi.fn()} />);
+    await waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(play.mock.calls[0]![0])).toMatchObject(expected);
   });
 
   it("hands native Android TV an HLS fallback URL and explicit MIME type", async () => {
@@ -8033,6 +8086,43 @@ describe("WebviewPlayer", () => {
     }
   });
 
+  it.each([
+    // Further on than a conversion that starts over reaches soon.
+    [20, 1800],
+    // Before the place where the film was opened, so not in it at all.
+    [1200, 25],
+  ])("offers Retry instead of a server stream from %i s that cannot show %i s", async (opened, watching) => {
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+    const outerUrl = `https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=${opened}`;
+    const request = vi.fn(async () => ({
+      url: `https://server.example/api/stream/session-1/index.m3u8?quality=360p&start=${watching}`,
+      timelineOffsetSeconds: watching,
+      startPositionSeconds: 0,
+      quality: "360p" as const,
+    }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n", { status: 200 })));
+    try {
+      render(<VideoPlayer url={outerUrl} engine="webview-hls-transcode" title="Far on" timelineOffsetSeconds={opened}
+        serverOptimized={{ qualities: ["480p", "360p"], request }} onClose={() => {}} />);
+      const first = document.querySelector("video.player-video") as HTMLVideoElement;
+      Object.defineProperty(first, "currentTime", { configurable: true, value: watching - opened });
+      Object.defineProperty(first, "paused", { configurable: true, value: true });
+      fireEvent.timeUpdate(first);
+      await userEvent.click(screen.getByRole("button", { name: "Playback settings" }));
+      await userEvent.click(screen.getByRole("button", { name: "360p" }));
+      await waitFor(() => expect(document.querySelector("video.player-video")).not.toBe(first));
+      const error = hlsInstances.at(-1)!.on.mock.calls.find(([event]) => event === "hlsError")![1] as (
+        event: string, data: { fatal: boolean; type: string }) => void;
+      act(() => error("hlsError", { fatal: true, type: "mediaError" }));
+      act(() => error("hlsError", { fatal: true, type: "mediaError" }));
+      expect(await screen.findByText("Playback interrupted")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Retry playback" })).toBeEnabled();
+      expect(screen.queryByText(/previous stream was restored/)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("describes fallback to an already optimized outer source as restoring the previous stream", async () => {
     globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const outerUrl =
@@ -9206,7 +9296,7 @@ describe("WebviewPlayer", () => {
     }
   });
 
-  it("keeps Device Original after a manual quality toggle cancels deferred initial-HLS optimization", async () => {
+  it("does not offer Device Original for a film the device cannot play, nor undo a chosen quality", async () => {
     globalThis.__YAWF_SERVER_URL__ = "https://server.example";
     const initialUrl =
       "https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=0";
@@ -9264,9 +9354,13 @@ describe("WebviewPlayer", () => {
       await act(async () => { await Promise.resolve(); });
       expect(request).toHaveBeenCalledTimes(1);
 
+      // Going "back" would start the conversion over at 0:00 and wait for it.
       await userEvent.click(screen.getByRole("button", { name: "Playback settings" }));
+      expect(screen.getByRole("button", { name: "Device Original" })).toBeDisabled();
+      expect(screen.getByText("This device may not play the original file, so the server converts it.")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Device Original" }));
-      await waitFor(() => expect(hlsInstances[2]?.loadSource).toHaveBeenCalledWith(initialUrl));
+      expect(screen.getByRole("button", { name: "360p" })).toHaveAttribute("aria-pressed", "true");
+      expect(hlsInstances).toHaveLength(2);
       await act(async () => {
         await Promise.resolve();
         await Promise.resolve();
@@ -16524,6 +16618,80 @@ describe("embedded caption controls", () => {
     expect(button(pressed)).toHaveAttribute("aria-pressed", "true");
   });
 
+  it.each([
+    // Chosen in the original file, where the track has its language.
+    [{ subtitlePreference: "en", subtitleIsFirst: true as const }, undefined, 0],
+    // Restored from last time, so there is no choice of this session.
+    [{ subtitleIsFirst: true as const }, "en", 0],
+    // The second track of the file is not in the server's version.
+    [{ subtitlePreference: "fr" }, undefined, -1],
+    [{ subtitlePreference: "no" }, "en", -1],
+  ])("keeps the file's first subtitle on when the server's version takes over (%o, saved %s)", async (carried, saved, active) => {
+    render(<VideoPlayer url="https://x/captions.m3u8" title="T" savedPrefs={{ preferredSubId: saved }}
+      initialHandoffState={{ paused: false, volume: 1, muted: false, playbackRate: 1, ...carried }}
+      onClose={() => {}} />);
+    await waitFor(() => expect(hlsInstances).toHaveLength(1));
+    const hls = hlsInstances[0]!;
+    act(() => { hls.subtitleTracks = [{ name: "Embedded subtitles" }]; hls.emit("subtitleTracksUpdated"); });
+    expect(hls.subtitleTrack).toBe(active);
+    if (active === 0) expect(hls.subtitleDisplay).toBe(true);
+  });
+
+  it("shows and restores the server's version of a subtitle by the language it now has", async () => {
+    // Chosen on another device, in the original file.
+    render(<VideoPlayer url="https://x/captions.m3u8" title="T" savedPrefs={{ preferredSubId: "en" }} onClose={() => {}} />);
+    await waitFor(() => expect(hlsInstances).toHaveLength(1));
+    const hls = hlsInstances[0]!;
+    act(() => { hls.subtitleTracks = [{ name: "Embedded subtitles", lang: "en" }]; hls.emit("subtitleTracksUpdated"); });
+    expect(hls.subtitleTrack).toBe(0);
+    expect(hls.subtitleDisplay).toBe(true);
+    open();
+    expect(button("English")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("finds the file's first subtitle again when the original takes over from the server's version", () => {
+    render(<VideoPlayer url="https://x/film.mp4" title="T"
+      initialHandoffState={{ paused: false, volume: 1, muted: false, playbackRate: 1, subtitlePreference: "Embedded subtitles", subtitleIsFirst: true }}
+      onClose={() => {}} />);
+    let english!: TextTrack, french!: TextTrack;
+    act(() => {
+      const list = video().textTracks as unknown as ReturnType<typeof eventedCaptionList>;
+      english = list.add("English", "en"); french = list.add("French", "fr");
+    });
+    expect(english.mode).toBe("showing");
+    expect(french.mode).toBe("disabled");
+  });
+
+  it.each([["English", true], ["French", false]] as const)("says whether the chosen subtitle (%s) is the file's first when changing the quality", async (name, first) => {
+    const request = vi.fn(async () => ({ url: "https://server.example/api/stream/opt/index.m3u8", timelineOffsetSeconds: 0, startPositionSeconds: 0, quality: "480p" as const }));
+    globalThis.__YAWF_SERVER_URL__ = "https://server.example";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("#EXTM3U\n")));
+    render(<VideoPlayer url="https://server.example/api/stream/film.mp4" title="T"
+      serverOptimized={{ qualities: ["480p"], request }} onClose={() => {}} />);
+    act(() => {
+      const list = video().textTracks as unknown as ReturnType<typeof eventedCaptionList>;
+      list.add("English", "en"); list.add("French", "fr");
+    });
+    open();
+    fireEvent.click(button(name));
+    markCurrentMediaDataReady(video());
+    fireEvent.click(screen.getByRole("button", { name: "Playback settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "480p" }));
+    await waitFor(() => expect(hlsInstances).toHaveLength(1));
+    const hls = hlsInstances[0]!;
+    act(() => { hls.subtitleTracks = [{ name: "Embedded subtitles" }]; hls.emit("subtitleTracksUpdated"); });
+    expect(hls.subtitleTrack).toBe(first ? 0 : -1);
+    // And back: the original file has both, each under its own language.
+    fireEvent.click(screen.getByRole("button", { name: "Playback settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Device Original" }));
+    let tracks: TextTrack[] = [];
+    act(() => {
+      const list = video().textTracks as unknown as ReturnType<typeof eventedCaptionList>;
+      tracks = [list.add("English", "en"), list.add("French", "fr")];
+    });
+    expect(tracks.map((track) => track.mode)).toEqual(first ? ["showing", "disabled"] : ["disabled", "showing"]);
+  });
+
   it("saves Off as the remembered subtitle choice", async () => {
     const onProgress = vi.fn();
     render(<VideoPlayer url="https://x/captions.m3u8" title="T" savedPrefs={{ preferredSubId: "fr" }} onProgress={onProgress} onClose={() => {}} />);
@@ -18207,6 +18375,35 @@ describe("exact handoff in-flight seek ownership", () => {
     expect(screen.queryByText("Synchronizing playback…")).toBeNull();
     expect(probe.writes.mock.calls).toEqual([[120], [120]]);
     expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it("gets a converted film going whose first picture lies just after the chosen place", () => {
+    vi.useFakeTimers();
+    try {
+      render(<VideoPlayer url="https://media.example/converted.mp4" title="Back to the start"
+        startPositionSeconds={0}
+        initialHandoffState={{ paused: false, volume: 1, muted: false, playbackRate: 1 }}
+        onClose={() => {}} />);
+      const video = document.querySelector("video.player-video") as HTMLVideoElement;
+      const probe = observeSeek(video);
+      let ready: number = HTMLMediaElement.HAVE_METADATA;
+      Object.defineProperties(video, {
+        currentSrc: { configurable: true, value: "blob:https://media.example/converted" },
+        readyState: { configurable: true, get: () => ready },
+        buffered: { configurable: true, value: { length: 1, start: () => 0.133, end: () => 36 } },
+      });
+      const play = vi.mocked(HTMLMediaElement.prototype.play);
+      fireEvent.loadedMetadata(video);
+      expect(probe.writes.mock.calls).toEqual([[0]]);
+      fireEvent.seeking(video);
+      expect(screen.getByRole("status")).toHaveTextContent("Synchronizing playback");
+      act(() => { vi.advanceTimersByTime(300); });
+      expect(probe.writes.mock.calls).toEqual([[0], [0.134]]);
+      ready = HTMLMediaElement.HAVE_CURRENT_DATA;
+      act(() => { probe.settle(); });
+      expect(screen.queryByText("Synchronizing playback…")).toBeNull();
+      expect(play).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
   });
 });
 
@@ -21953,7 +22150,7 @@ describe("automatic starvation95 adaptation", () => {
     expect(p.clock()).toBe(112);
   });
 
-  it.each(["Device Original", "1080p", "720p", "480p", "360p"].flatMap(choice => [false, true].map(compatibility => ({ choice, compatibility }))))("[starvation95] preserves explicit $choice after preparation fails, compatibility=$compatibility", async ({ choice, compatibility }) => {
+  it.each(["Device Original", "1080p", "720p", "480p", "360p"].flatMap(choice => [false, true].map(compatibility => ({ choice, compatibility }))).filter(({ choice, compatibility }) => !(compatibility && choice === "Device Original")))("[starvation95] preserves explicit $choice after preparation fails, compatibility=$compatibility", async ({ choice, compatibility }) => {
     const p = await setup({ compatibility, height: compatibility ? 480 : 1080, fail: true, qualities: ["auto", "1080p", "720p", "480p", "360p"] });
     p.settings(); fireEvent.click(screen.getByRole("button", { name: choice })); await settle();
     p.request.mockClear(); p.episodes(); await settle(); expect(p.request).not.toHaveBeenCalled();

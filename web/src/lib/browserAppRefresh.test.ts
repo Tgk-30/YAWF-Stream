@@ -1,6 +1,9 @@
+// @vitest-environment jsdom
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setNetworkMode } from "./networkPolicy";
 import {
+  fetchMissedAppFiles,
   prepareBrowserAppRefresh,
   reloadBrowserAppPage,
 } from "./browserAppRefresh";
@@ -87,5 +90,22 @@ describe("browser app refresh", () => {
 
     await vi.advanceTimersByTimeAsync(50);
     await rejected;
+  });
+
+  it("fetches only the app files that failed, past the cache, before a reload", async () => {
+    const at = (path: string) => `${window.location.origin}${path}`;
+    document.head.innerHTML = ["/assets/ok.js", "/assets/missed.js", "https://elsewhere.test/x.js"]
+      .map((href) => `<link rel="modulepreload" href="${href}">`).join("");
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ name: at("/assets/ok.js") }] as never);
+    const get = vi.fn(async () => new Response("export {}"));
+    vi.stubGlobal("fetch", get);
+    await fetchMissedAppFiles();
+    expect(get.mock.calls).toEqual([[at("/assets/missed.js"), { cache: "reload" }]]);
+
+    get.mockRejectedValue(new Error("offline"));
+    await expect(fetchMissedAppFiles()).resolves.toBeUndefined();
+    document.head.innerHTML = "";
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 });

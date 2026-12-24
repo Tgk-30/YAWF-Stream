@@ -124,12 +124,14 @@ import { registerPlayerMount } from "../lib/attention";
 import { copyText } from "../lib/copyText";
 import { recordDiagnostic } from "../lib/diagnostics";
 import { bufferAhead, observePlaybackDiagnostics } from "../lib/playbackDiagnostics";
+import { watchEmptyStart } from "../lib/emptyStart";
 import { mediaErrorMessage, nextHlsRecovery } from "../lib/playerReliability";
 import {
   findPreferredLanguageMatch,
   normalizeLanguagePreference,
   PLAYBACK_LANGUAGE_OPTIONS,
 } from "../lib/languagePreference";
+import { FIRST_SUBTITLE, isFirstSubtitle } from "../lib/firstSubtitle";
 import { audioTrackLabel } from "../lib/audioTrackLabel";
 import { keepFirstFrame } from "../lib/linuxFirstFrame";
 import { keepPauseDuringSeek } from "../lib/pauseDuringSeek";
@@ -203,6 +205,9 @@ export interface PlaybackHandoffState {
    * viewer chooses, so a saved per-title choice still applies.
    */
   subtitlePreference?: string;
+  /** The subtitle on screen is the file's first one. The server's version of a
+   *  film carries only that track, and older servers do not say its language. */
+  subtitleIsFirst?: true;
 }
 
 type WebviewRecoverySnapshot = {
@@ -369,6 +374,29 @@ function playbackDecisionFor(
   }
   return "Direct Play";
 }
+
+/** The TV's own player gets languages, not track names. What was chosen for this
+ *  title, on any device, goes before the general settings. */
+function androidTVLanguages(
+  preferences: PlayerPreferenceDefaults | null | undefined,
+  saved: PlaybackPrefs | null | undefined,
+) {
+  const remembered = preferences?.rememberPerTitleTrackChoices === false ? null : saved;
+  const subtitle = remembered?.preferredSubId?.trim() || null;
+  const unnamed = subtitle != null && isFirstSubtitle(subtitle);
+  return {
+    audioLanguage: remembered?.preferredAudioLang ?? preferences?.defaultAudioLanguage ?? null,
+    subtitleLanguage: unnamed
+      ? null
+      : subtitle != null && subtitle !== "no" ? subtitle : preferences?.defaultSubtitleLanguage ?? null,
+    subtitlesEnabled: subtitle != null
+      ? subtitle !== "no"
+      : preferences?.defaultSubtitleBehavior === "preferred",
+  };
+}
+
+/** How far into a conversion that starts over the viewer can be put back. */
+const RESTARTED_CONVERSION_REACH_SECONDS = 30;
 
 /** The latest point a new converted part can start from. It needs some film
  *  left in it, so a jump to the very end lands just before it. */
@@ -3010,7 +3038,17 @@ export function VideoPlayer({
                 ? activeSourceSwitchState?.paused ?? latestElementState.paused
                 : latestElementState.paused,
             };
-        switchToDeviceOriginal(latestAbsolutePositionRef.current, restoredState);
+        const position = latestAbsolutePositionRef.current;
+        switchToDeviceOriginal(position, restoredState);
+        // The previous stream may be the server's version as well. It starts
+        // converting again where the film was opened, so a place further on is
+        // minutes away and an earlier one is not in it at all. Retry asks for a
+        // new stream at the right place.
+        if (originalSourceIsServerOptimized &&
+          (position < timelineOffsetSeconds || position > timelineOffsetSeconds + RESTARTED_CONVERSION_REACH_SECONDS)) {
+          setExternalError(message);
+          return;
+        }
         const restoredCopy = originalSourceIsServerOptimized
           ? "The previous stream was restored."
           : "Device Original was restored.";
@@ -3133,6 +3171,7 @@ export function VideoPlayer({
       serverOptimized,
       setExternalActionStatus,
       switchToDeviceOriginal,
+      timelineOffsetSeconds,
       switchToServerOptimized,
       webviewSource,
       webviewPaused,
@@ -3510,10 +3549,7 @@ export function VideoPlayer({
       subtitle: subtitle ?? null,
       startPositionSeconds: Math.max(0, effectiveStartPositionSeconds ?? 0),
       authorization: playbackAuthorization ?? null,
-      audioLanguage: playerPreferences?.defaultAudioLanguage ?? null,
-      subtitleLanguage: playerPreferences?.defaultSubtitleLanguage ?? null,
-      subtitlesEnabled:
-        playerPreferences?.defaultSubtitleBehavior === "preferred",
+      ...androidTVLanguages(playerPreferences, savedPrefs),
       ...(androidTVSeeksTitleRef.current
         ? {
           titleTimeline: {
@@ -3999,6 +4035,7 @@ export function VideoPlayer({
             onCancelNativeHlsSeekOptimization={cancelNativeHlsSeekOptimization}
             onSelectServerOptimized={selectServerOptimized}
             onSelectDeviceOriginal={selectDeviceOriginal}
+            originalNeedsServer={originalSourceIsServerOptimized}
             onAbsolutePositionChange={reportAbsolutePosition}
             onPlaybackError={(message, exactHandoffPending, recovery) =>
               void handleWebviewPlaybackError(message, exactHandoffPending, recovery)
@@ -4225,6 +4262,7 @@ function WebviewPlayer({
   onCancelNativeHlsSeekOptimization,
   onSelectServerOptimized,
   onSelectDeviceOriginal,
+  originalNeedsServer,
   onAbsolutePositionChange,
 }: {
   sourceIdentity: { key: string };
@@ -4369,6 +4407,9 @@ function WebviewPlayer({
     absolutePositionSeconds: number,
     handoffState?: PlaybackHandoffState,
   ) => void;
+  /** The film was opened in the server's version, because this device was not
+   *  expected to play the file itself. */
+  originalNeedsServer: boolean;
   onAbsolutePositionChange: (absolutePositionSeconds: number) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -5204,6 +5245,11 @@ function WebviewPlayer({
   // name when it has none), which is what the restore path matches on.
   // Undefined until the viewer chooses, so a saved choice is left alone.
   const subtitleChoiceRef = useRef<string | undefined>(undefined);
+  const firstSubtitleShownRef = useRef(false);
+  const subtitleHandoffRef = useRef(() => ({
+    ...(subtitleChoiceRef.current === undefined ? {} : { subtitlePreference: subtitleChoiceRef.current }),
+    ...(firstSubtitleShownRef.current ? { subtitleIsFirst: true as const } : {}),
+  }));
   const captionControllerRef = useRef<{
     refresh: () => void;
     selectEmbedded: (id: string | null) => void;
@@ -5227,6 +5273,8 @@ function WebviewPlayer({
     // outranks the per-title preference loaded when the player opened.
     const handoffSubtitle = sourceSwitchStateRef.current?.subtitlePreference;
     if (handoffSubtitle !== undefined) subtitleChoiceRef.current = handoffSubtitle;
+    const handoffShowedFirst = sourceSwitchStateRef.current?.subtitleIsFirst === true;
+    firstSubtitleShownRef.current = handoffShowedFirst;
     const list = video.textTracks;
     let active = true;
     let updating = false;
@@ -5259,10 +5307,8 @@ function WebviewPlayer({
       (track) => track.kind === "subtitles" || track.kind === "captions",
     );
     const label = (name: string, language: string) => {
-      const friendly = name.trim();
-      return /^subtitle[_ -]?\d+$/i.test(friendly)
-        ? "Embedded subtitles"
-        : audioTrackLabel(friendly, language, "Embedded subtitles");
+      // The generic name says nothing the language does not say better.
+      return audioTrackLabel(isFirstSubtitle(name) ? "" : name, language, FIRST_SUBTITLE);
     };
     const inventory = (): Choice[] => {
       const hlsChoices = (hlsRef.current?.subtitleTracks ?? []).map((track, index) => ({
@@ -5326,14 +5372,16 @@ function WebviewPlayer({
             findPreferredLanguageMatch(language, choices, (choice) => choice.name);
           // A track with no language (Server Optimized subtitles) was saved by
           // its name. Older servers name it "subtitle_0" and newer ones
-          // "Embedded subtitles", so either saved name finds either track.
-          const generic = (name: string) =>
-            /^subtitle[_ -]?\d+$/i.test(name.trim()) || name.trim() === "Embedded subtitles";
-          const rememberedMatch = remembered === "no" || remembered == null
+          // "Embedded subtitles", so either saved name finds either track. It is
+          // the file's first track, which the original file calls "English".
+          const rememberedAsFirst = remembered != null && isFirstSubtitle(remembered);
+          const rememberedMatch = remembered === "no"
             ? null
-            : matchLanguage(remembered) ??
-              choices.find((choice) => choice.name.trim() === remembered) ??
-              (generic(remembered) ? choices.find((choice) => generic(choice.name)) : undefined) ??
+            : (remembered == null ? null : matchLanguage(remembered) ??
+                choices.find((choice) => choice.name.trim() === remembered)) ??
+              (rememberedAsFirst || handoffShowedFirst
+                ? choices.find((choice) => isFirstSubtitle(choice.name)) : undefined) ??
+              (rememberedAsFirst && hlsRef.current == null ? choices[0] : undefined) ??
               null;
           const preferredMatch = preferences?.defaultSubtitleBehavior === "preferred"
             ? matchLanguage(preferences.defaultSubtitleLanguage) : null;
@@ -5373,6 +5421,10 @@ function WebviewPlayer({
             !textTracks().some((track) => ownedTrack(track) == null &&
               track.label === choice.name && track.language === choice.language),
           );
+        if (!preferencePending || selected != null) {
+          firstSubtitleShownRef.current = selected != null &&
+            (selected === choices[0] || isFirstSubtitle(selected.name));
+        }
         const next = {
           tracks: choices.map(({ id, label }) => ({ id, label })),
           activeTrackId: selected?.id ?? null,
@@ -7446,6 +7498,11 @@ function WebviewPlayer({
   }, [sourceIdentity, url]);
 
   useEffect(() => {
+    const video = videoRef.current;
+    return video == null ? undefined : watchEmptyStart(video);
+  }, [sourceIdentity, url]);
+
+  useEffect(() => {
     if (suspended || startupReadyRef.current) return;
     const timeoutMs = webviewStartupTimeout(engine, url);
     let active = true;
@@ -8129,7 +8186,7 @@ function WebviewPlayer({
     audioPreference: audioPreferenceRef.current.id != null || audioPreferenceRef.current.language != null
       ? { ...audioPreferenceRef.current }
       : null,
-    ...(subtitleChoiceRef.current === undefined ? {} : { subtitlePreference: subtitleChoiceRef.current }),
+    ...subtitleHandoffRef.current(),
   });
   const captureRecoverySnapshot = (video: HTMLVideoElement): WebviewRecoverySnapshot => {
     const pending = pendingRecoverySeekFor(video);
@@ -8742,6 +8799,7 @@ function WebviewPlayer({
       volume: video?.volume ?? volume,
       muted: video?.muted ?? muted,
       playbackRate: video?.playbackRate ?? playbackRate,
+      ...subtitleHandoffRef.current(),
     };
   }, [muted, paused, playbackRate, sourceIdentity, volume]);
 
@@ -9214,6 +9272,9 @@ function WebviewPlayer({
     }
   };
 
+  // The server may need a while for another language, and the film goes on in
+  // the old one meanwhile. Say so where the choice was made.
+  const [audioRequest, setAudioRequest] = useState<{ label: string; pending: boolean } | null>(null);
   const changeServerAudioTrack = (next: number) => {
     retireNativeAudioBinding();
     const selected = serverAudioTracks.find((track) => track.index === next) ?? null;
@@ -9224,6 +9285,8 @@ function WebviewPlayer({
       language: selected.language,
       label: selected.logicalLabel,
     };
+    const asked = { label: selected.label, pending: true };
+    setAudioRequest(asked);
     void onSelectServerOptimized(
       quality,
       absolutePlaybackPosition(),
@@ -9232,7 +9295,7 @@ function WebviewPlayer({
       preference,
       "follow-current",
       true,
-    );
+    ).finally(() => setAudioRequest((current) => current === asked ? { ...asked, pending: false } : current));
   };
 
   const matchedRetainedServerAudio = useMemo(
@@ -10158,6 +10221,12 @@ function WebviewPlayer({
                   ))}
                 </div>
               )}
+              {audioRequest?.pending === true && (
+                <p className="player-options-status" role="status">Getting {audioRequest.label} ready…</p>
+              )}
+              {touchAudioSheet && audioRequest?.pending === false && serverOptimizationError != null && (
+                <p className="player-options-status" role="alert">{serverOptimizationError}</p>
+              )}
               {audioInventoryPending ? (
                 <p className="player-options-status" role="status">
                   Loading audio tracks…
@@ -10273,7 +10342,7 @@ function WebviewPlayer({
                     type="button"
                     className={`chip${!automaticQualityIntent && activeServerOptimizedQuality == null ? " is-active" : ""}`}
                     aria-pressed={!automaticQualityIntent && activeServerOptimizedQuality == null}
-                    disabled={serverOptimizationPending && !automaticQualityReductionPending}
+                    disabled={originalNeedsServer || (serverOptimizationPending && !automaticQualityReductionPending)}
                     onClick={selectDeviceOriginal}
                   >
                     Device Original
@@ -10295,7 +10364,9 @@ function WebviewPlayer({
                   ))}
                 </div>
                 <small className="t-secondary">
-                  Server Optimized reduces data use and needs server processing. Device Original keeps the source quality.
+                  {originalNeedsServer
+                    ? "This device may not play the original file, so the server converts it."
+                    : "Server Optimized reduces data use and needs server processing. Device Original keeps the source quality."}
                 </small>
                 {automaticReductionLimitation != null && (
                   <p className="player-options-status" role="status">{automaticReductionLimitation}</p>
@@ -10308,7 +10379,7 @@ function WebviewPlayer({
                     Auto is using {automaticReductionQuality} to help with repeated buffering.
                   </p>
                 )}
-                {serverOptimizationPending && (
+                {serverOptimizationPending && audioRequest?.pending !== true && (
                   <p className="player-options-status" role="status">Preparing optimized playback while the current stream continues…</p>
                 )}
                 {serverOptimizationError != null && (

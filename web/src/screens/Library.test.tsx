@@ -10,7 +10,7 @@
 // stubs so we assert on item lists without MediaCard's image plumbing).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MediaPreview } from "../models/media";
 import type {
@@ -384,6 +384,10 @@ describe("Library - requested rail (Server Mode)", () => {
     render(<Library />);
     await screen.findByText("Your library is empty");
     expect(screen.queryByTestId("rail")).not.toBeInTheDocument();
+
+    listRequested.mockResolvedValue({ items: [{ preview: preview("m9", "Ronin") }] });
+    act(() => void window.dispatchEvent(new Event("yawf:server-returned")));
+    expect(await screen.findByTestId("rail")).toHaveTextContent("Ronin");
   });
 });
 
@@ -432,6 +436,18 @@ describe("Library - folder management", () => {
     await waitFor(() =>
       expect(createFolderFn).toHaveBeenCalledWith("Comedy", "favorites", null),
     );
+  });
+
+  it("keeps the typed name when the folder could not be made", async () => {
+    withEntries();
+    createFolderFn.mockRejectedValueOnce(new Error("offline"));
+    render(<Library />);
+    await screen.findByText("card:Heat");
+    await userEvent.click(screen.getByRole("button", { name: /new folder/i }));
+    await userEvent.type(screen.getByPlaceholderText("Folder name"), "Comedy");
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+    await screen.findByText("offline");
+    expect(screen.getByPlaceholderText("Folder name")).toHaveValue("Comedy");
   });
 
   it("renames the selected folder", async () => {

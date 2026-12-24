@@ -10,7 +10,7 @@
 // on the `ready` prop and item title without the real image plumbing.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MediaPreview } from "../models/media";
 import type {
@@ -545,6 +545,13 @@ describe("Watchlist - Trakt pull", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByText("storage offline")).toBeInTheDocument();
+    // What you typed is still there, and the message goes when the server is back.
+    expect(screen.getByLabelText("New watchlist folder name")).toHaveValue("New Folder");
+    act(() => void window.dispatchEvent(new Event("yawf:server-returned")));
+    await waitFor(() => expect(screen.queryByText("storage offline")).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(createWatchlistFolder).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByLabelText("New watchlist folder name")).toBeNull());
   });
 });
 

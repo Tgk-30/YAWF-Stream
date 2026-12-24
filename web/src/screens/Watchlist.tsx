@@ -17,6 +17,7 @@ import { getStore } from "../storage";
 import { useIsKidProfile } from "../lib/ServerSessionContext";
 import { isServerMode } from "../lib/serverMode";
 import { useWatchedIds } from "../data/useWatchedIds";
+import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import {
   collectTraktWatchlistPushCandidates,
   resolveTraktWatchlistPull,
@@ -135,20 +136,27 @@ export function Watchlist() {
     );
   }, []);
 
-  useEffect(() => {
-    void reloadOrganization().catch((err) => {
-      setOrganizationError(err instanceof Error ? err.message : String(err));
-    });
-  }, [reloadOrganization, watchlist]);
+  // Both read the folders again: a message that no longer holds goes away too.
+  const readOrganization = useCallback(() => {
+    reloadOrganization().then(
+      () => setOrganizationError(null),
+      (err) => setOrganizationError(err instanceof Error ? err.message : String(err)),
+    );
+  }, [reloadOrganization]);
+  useEffect(readOrganization, [readOrganization, watchlist]);
+  useRetryWhenServerReturns(organizationError != null, readOrganization);
 
-  async function runOrganizationWrite(work: () => Promise<void>) {
+  /** False when it failed: the field you typed in then stays open. */
+  async function runOrganizationWrite(work: () => Promise<void>): Promise<boolean> {
     setBusy(true);
     try {
       await work();
       await reloadOrganization();
       setOrganizationError(null);
+      return true;
     } catch (err) {
       setOrganizationError(err instanceof Error ? err.message : String(err));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -157,10 +165,11 @@ export function Watchlist() {
   async function createFolder() {
     const name = newFolderName.trim();
     if (name.length === 0) return;
-    await runOrganizationWrite(async () => {
+    const made = await runOrganizationWrite(async () => {
       const folder = await getStore().createWatchlistFolder(name);
       setSelectedFolder(folder.id);
     });
+    if (!made) return;
     setNewFolderName("");
     setCreating(false);
   }
@@ -169,15 +178,15 @@ export function Watchlist() {
 
   async function renameFolder() {
     if (selectedFolderRecord == null || renameName.trim().length === 0) return;
-    await runOrganizationWrite(() =>
+    if (!(await runOrganizationWrite(() =>
       getStore().renameWatchlistFolder(selectedFolderRecord.id, renameName.trim()),
-    );
+    ))) return;
     setRenaming(false);
   }
 
   async function deleteFolder() {
     if (selectedFolderRecord == null) return;
-    await runOrganizationWrite(() => getStore().deleteWatchlistFolder(selectedFolderRecord.id));
+    if (!(await runOrganizationWrite(() => getStore().deleteWatchlistFolder(selectedFolderRecord.id)))) return;
     setSelectedFolder(ALL);
     setConfirmDelete(false);
   }
