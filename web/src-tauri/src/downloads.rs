@@ -1422,8 +1422,10 @@ mod tests {
 
     #[test]
     fn native_file_commands_reject_relative_and_parent_paths() {
+        // Only a path with a drive or a share is absolute on Windows.
+        let root = if cfg!(windows) { "C:/tmp" } else { "/tmp" };
         assert!(validate_confined_path("relative/movie.mkv", "path").is_err());
-        assert!(validate_confined_path("/tmp/../private/movie.mkv", "path").is_err());
-        assert!(validate_confined_path("/tmp/movie.mkv", "path").is_ok());
+        assert!(validate_confined_path(&format!("{root}/../movie.mkv"), "path").is_err());
+        assert!(validate_confined_path(&format!("{root}/movie.mkv"), "path").is_ok());
     }
 }
