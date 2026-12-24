@@ -114,6 +114,11 @@ export function InfoTip({
         aria-label={label}
         aria-describedby={open ? tooltipId : undefined}
         onFocus={() => setOpen(true)}
+        // Safari and assistive technology press a button without focusing it.
+        onClick={(event) => {
+          event.currentTarget.focus();
+          setOpen(true);
+        }}
         onBlur={close}
         onMouseEnter={() => {
           clearCloseTimer();

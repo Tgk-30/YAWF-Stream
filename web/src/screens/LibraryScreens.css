@@ -186,10 +186,10 @@
 }
 .btn-danger-ghost {
   color: var(--danger, #e5484d);
-  border-color: color-mix(in srgb, var(--danger, #e5484d) 40%, transparent);
+  border-color: rgba(var(--danger-rgb), 0.4);
 }
 .btn-danger-ghost:hover {
-  background: color-mix(in srgb, var(--danger, #e5484d) 14%, transparent);
+  background: rgba(var(--danger-rgb), 0.14);
 }
 
 .lib-folder-add {

@@ -53,7 +53,7 @@ describe("TV header clearance", () => {
 
   it("keeps the Watchlist dialog opaque and its TV icon controls square", () => {
     const dialog = rule('html[data-tv-mode="true"] .wli-dialog.glass-hero');
-    expect(dialog).toContain("max-height: calc(100dvh - var(--sp-xl) - var(--sp-xl));");
+    expect(dialog).toContain("max-height: calc(var(--screen-height) - var(--sp-xl) - var(--sp-xl));");
     expect(dialog).toContain("overflow-y: auto;");
     expect(dialog).toContain("background: var(--bg-2);");
     expect(dialog).toContain("backdrop-filter: none;");
@@ -67,7 +67,7 @@ describe("TV header clearance", () => {
   it("keeps the TV profile presets focusable inside the viewport", () => {
     const popover = rule('html[data-tv-mode="true"] .profile-menu-pop');
     expect(popover).toContain("width: min(20rem, calc(100vw - var(--sp-xl) - var(--sp-xl)));");
-    expect(popover).toContain("max-height: calc(100dvh - 3.25rem - var(--sp-xl) - var(--sp-xl));");
+    expect(popover).toContain("max-height: calc(var(--screen-height) - 3.25rem - var(--sp-xl) - var(--sp-xl));");
     expect(popover).toContain("overflow-y: auto;");
 
     const grid = rule('html[data-tv-mode="true"] .profile-menu-presets-grid');

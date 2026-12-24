@@ -159,13 +159,7 @@
 
 .webview-player .player-pause-content {
   max-height: calc(
-    100vh
-    - var(--player-compact-osd-reserve)
-    - calc(10px * var(--density-scale))
-    - max(calc(76px * var(--density-scale)), calc(var(--safe-area-top) + 52px))
-  );
-  max-height: calc(
-    100dvh
+    var(--screen-height)
     - var(--player-compact-osd-reserve)
     - calc(10px * var(--density-scale))
     - max(calc(76px * var(--density-scale)), calc(var(--safe-area-top) + 52px))
@@ -178,13 +172,7 @@
 
 .embed-player .player-pause-content {
   max-height: calc(
-    100vh
-    - var(--player-native-osd-reserve)
-    - calc(10px * var(--density-scale))
-    - max(calc(76px * var(--density-scale)), calc(var(--safe-area-top) + 52px))
-  );
-  max-height: calc(
-    100dvh
+    var(--screen-height)
     - var(--player-native-osd-reserve)
     - calc(10px * var(--density-scale))
     - max(calc(76px * var(--density-scale)), calc(var(--safe-area-top) + 52px))
@@ -225,13 +213,7 @@
 
   .webview-player .player-pause-content {
     max-height: calc(
-      100vh
-      - var(--player-compact-osd-reserve)
-      - calc(10px * var(--density-scale))
-      - max(calc(72px * var(--density-scale)), calc(var(--safe-area-top) + 54px))
-    );
-    max-height: calc(
-      100dvh
+      var(--screen-height)
       - var(--player-compact-osd-reserve)
       - calc(10px * var(--density-scale))
       - max(calc(72px * var(--density-scale)), calc(var(--safe-area-top) + 54px))

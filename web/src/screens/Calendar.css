@@ -494,6 +494,7 @@
   top: var(--sp-lg);
   display: flex;
   min-height: 360px;
+  max-height: calc(100vh - 72px);
   max-height: calc(100dvh - 72px);
   flex-direction: column;
   gap: var(--sp-md);

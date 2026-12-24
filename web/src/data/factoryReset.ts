@@ -27,18 +27,22 @@ async function bestEffortServerSignOut(): Promise<void> {
   const serverURL = configuredServerURL();
   if (serverURL == null) return;
   const csrf = readCsrfToken();
+  // A server that accepts the connection but never responds must degrade to
+  // the same best-effort path as an offline one, or the whole reset stalls
+  // here before anything is wiped. Android 11 has no AbortSignal.timeout.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
     await fetch(`${serverURL}/api/auth/logout`, {
       method: "POST",
       credentials: "include",
       headers: csrf == null ? {} : { "x-csrf-token": csrf },
-      // A server that accepts the connection but never responds must degrade
-      // to the same best-effort path as an offline one, or the whole reset
-      // stalls here before anything is wiped.
-      signal: AbortSignal.timeout(5000),
+      signal: controller.signal,
     });
   } catch {
     // Reset is still useful while the configured server is offline.
+  } finally {
+    clearTimeout(timer);
   }
   clearServerSession();
 }

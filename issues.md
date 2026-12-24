@@ -3049,6 +3049,8 @@ Design observations rather than defects; each works as built.
   same screen, and the film is under Continue Watching. After three crashes in a
   minute it stops trying.
 - **Not fixed:** the crash itself. That needs a newer decoder from Ubuntu.
+- **Seen again:** once in five walks on 2026-12-24, at the start of a film. The app
+  came back by itself. No crash record was kept, so the cause is assumed, not proven.
 - **Verified:** a new test. In the Linux app the page was killed four times. It came
   back within seconds the first three times.
 
@@ -4005,8 +4007,196 @@ Design observations rather than defects; each works as built.
 - **Verified:** in the Mac app, before and after: single and quick repeated changes of
   size, and every aspect ratio, all while paused.
 
-## 335. The Mac and Linux player showed the aspect ratio as "1.333333" (fixed)
+## 335. The Mac player showed the aspect ratio as "1.333333" (fixed)
 
-- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`. Windows uses the same player.
+  Linux and phones use the web player, which has no such row.
 - **Fix:** the row says 4:3, like the button you press.
 - **Verified:** test extended, and seen in the Mac app.
+
+## 336. On phones, the details window covered part of Details and Close (fixed)
+
+- **Where:** `web/src/components/player/PlayerInfoPopover.css`.
+- **What happened:** open a film and tap Details. The window that opens is meant to
+  start below the two buttons. On the Android phone it hid their lowest 10 points.
+  On an iPhone with a notch it would hide them completely. Found in the phone app.
+- **Cause:** the buttons move down for the status bar, the window didn't.
+- **Fix:** the window moves down with them.
+- **Verified:** a new test for seven status bar heights, and seen in the phone app
+  and with an iPhone's notch and an iPad's status bar in the browser.
+
+## 337. On Android phones, the menus in a film could come out half drawn (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`, `web/src/components/VideoPlayer.css`.
+- **What happened:** turn the phone sideways and back during a film, then open its
+  settings. Headings, a quality button and the whole lower part could be missing until
+  the menu was closed. Found on the Android 11 test phone.
+- **Cause:** the pages under the film kept their drawing memory although nobody can
+  see them: about 420 MB together, more than Android gives the app. Android then says
+  "tile memory limits exceeded, some content may not draw" and leaves parts out.
+- **Fix:** once the film has faded in, the pages under it are no longer drawn. The
+  Mac app always did this for its own player. About 150 MB is left in use.
+- **Known cost:** on the test phone the page needs about 0.2 seconds longer to come
+  back when the film closes. It comes back complete.
+- **Verified:** a new test. On the phone, the same steps three times: every menu
+  complete and no warning. With the change switched off, the fault was back.
+
+## 338. On older Android, seven windows had no height limit (fixed)
+
+- **Where:** `PlayerInfoPopover.css`, `PlayerPauseOverlay.css` (three times),
+  `Settings.css`, `TVMode.css` (twice); new `--screen-height` in `theme.css`.
+- **What happened:** these windows are meant to stay as tall as the screen allows and
+  scroll. On older Android, like the test phone's Android 11, they had no limit. On a
+  small phone with large text the end of the film's details lay below the screen.
+  Found when a layout check looked at the same rule.
+- **Cause:** the limit used a newer unit (dvh) next to one of our own values. An older
+  Android drops the whole rule then, including the older one written above it.
+- **Fix:** one shared screen height that uses the newer unit only where it's known.
+- **Verified:** a new layout check that fails on the old rules. On the Android 11 test
+  phone, set to a small screen and the largest text, the details window and the erase
+  window end above the bottom edge and scroll to their last line. With the old rule the
+  details window ran 45 points off the screen.
+
+## 339. On the TV, the profile menu couldn't be used with the remote (fixed)
+
+- **Where:** `web/src/components/ProfileMenu.tsx`, `web/src/components/ProfileMenu.css`.
+- **What happened:** open the profile menu on the TV's Watchlist and press Down. The
+  remote went to the Import button behind the menu instead of the menu's own buttons,
+  and the menu stayed open over the page. The round remove buttons of the titles also
+  lay on top of the menu. On tablets they did too. Phones were fine.
+- **Fix:** on the TV the remote only moves through the menu while it's open, and Back
+  closes it. Elsewhere it closes when the Tab key leaves it. The open menu lies above
+  the titles.
+- **Verified:** two new tests. On the TV emulator the remote reaches every button, up
+  and down, and Back returns to the profile button. In the browser at tablet size
+  nothing lies over the menu, and Tab walks through it.
+
+## 340. In Safari, the film's details said it was waiting for media (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** open Player details during a converted film on an iPhone or iPad.
+  The Source line said "Waiting for media" although the film was playing.
+- **Cause:** YAWF Stream asked for the picture size once, when the film was announced.
+  Safari learns the size a moment later and says so with its own signal.
+- **Fix:** YAWF Stream listens to that signal too.
+- **Verified:** a new test that fails without the fix. Seen in Safari's engine on this
+  Mac at iPhone and iPad size.
+
+## 341. In Safari, the moving background of the sign-in page stood still (fixed)
+
+- **Where:** `server/src/app.ts`, `web/public/sw.js`.
+- **What happened:** the sign-in page and the first setup pages have a slowly moving
+  background. On iPhone, iPad and in Safari on a Mac it never moved.
+- **Cause:** Safari only plays a video if the server can send it in parts. The server
+  always sent the whole file. The app's offline helper also dropped the part of the
+  request that asks for a piece.
+- **Fix:** the server sends its videos in parts when asked, and the offline helper
+  leaves videos alone. Films always worked, they are sent in another way.
+- **Verified:** new tests for both. In Safari's engine on this Mac the background moves
+  and repeats. Chrome and Firefox get it in parts too, also with the offline helper.
+  Not seen in the real Safari, which has the helper; its engine here runs without it.
+
+## 342. With the server off, the installed web app looked like a brand-new one (fixed)
+
+- **Where:** `web/public/sw.js`, `web/src/components/ServerModeGate.tsx`.
+- **What happened:** open the web app while the server is off or the device is offline.
+  Instead of saying so, it showed "Welcome to YAWF Stream" and asked for keys, as if
+  everything were gone. With a proxy in front of the server, only the proxy's bare
+  error page appeared. Nothing was lost: with the server back, all was there again.
+- **Cause:** a small file tells the page that it belongs to a server. The offline
+  helper kept the page but not that file.
+- **Fix:** it keeps the last copy of both and uses them when the server can't be
+  reached or a proxy reports an error. The page that already existed for this now
+  appears: "Server unavailable" or "Device offline", with Retry. It said "Failed to
+  fetch" there; now it says that the server could not be reached.
+- **Verified:** new tests. In Chrome at desktop and phone size: server off, a proxy
+  error and no network; each said so, and Retry brought the signed-in app back. In
+  Firefox without a network. In the Android app on the Android 11 test phone.
+
+## 343. In a small window on a computer, the film showed no time and no speed (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.css`.
+- **What happened:** make the browser window narrower than 561 points and play a film
+  with the mouse. The time and the speed list were missing. Phones have their own
+  buttons and always showed both.
+- **Fix:** both stand beside the play buttons, where there is room.
+- **Verified:** in Chrome from 320 to 561 points wide, for a film, an episode and a film
+  of over two hours: nothing overlaps, and the speed can be changed.
+
+## 344. In the Linux app, the welcome pages had no moving background (fixed)
+
+- **Where:** `web/src/components/AmbientVideo.tsx`.
+- **What happened:** the first welcome pages have a moving background like the sign-in
+  page (341). In the Linux app they were plain dark.
+- **Cause:** the app's built-in pages have an address of their own, and Linux's video
+  part can't read a video from there.
+- **Fix:** when a background can't be played from its address, the app loads the file
+  itself and plays that, two seconds later so that a slow computer draws the page
+  first. It tries once; without it, the page stays dark as before.
+- **Verified:** a new test. In the Linux app the background moves on the welcome pages.
+
+## 345. On Android, holding a button opened a Copy and Share menu (fixed)
+
+- **Where:** `web/src/theme/theme.css`.
+- **What happened:** press a button a little too long, or while the phone is slow. Its
+  label was selected and Android's "Copy, Share, Select all" menu appeared over it.
+- **Fix:** the text on buttons can't be selected any more. Other text still can.
+- **Verified:** a new test. On the Android 11 test phone, holding "See all" and
+  "Watchlist" selects nothing, and a normal tap still opens them.
+
+## 346. On Android 11, some colours were missing and pages showed through (fixed)
+
+- **Where:** eight stylesheets, seen first in `web/src/screens/Browse.css`.
+- **What happened:** open a "See all" list on a phone whose browser part was never
+  updated. The page behind it showed through, so the years and ratings were hard to
+  read. The help bubbles, the bar under "Erase all data", the header picture and the
+  red outlines of the Delete buttons lost their colour the same way.
+- **Cause:** ten colours were mixed with a function that this older browser does not
+  know, and it then drops the whole colour.
+- **Fix:** plain colours that every supported browser knows. The list page is now
+  solid instead of nearly solid. The other panels look the same as before.
+- **Verified:** the test phone's own browser was asked about all 2,356 style rules in
+  the app; what is left has a fallback or is decoration. A new test keeps the function
+  out. Looked at on the phone, and in Chrome in three themes at desktop and phone size.
+
+## 347. On Android 11, "Erase all data" did not sign out of the server (fixed)
+
+- **Where:** `web/src/data/factoryReset.ts`.
+- **What happened:** the reset first signs out of the connected server. On the same
+  older browser this step failed without a word, and the server kept the sign-in. The
+  data on the phone was erased as it should be.
+- **Fix:** the time limit for that step is made in a way every supported browser knows.
+- **Verified:** two new tests, one without the missing function and one with a server
+  that never answers. Both fail with the old code.
+
+## 348. On a TV with an older browser part, the arrow keys failed (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** each arrow key used a function that browsers from before July 2021
+  do not have, so the step to the next button failed. Found by reading the built app,
+  not by seeing it on a TV.
+- **Fix:** the same step without that function. The built app has no other call to a
+  function that the oldest supported browser lacks.
+- **Verified:** on the test phone, whose browser is that old, the arrow keys move
+  through the TV pages. Not seen on a real older TV.
+
+## 349. On phones, the help bubbles had a thick empty strip (fixed)
+
+- **Where:** `web/src/components/InfoTip.css`.
+- **What happened:** the bubble behind an "i" button had empty space above and below its
+  text, as tall as the phone's status and navigation bars.
+- **Fix:** the bubble no longer adds the height of those bars.
+- **Verified:** on the Android 11 test phone.
+
+## 350. In Safari and the Mac app, pressing an "i" button did nothing (fixed)
+
+- **Where:** `web/src/components/InfoTip.tsx`.
+- **What happened:** the help bubble opened when the pointer rested on the "i" or the
+  Tab key reached it. Safari does not move to a button that is pressed, so a press by a
+  screen reader or another helper program opened nothing. On an iPhone or iPad the
+  bubble could stay open after a tap elsewhere.
+- **Fix:** a press opens the bubble and moves to the button, so leaving it closes the
+  bubble.
+- **Verified:** a new test. In the Mac app, pressing the button through the Mac's
+  accessibility interface opens the bubble. The iPhone case follows from the same
+  cause and was not seen on a device.

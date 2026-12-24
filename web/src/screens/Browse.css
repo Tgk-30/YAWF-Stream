@@ -15,12 +15,7 @@
   inset: 0 0 0 var(--nav-safe-left, 96px);
   z-index: 0;
   pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--bg-1) 90%, transparent),
-    color-mix(in srgb, var(--bg-1) 96%, transparent)
-  );
-  backdrop-filter: blur(20px) saturate(1.2);
+  background: var(--bg-1);
 }
 .browse.has-filters-open {
   z-index: 42;

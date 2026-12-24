@@ -93,6 +93,9 @@
   --safe-area-right: max(env(safe-area-inset-right, 0px), var(--native-safe-area-right));
   --safe-area-bottom: max(env(safe-area-inset-bottom, 0px), var(--native-safe-area-bottom));
   --safe-area-left: max(env(safe-area-inset-left, 0px), var(--native-safe-area-left));
+  /* For sums with other tokens. An older WebView doesn't know dvh and drops a
+     whole rule that mixes it with var(), the 100vh written before it included. */
+  --screen-height: 100vh;
 
   /* ---- Elevation / shadow ramp (neutral depth; accent glows stay bespoke) ---- */
   --shadow-sm: 0 3px 7px rgba(0, 0, 0, 0.1);
@@ -131,6 +134,12 @@
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --screen-height: 100dvh;
+  }
 }
 
 :root[data-density="compact"] {
@@ -623,6 +632,12 @@
 :where(button, input, select, textarea) {
   font-family: inherit;
   font-size: var(--fs-meta);
+}
+
+/* On Android, holding a button a little too long selected its label and
+   opened the Copy and Share menu. */
+:where(button, summary, [role="button"]) {
+  user-select: none;
 }
 
 /* Safari on iPhone and iPad zooms the page into any text box whose text is

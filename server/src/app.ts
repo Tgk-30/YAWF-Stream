@@ -1550,6 +1550,21 @@ function registerStaticApp(app: FastifyInstance, config: ServerConfig): void {
     } else {
       reply.header("cache-control", "no-cache");
     }
+    if (ext === ".mp4") {
+      // Safari only plays a video when the server can send it in parts.
+      const { size } = statSync(file);
+      const range = singleByteRange(request.headers.range, size);
+      reply.header("accept-ranges", "bytes");
+      if (range == null) {
+        reply.header("content-range", `bytes */${size}`);
+        return reply.status(416).send();
+      }
+      reply.status(range.status).header("content-length", String(range.end - range.start + 1));
+      if (range.status === 206) {
+        reply.header("content-range", `bytes ${range.start}-${range.end}/${size}`);
+      }
+      return reply.send(createReadStream(file, { start: range.start, end: range.end }));
+    }
     return reply.send(createReadStream(file));
   });
 }

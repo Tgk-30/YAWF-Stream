@@ -1241,12 +1241,8 @@ describe("EmbeddedPlayer playback controls", () => {
       /--player-native-osd-reserve:\s*calc\([\s\S]*52px[\s\S]*\+ 24px[\s\S]*\+ calc\(12px[\s\S]*\+ 60px[\s\S]*var\(--safe-area-bottom\)/,
     );
     expect(nativePause).toBeDefined();
-    expect(nativePause?.match(/max-height:/g)).toHaveLength(2);
     expect(nativePause).toMatch(
-      /max-height:\s*calc\(\s*100vh[\s\S]*var\(--player-native-osd-reserve\)/,
-    );
-    expect(nativePause).toMatch(
-      /max-height:\s*calc\(\s*100dvh[\s\S]*var\(--player-native-osd-reserve\)/,
+      /max-height:\s*calc\(\s*var\(--screen-height\)[\s\S]*var\(--player-native-osd-reserve\)/,
     );
     expect(nativePause).toMatch(
       /margin-bottom:\s*calc\(\s*var\(--player-native-osd-reserve\)\s*\+ calc\(10px \* var\(--density-scale\)\)/,

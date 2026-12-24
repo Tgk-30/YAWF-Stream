@@ -5,12 +5,15 @@
 //    offline-safe; the hash in the filename guarantees freshness).
 //  - Stable resources such as icons: network-first so a release can replace
 //    bytes without changing a public URL.
-//  - Navigations: network-first, falling back to the cached shell when offline.
-//  - Everything else same-origin: network-first with runtime caching.
-//  - NEVER touch the API or the stream proxy, or the server-mode shim.
+//  - Navigations and everything else same-origin: network-first, falling back to
+//    the last stored copy when the server can't be reached. That includes
+//    /server-mode.js: without it a server's app would start like a new, empty one
+//    instead of saying that the server is away.
+//  - NEVER touch the API, the stream proxy, or videos.
 const CACHE_NAME = "yawf-stream-shell-v4";
 const SHELL_ASSETS = [
   "/",
+  "/server-mode.js",
   "/manifest.webmanifest",
   "/icons/icon-128.png",
   "/icons/icon-192.png",
@@ -75,7 +78,9 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
   if (url.pathname.startsWith("/stream/")) return;
-  if (url.pathname === "/server-mode.js") return;
+  // Safari plays a video only in parts, and a request sent from here would lose
+  // the header that asks for one.
+  if (request.destination === "video" || request.headers.has("range")) return;
   // The native Android TV app owns its startup retry and offline screen. Let
   // its first document load straight from the network; browsers keep the
   // offline shell and the TV still reuses the cached hashed assets.
@@ -96,26 +101,13 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navigations → network-first, fall back to the cached shell offline.
-  if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request, { cache: "no-cache" })
-        .then((response) => {
-          cachePut(request, response);
-          return response;
-        })
-        .catch(() => caches.match(request).then((cached) => cached ?? caches.match("/"))),
-    );
-    return;
-  }
-
-  // Everything else same-origin → network-first with runtime caching.
+  // The server is just as unreachable when a proxy in front of it says so.
+  const stored = () => caches.match(request).then((cached) => cached ?? caches.match("/"));
   event.respondWith(
-    fetch(request, { cache: "no-cache" })
-      .then((response) => {
-        cachePut(request, response);
-        return response;
-      })
-      .catch(() => caches.match(request).then((cached) => cached ?? caches.match("/"))),
+    fetch(request, { cache: "no-cache" }).then((response) => {
+      if (response.status >= 500) return stored().then((cached) => cached ?? response);
+      cachePut(request, response);
+      return response;
+    }, stored),
   );
 });

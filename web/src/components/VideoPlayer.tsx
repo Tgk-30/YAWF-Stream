@@ -2312,6 +2312,19 @@ export function VideoPlayer({
     focusChromeControl(origin.element);
   }, [detailsSection, focusChromeControl, playbackOwner, playerDialogRef]);
 
+  // The pages under a film keep their share of drawing memory although nobody
+  // sees them. On a phone that left too little for the film's own menus, which
+  // came out half drawn. Waits for the fade-in, or the page would vanish first.
+  // A layout effect, so the page is back before focus returns to it.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const timer = window.setTimeout(() => root.classList.add("film-covers-page"), 400);
+    return () => {
+      window.clearTimeout(timer);
+      root.classList.remove("film-covers-page");
+    };
+  }, []);
+
   useEffect(() => {
     recordDiagnostic("player", "session.started", "info", requestedEngine);
     const unregister = registerPlayerMount();
@@ -6954,6 +6967,15 @@ function WebviewPlayer({
         // Not seekable yet; a subsequent canplay/durationchange will retry.
       }
     };
+    // Safari announces a converted film before it knows the picture's size, and
+    // sends "resize" once it does. Later ones are only changes of quality.
+    let sourceSizeKnown = false;
+    const reportSourceSize = () => {
+      const { videoWidth: width, videoHeight: height } = video;
+      if (sourceSizeKnown || width <= 0 || height <= 0) return;
+      sourceSizeKnown = true;
+      onSourceSizeRef.current({ width, height });
+    };
     const onLoadedMeta = () => {
       if (!currentMediaEvent(video, HTMLMediaElement.HAVE_METADATA)) return;
       if (Number.isFinite(video.duration)) {
@@ -6961,11 +6983,9 @@ function WebviewPlayer({
         const sourceDuration = video.duration + timelineOffsetRef.current;
         if (sourceDuration > 0) onSourceDurationKnownRef.current?.(sourceDuration);
       }
-      const width = video.videoWidth;
-      const height = video.videoHeight;
-      onSourceSizeRef.current(
-        width > 0 && height > 0 ? { width, height } : null,
-      );
+      sourceSizeKnown = false;
+      onSourceSizeRef.current(null);
+      reportSourceSize();
       applyResume();
       if (clockRef.current != null) {
         const offset = timelineOffsetRef.current;
@@ -7339,6 +7359,7 @@ function WebviewPlayer({
     onPausedChange(handoff?.paused ?? false);
     video.addEventListener("timeupdate", onTimeUpdate);
     video.addEventListener("loadedmetadata", onLoadedMeta);
+    video.addEventListener("resize", reportSourceSize);
     video.addEventListener("loadeddata", applyResume);
     video.addEventListener("durationchange", onDurationChange);
     video.addEventListener("seeked", onSeekedForResume);
@@ -7380,6 +7401,7 @@ function WebviewPlayer({
       pendingHandoffPlaybackIntentRef.current = null;
       video.removeEventListener("timeupdate", onTimeUpdate);
       video.removeEventListener("loadedmetadata", onLoadedMeta);
+      video.removeEventListener("resize", reportSourceSize);
       video.removeEventListener("loadeddata", applyResume);
       video.removeEventListener("durationchange", onDurationChange);
       video.removeEventListener("seeked", onSeekedForResume);

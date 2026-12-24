@@ -5,12 +5,12 @@ import vm from "node:vm";
 
 const source = await readFile(new URL("../web/public/sw.js", import.meta.url), "utf8");
 
-function loadWorker({ cachedPaths = [], fetchFailurePaths = [] } = {}) {
+function loadWorker({ cachedPaths = [], fetchFailurePaths = [], fetchStatus = 200 } = {}) {
   const handlers = new Map();
   const operations = [];
-  const response = (sourceName) => ({
+  const response = (sourceName, status = 200) => ({
     source: sourceName,
-    status: 200,
+    status,
     type: "basic",
     clone() { return this; },
   });
@@ -49,7 +49,7 @@ function loadWorker({ cachedPaths = [], fetchFailurePaths = [] } = {}) {
       const path = new URL(request.url).pathname;
       operations.push(["fetch", path, options?.cache ?? null]);
       if (failures.has(path)) throw new Error("offline");
-      return response("network");
+      return response("network", fetchStatus);
     },
     self: {
       location: { origin: "https://app.example" },
@@ -70,6 +70,8 @@ async function dispatchFetch(worker, path) {
     request: {
       method: "GET",
       mode: "no-cors",
+      destination: "",
+      headers: new Headers(),
       url: `https://app.example${path}`,
     },
     respondWith(promise) {
@@ -113,6 +115,32 @@ test("uses network-first for stable icons and falls back to their cached bytes",
   ]);
 });
 
+test("opens the server's app when the server can't be reached, not a new one", async () => {
+  const cachedPaths = ["/", "/server-mode.js"];
+  // Off, or a proxy in front of it answering "bad gateway".
+  for (const away of [{ fetchFailurePaths: cachedPaths }, { fetchStatus: 502 }]) {
+    const worker = loadWorker({ cachedPaths, ...away });
+    assert.equal((await navigate(worker, "/")).source, "cache");
+    assert.equal((await dispatchFetch(worker, "/server-mode.js")).source, "cache");
+    assert.equal(worker.operations.some(([kind]) => kind === "cache-put"), false);
+  }
+  // While it can be reached, only its own answer counts.
+  const online = loadWorker({ cachedPaths });
+  assert.equal((await dispatchFetch(online, "/server-mode.js")).source, "network");
+  // With nothing stored, the server's error is shown as it is.
+  const unknown = await dispatchFetch(loadWorker({ fetchStatus: 502 }), "/icons/icon-192.png");
+  assert.equal(unknown.status, 502);
+});
+
+test("stores the start page and its server file while installing", async () => {
+  const worker = loadWorker();
+  await new Promise((resolve) => {
+    worker.handlers.get("install")({ waitUntil: (done) => resolve(done) });
+  });
+  const stored = worker.operations.find(([kind]) => kind === "cache-add-all");
+  assert.ok(stored.includes("/") && stored.includes("/server-mode.js"));
+});
+
 test("activating v4 deletes the older shell caches, including those named before the rename", async () => {
   const worker = loadWorker();
   let activation;
@@ -135,7 +163,7 @@ test("activating v4 deletes the older shell caches, including those named before
 function navigate(worker, pathAndQuery) {
   let handled;
   worker.handlers.get("fetch")({
-    request: { method: "GET", mode: "navigate", url: `https://app.example${pathAndQuery}` },
+    request: { method: "GET", mode: "navigate", destination: "document", headers: new Headers(), url: `https://app.example${pathAndQuery}` },
     respondWith(promise) {
       handled = promise;
     },
@@ -155,6 +183,21 @@ test("leaves only the native TV app's first document to the network", async () =
     const handled = navigate(browser, path);
     assert.ok(handled, `expected ${path} to be handled`);
     assert.equal((await handled).source, "network");
+  }
+});
+
+test("leaves videos to the browser, which asks for them in parts", () => {
+  const url = "https://app.example/videos/aurora.mp4";
+  for (const request of [
+    { destination: "video", headers: new Headers() },
+    { destination: "", headers: new Headers({ range: "bytes=0-1" }) },
+  ]) {
+    const worker = loadWorker();
+    worker.handlers.get("fetch")({
+      request: { method: "GET", mode: "no-cors", url, ...request },
+      respondWith() { assert.fail("the worker must not answer for a video"); },
+    });
+    assert.deepEqual(worker.operations, []);
   }
 });
 

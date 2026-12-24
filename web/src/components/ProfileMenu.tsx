@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store/AppStore";
 import { hasAndroidTVBridge } from "../lib/androidTV";
+import { isTVMode } from "../lib/tvMode";
 import { isServerMode } from "../lib/serverMode";
 import { signOutOfServer } from "../lib/serverApi";
 import { useServerProfiles, useServerSession } from "../lib/ServerSessionContext";
@@ -84,19 +85,33 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
       avatarRef.current?.focus({ preventScroll: true });
     };
     // The scrim covers the page, not the navigation. Picking another page there
-    // left the menu open on top of it.
-    const onClickElsewhere = (event: MouseEvent) => {
+    // left the menu open on top of it. A TV remote or the Tab key can step past
+    // the last button to the page behind, which did the same.
+    const onLeave = (event: Event) => {
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
         setOpen(false);
       }
     };
     // Capture before route shortcuts, but only while this popover is open.
     document.addEventListener("keydown", onEscape, true);
-    document.addEventListener("click", onClickElsewhere, true);
+    document.addEventListener("click", onLeave, true);
+    document.addEventListener("focusin", onLeave, true);
     return () => {
       document.removeEventListener("keydown", onEscape, true);
-      document.removeEventListener("click", onClickElsewhere, true);
+      document.removeEventListener("click", onLeave, true);
+      document.removeEventListener("focusin", onLeave, true);
     };
+  }, [open]);
+
+  // The TV remote moves to whatever lies nearest, and that was a button behind
+  // the menu. Leave it only the menu to walk through; Back closes it.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!open || root == null || !isTVMode()) return;
+    const behind = [...(root.parentElement?.children ?? []), document.querySelector(".nav-rail")]
+      .filter((el): el is Element => el != null && el !== root && !el.hasAttribute("inert"));
+    behind.forEach((el) => el.setAttribute("inert", ""));
+    return () => behind.forEach((el) => el.removeAttribute("inert"));
   }, [open]);
 
   // In Server Mode the signed-in profile's own name and color come from the
@@ -146,7 +161,7 @@ export function ProfileMenu({ onSwitchProfile, showSwitch }: Props) {
   );
 
   return (
-    <div className="profile-menu" ref={rootRef}>
+    <div className={`profile-menu${open ? " is-open" : ""}`} ref={rootRef}>
       <button
         type="button"
         className="profile-menu-avatar"

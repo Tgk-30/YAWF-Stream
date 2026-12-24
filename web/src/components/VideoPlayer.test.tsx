@@ -624,6 +624,35 @@ afterEach(() => {
 // ---- Top-level shell + branch selection -----------------------------------
 
 describe("VideoPlayer shell", () => {
+  it("frees the pages under the film once it has faded in, and brings them back before focus", () => {
+    vi.useFakeTimers();
+    const root = document.documentElement;
+    const trigger = document.createElement("button");
+    document.body.append(trigger);
+    trigger.focus();
+    const view = render(<VideoPlayer url="https://x/movie.mp4" title="Film" onClose={() => {}} />);
+    act(() => { vi.advanceTimersByTime(330); });
+    expect(root).not.toHaveClass("film-covers-page");
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(root).toHaveClass("film-covers-page");
+
+    // A hidden page can't take focus, so it has to be back by then.
+    const hiddenAtFocus: boolean[] = [];
+    trigger.addEventListener("focus", () =>
+      hiddenAtFocus.push(root.classList.contains("film-covers-page")),
+    );
+    view.unmount();
+    expect(hiddenAtFocus).toEqual([false]);
+    trigger.remove();
+    vi.useRealTimers();
+
+    const css = readFileSync("src/components/VideoPlayer.css", "utf8");
+    const rule = css.match(/html\.film-covers-page[^{]*\{\s*visibility: hidden;/)?.[0];
+    for (const part of [".aurora-glow", ".nav-rail", ".app-content", ".episode-streams"]) {
+      expect(rule).toContain(part);
+    }
+  });
+
   it("uses the shared touch player for iOS browsers, Android touch browsers and marked Android app documents", () => {
     deviceKindMock.mockReturnValue("ios");
     const ios = render(
@@ -2103,10 +2132,10 @@ describe("VideoPlayer shell", () => {
       /@media \(min-width: 561px\) and \(max-width: 950px\) and \(max-height: 500px\)\s*\{[\s\S]*?\.webview-player\s*\{[^}]*--player-compact-osd-reserve:\s*calc\([^}]*\+ 44px[^}]*\+ var\(--sp-xs\)[^}]*\+ 44px[^}]*var\(--safe-area-bottom\)/,
     );
     expect(pauseCss).toMatch(
-      /\.webview-player \.player-pause-content\s*\{[^}]*max-height:\s*calc\(\s*100vh[^}]*var\(--player-compact-osd-reserve\)[^}]*max-height:\s*calc\(\s*100dvh[^}]*var\(--player-compact-osd-reserve\)[^}]*margin-bottom:\s*calc\([^}]*var\(--player-compact-osd-reserve\)[^}]*overflow:\s*hidden;/,
+      /\.webview-player \.player-pause-content\s*\{[^}]*max-height:\s*calc\(\s*var\(--screen-height\)[^}]*var\(--player-compact-osd-reserve\)[^}]*margin-bottom:\s*calc\([^}]*var\(--player-compact-osd-reserve\)[^}]*overflow:\s*hidden;/,
     );
     expect(pauseCss).toMatch(
-      /@media \(min-width: 561px\) and \(max-width: 950px\) and \(max-height: 500px\)\s*\{[\s\S]*?\.webview-player \.player-pause-content\s*\{[^}]*max-height:\s*calc\(\s*100vh[^}]*var\(--player-compact-osd-reserve\)[^}]*max-height:\s*calc\(\s*100dvh/,
+      /@media \(min-width: 561px\) and \(max-width: 950px\) and \(max-height: 500px\)\s*\{[\s\S]*?\.webview-player \.player-pause-content\s*\{[^}]*max-height:\s*calc\(\s*var\(--screen-height\)[^}]*var\(--player-compact-osd-reserve\)/,
     );
     expect(pauseCss).toMatch(
       /@media \(min-width: 561px\) and \(max-width: 950px\) and \(max-height: 500px\)\s*\{[\s\S]*?\.webview-player \.player-pause-content h2\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/,
@@ -2163,6 +2192,29 @@ describe("VideoPlayer shell", () => {
     expect(info).toHaveTextContent(
       `${Math.round(window.innerWidth * window.devicePixelRatio)} × ${Math.round(window.innerHeight * window.devicePixelRatio)} px`,
     );
+  });
+
+  it("shows the source size in Safari, which learns it after the film is announced", async () => {
+    render(<VideoPlayer url="https://cdn/movie.mp4" title="Movie" onClose={() => {}} />);
+    const video = document.querySelector("video.player-video") as HTMLVideoElement;
+    const setSize = (width: number, height: number) =>
+      Object.defineProperties(video, {
+        readyState: { configurable: true, value: 4 },
+        videoWidth: { configurable: true, value: width },
+        videoHeight: { configurable: true, value: height },
+      });
+    setSize(0, 0);
+    fireEvent(video, new Event("loadedmetadata"));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Player details and shortcuts" }),
+    );
+    const info = screen.getByRole("dialog", { name: "Player details and shortcuts" });
+    expect(info).toHaveTextContent("Waiting for media");
+
+    setSize(1920, 800);
+    fireEvent(video, new Event("resize"));
+    await waitFor(() => expect(info).toHaveTextContent("1920 × 800 px"));
+    expect(info).not.toHaveTextContent("Waiting for media");
   });
 });
 

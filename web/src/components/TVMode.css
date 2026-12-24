@@ -220,7 +220,7 @@ html[data-tv-mode="true"] .discover > .discover-body:first-child {
 }
 
 html[data-tv-mode="true"] .wli-dialog.glass-hero {
-  max-height: calc(100dvh - var(--sp-xl) - var(--sp-xl));
+  max-height: calc(var(--screen-height) - var(--sp-xl) - var(--sp-xl));
   overflow-y: auto;
   background: var(--bg-2);
   backdrop-filter: none;
@@ -246,7 +246,7 @@ html[data-tv-mode="true"] .lib-removable .media-card-watched {
 
 html[data-tv-mode="true"] .profile-menu-pop {
   width: min(20rem, calc(100vw - var(--sp-xl) - var(--sp-xl)));
-  max-height: calc(100dvh - 3.25rem - var(--sp-xl) - var(--sp-xl));
+  max-height: calc(var(--screen-height) - 3.25rem - var(--sp-xl) - var(--sp-xl));
   overflow-y: auto;
 }
 

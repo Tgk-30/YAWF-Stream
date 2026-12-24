@@ -13,6 +13,12 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
+/* Set once the film has faded in, like .mpv-active for the Mac's own player.
+   Banners and alerts stay: they show above the film. */
+html.film-covers-page .app > :is(.aurora-glow, .nav-rail, .app-content),
+html.film-covers-page .episode-streams {
+  visibility: hidden;
+}
 
 .player {
   /* Under every see-through button, or its label fades over a white scene. */
@@ -1054,15 +1060,33 @@
   .player-volume-control {
     display: none;
   }
+  /* Beside the play buttons, where a small window still has room. */
   .player-time,
   .player-speed-control {
-    display: none;
+    position: absolute;
+    top: 0;
+    display: flex;
+    align-items: center;
+    max-width: calc(50% - 76px);
+    height: 48px;
+  }
+  .player-time {
+    left: 0;
+    white-space: normal;
+  }
+  .player-speed-control {
+    right: 0;
+  }
+  .player-speed-control select {
+    max-width: 100%;
+    font-size: 0.6875rem;
   }
   .player-osd {
     padding-left: max(calc(12px * var(--density-scale)), var(--safe-area-left));
     padding-right: max(calc(12px * var(--density-scale)), var(--safe-area-right));
   }
   .player-osd-row {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(44px, 1fr) auto;
     grid-template-areas:

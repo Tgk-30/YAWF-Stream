@@ -6,6 +6,10 @@
   right: max(var(--sp-lg), var(--safe-area-right));
   z-index: 6;
 }
+/* Above the cards' remove buttons (7), which touch screens and the TV always show. */
+.profile-menu.is-open {
+  z-index: 9;
+}
 
 .profile-menu-avatar {
   display: grid;
@@ -17,8 +21,7 @@
   overflow: hidden;
   cursor: pointer;
   border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
-  background: color-mix(in srgb, var(--bg-1) 55%, transparent);
-  backdrop-filter: blur(18px) saturate(1.3);
+  background: var(--bg-1);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
   transform-origin: top right;

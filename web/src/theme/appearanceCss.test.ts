@@ -56,6 +56,16 @@ describe("appearance CSS controls", () => {
     expect(rule).toMatch(/\n\s*color: var\(--(?:success|warning|danger)\);/);
   });
 
+  it("leaves out color-mix, which Android 11 drops together with the whole colour", () => {
+    expect(css).not.toContain("color-mix(");
+  });
+
+  it("keeps a long press on a button from selecting its label", () => {
+    const theme = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
+    const rule = theme.split(':where(button, summary, [role="button"]) {')[1]?.split("}")[0];
+    expect(rule).toContain("user-select: none;");
+  });
+
   it("allows an explicit normal-motion choice to override the OS preference", () => {
     const theme = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
     expect(theme).toContain(':root:not([data-motion="normal"]) *');

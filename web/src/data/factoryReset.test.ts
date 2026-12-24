@@ -160,6 +160,33 @@ describe("factoryReset", () => {
     expect(deleteDatabase).toHaveBeenCalledWith("debridstreamer_p_other");
   });
 
+  it("signs out of the server on Android 11, which has no AbortSignal.timeout", async () => {
+    vi.stubGlobal("AbortSignal", { any: undefined });
+
+    await factoryReset();
+
+    expect(serverFetch).toHaveBeenCalledWith(
+      "https://server.example.com/api/auth/logout",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("does not wait for a server that never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      serverFetch.mockImplementation((_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal!.addEventListener("abort", () => reject(new Error("aborted")));
+        }));
+      const reset = factoryReset();
+      await vi.advanceTimersByTimeAsync(5000);
+      await reset;
+      expect(reload).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops without deleting databases or reloading when keychain removal fails", async () => {
     wipeKeychainSecrets.mockRejectedValue(new Error("keychain locked"));
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { AmbientVideo } from "./AmbientVideo";
 
 describe("AmbientVideo", () => {
@@ -128,5 +128,35 @@ describe("AmbientVideo", () => {
     document.documentElement.dataset.motion = "reduced";
     const { container } = render(<AmbientVideo name="aurora" />);
     expect(container.querySelector("video")).toBeNull();
+  });
+
+  it("plays the file itself where its address can't be played, as in the Linux app", async () => {
+    vi.useFakeTimers();
+    const load = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("film"));
+    const made = vi.fn(() => `blob:copy-${made.mock.calls.length}`);
+    const dropped = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: made, revokeObjectURL: dropped }));
+    const view = render(<AmbientVideo name="aurora" />);
+    const video = view.container.querySelector("video")!;
+    expect(video.getAttribute("src")).toBe("/videos/aurora.mp4");
+
+    fireEvent.error(video);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(load).not.toHaveBeenCalled(); // The page comes first.
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(video.getAttribute("src")).toBe("blob:copy-1");
+    fireEvent.error(video); // The copy doesn't play either: that was the last try.
+    expect(load).toHaveBeenCalledTimes(1);
+
+    view.rerender(<AmbientVideo name="secure" />);
+    expect(video.getAttribute("src")).toBe("/videos/secure.mp4");
+    fireEvent.error(video);
+    await act(() => vi.advanceTimersByTimeAsync(2500));
+    expect(video.getAttribute("src")).toBe("blob:copy-2");
+    expect(dropped).toHaveBeenCalledWith("blob:copy-1");
+    view.unmount();
+    expect(dropped).toHaveBeenCalledWith("blob:copy-2");
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 });

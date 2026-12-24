@@ -177,7 +177,7 @@ function navigationScope(): HTMLElement | Document {
       dialog.getAttribute("aria-hidden") !== "true" &&
       visible(dialog),
   );
-  return open.at(-1) ?? document;
+  return open[open.length - 1] ?? document;
 }
 
 /** The nearest fixed or sticky box an element floats in, or null for page

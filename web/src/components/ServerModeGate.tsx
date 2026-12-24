@@ -342,8 +342,12 @@ export function ServerModeGate({ children }: { children: ReactNode }) {
           if (!cancelled) setState({ kind: "cloudflare-access", baseURL });
           return;
         }
-        const message = error instanceof Error ? error.message : "Cannot reach server.";
-        recordDiagnostic("network", "server.bootstrap_failed", "error", message);
+        recordDiagnostic("network", "server.bootstrap_failed", "error", String(error));
+        // The browser's own words for a server that is away are "Failed to fetch".
+        const message =
+          error instanceof Error && !(error instanceof TypeError)
+            ? error.message
+            : "The server could not be reached.";
         setState({ kind: "error", baseURL, message });
       });
     return () => {

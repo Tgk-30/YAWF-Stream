@@ -1630,7 +1630,7 @@
   display: flex;
   flex-direction: column;
   width: min(520px, 100%);
-  max-height: calc(100dvh - max(48px, var(--safe-area-top)) - max(48px, var(--safe-area-bottom)));
+  max-height: calc(var(--screen-height) - max(48px, var(--safe-area-top)) - max(48px, var(--safe-area-bottom)));
   gap: var(--sp-md);
   padding: var(--sp-xl);
   overflow-y: auto;
@@ -1657,8 +1657,7 @@
   margin: 0 calc(var(--sp-xl) * -1) calc(var(--sp-xl) * -1);
   padding: var(--sp-md) var(--sp-xl) var(--sp-xl);
   border-top: 1px solid var(--glass-border);
-  background: color-mix(in srgb, var(--bg-1) 94%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--bg-1);
 }
 
 .settings-profile-list {
