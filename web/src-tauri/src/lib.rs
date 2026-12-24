@@ -721,6 +721,17 @@ async fn open_in_external_player(
     Ok(status)
 }
 
+/// Explorer reads its own command line and wants quotes around the path alone.
+/// The usual quoting goes around the whole argument when the path has a space,
+/// and Explorer then opens Documents instead. No Windows path contains a quote.
+#[cfg(any(windows, test))]
+fn explorer_select_argument(path: &str) -> Result<String, String> {
+    if path.contains('"') {
+        return Err("The file path is not valid.".into());
+    }
+    Ok(format!("/select,\"{path}\""))
+}
+
 #[cfg(desktop)]
 /// Reveal a completed download without opening the media file. Every platform
 /// command receives the path as one argument, never through a shell, and any
@@ -740,14 +751,14 @@ fn reveal_in_file_manager_blocking(path: String) -> Result<(), String> {
 
     #[cfg(target_os = "windows")]
     {
-        let status = Command::new("explorer")
-            .arg(format!("/select,{path}"))
-            .status()
-            .map_err(|error| error.to_string())?;
-        if status.success() {
-            return Ok(());
-        }
-        return Err(format!("explorer exited with {status}"));
+        use std::os::windows::process::CommandExt;
+        // Explorer answers 1 when it has done what was asked, so only a failed
+        // launch means anything here.
+        return Command::new("explorer")
+            .raw_arg(explorer_select_argument(&path)?)
+            .spawn()
+            .map(drop)
+            .map_err(|error| error.to_string());
     }
 
     #[cfg(target_os = "linux")]
@@ -1077,10 +1088,20 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_install_format, detect_app_install_info, flatpak_player_in, macos_open_args,
-        nearest_app_bundle_ancestor, player_args, player_start_seconds,
+        classify_install_format, detect_app_install_info, explorer_select_argument,
+        flatpak_player_in, macos_open_args, nearest_app_bundle_ancestor, player_args,
+        player_start_seconds,
     };
     use std::path::Path;
+
+    #[test]
+    fn explorer_gets_quotes_around_the_path_only() {
+        assert_eq!(
+            explorer_select_argument(r"C:\Users\me\Videos\YAWF Stream\A Film.mkv").unwrap(),
+            r#"/select,"C:\Users\me\Videos\YAWF Stream\A Film.mkv""#
+        );
+        assert!(explorer_select_argument(r#"C:\a" /root,"C:\b"#).is_err());
+    }
 
     #[test]
     fn other_players_show_a_name_instead_of_the_stream_code() {
