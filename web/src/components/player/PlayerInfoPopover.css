@@ -1,11 +1,11 @@
 .player-info-popover {
   position: absolute;
-  top: max(66px, var(--safe-area-top));
+  top: calc(max(66px, var(--safe-area-top)) + var(--player-top-shift, 0px));
   right: max(24px, var(--safe-area-right));
   z-index: 14;
   width: min(330px, calc(100vw - 48px));
-  max-height: calc(100vh - max(66px, var(--safe-area-top)) - max(12px, var(--safe-area-bottom)));
-  max-height: calc(100dvh - max(66px, var(--safe-area-top)) - max(12px, var(--safe-area-bottom)));
+  max-height: calc(100vh - max(66px, var(--safe-area-top)) - var(--player-top-shift, 0px) - max(12px, var(--safe-area-bottom)));
+  max-height: calc(100dvh - max(66px, var(--safe-area-top)) - var(--player-top-shift, 0px) - max(12px, var(--safe-area-bottom)));
   overflow-y: auto;
   padding: calc(14px * var(--density-scale));
   border-radius: var(--r-lg, calc(16px * var(--radius-scale)));

@@ -3975,3 +3975,38 @@ Design observations rather than defects; each works as built.
   server's own computer, whose address is no use to a phone, it says to put /remote after
   the server's address. The window is also lower, and scrolls if the text is very large.
 - **Verified:** three new tests, and seen at a TV's size with every text size.
+
+## 333. On the Mac, the top strip of a film was hidden (fixed)
+
+- **Where:** `web/src-tauri/src/render_player/surface_macos.rs`,
+  `web/src/components/EmbeddedPlayer.css`.
+- **What happened:** a grey title bar covered the top 32 points of the picture whenever
+  the page had been scrolled before pressing play, and the stream list is usually below
+  the fold. Without scrolling, the picture showed through the bar, with the window's name
+  written over it.
+- **Cause:** the film is laid out over the whole window, title bar included. Recent macOS
+  versions paint the title bar over a page that has been scrolled.
+- **Fix:** the title bar is clear while a film plays, so the whole picture shows. The
+  player's own buttons start below the strip, because clicks there belong to the window.
+  Everything goes back when the film closes.
+- **Verified:** new tests, and in the Mac app: film opened from a scrolled page, closed
+  and opened again, to full screen and back, and closed from full screen.
+
+## 334. On the Mac, a paused film turned black when the window changed size (fixed)
+
+- **Where:** `web/src-tauri/src/render_player/surface_macos.rs`.
+- **What happened:** pause a film and change the size of the window, and the picture is
+  black until you press play. The same after leaving full screen, for a film that was
+  opened in full screen. Found while trying entry 333 in full screen.
+- **Cause:** after a change of size macOS can ask for the picture twice, the second time
+  with an empty canvas. The app only painted when there was a new frame, and a paused
+  film has none.
+- **Fix:** it paints every time it is asked. Without a new frame that is the current one.
+- **Verified:** in the Mac app, before and after: single and quick repeated changes of
+  size, and every aspect ratio, all while paused.
+
+## 335. The Mac and Linux player showed the aspect ratio as "1.333333" (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **Fix:** the row says 4:3, like the button you press.
+- **Verified:** test extended, and seen in the Mac app.

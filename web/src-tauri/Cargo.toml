@@ -87,6 +87,7 @@ objc2-app-kit = "0.3"
 # Typed WKWebView access for the render surface's playback-scoped opacity flips.
 objc2-web-kit = { version = "0.3.2", default-features = false, features = [
     "WKWebView",
+    "block2",
     "objc2-app-kit",
 ] }
 # CAOpenGLLayer (layer-backed GL surface - survives window occlusion/activation,

@@ -356,6 +356,8 @@ describe("EmbeddedPlayer playback controls", () => {
     await waitFor(() => expect(wide).toHaveAttribute("aria-pressed", "true"));
     expect(wide).toHaveClass("is-active");
     expect(screen.getAllByRole("button", { name: "Auto", pressed: true })).toHaveLength(1);
+    // The row said "1.777778", the value the engine gets.
+    expect(screen.getByText("Aspect ratio").parentElement).toHaveTextContent("Aspect ratio16:9");
     // The class alone did nothing here: the menu had no style for it.
     const css = readFileSync("src/components/EmbeddedPlayer.css", "utf8");
     expect(css).toMatch(/\.embed-menu \.chip\.is-active \{[^}]*background:/);
@@ -1082,6 +1084,38 @@ describe("EmbeddedPlayer playback controls", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Exit fullscreen" }));
     await waitFor(() => expect(tauriWindowMock.setFullscreen).toHaveBeenCalledWith(false));
+  });
+
+  it("keeps the top buttons below a Mac window's title bar, and only in a window", async () => {
+    let fullscreenState = false;
+    tauriWindowMock.isFullscreen.mockImplementation(async () => fullscreenState);
+    tauriWindowMock.setFullscreen.mockImplementation(async (next) => {
+      fullscreenState = next;
+    });
+    render(
+      <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />,
+    );
+    const player = document.querySelector(".embed-player")!;
+    expect(player).not.toHaveClass("is-fullscreen");
+
+    fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }));
+    await screen.findByRole("button", { name: "Exit fullscreen" });
+    expect(player).toHaveClass("is-fullscreen");
+
+    // The strip is measured by the app (set_film_title_bar_on_main). Every part
+    // of the player that hangs from the top edge moves with it.
+    const css = readFileSync("src/components/EmbeddedPlayer.css", "utf8");
+    const popover = readFileSync("src/components/player/PlayerInfoPopover.css", "utf8");
+    expect(css).toMatch(
+      /\.embed-player:not\(\.is-fullscreen\) \{\s*--player-top-shift: max\(0px, calc\(var\(--film-title-bar\) - 14px\)\);/,
+    );
+    for (const [name, rule] of [
+      ["the title row", css.match(/\.embed-top \{[^}]*\}/)?.[0]],
+      ["the fullscreen message", css.match(/\.embed-fullscreen-error \{[^}]*\}/)?.[0]],
+      ["player details", popover.match(/\.player-info-popover \{[^}]*\}/)?.[0]],
+    ] as const) {
+      expect(rule, name).toContain("+ var(--player-top-shift, 0px)");
+    }
   });
 
   it("keeps the libmpv lifecycle alive through a native fullscreen round trip", async () => {

@@ -256,6 +256,13 @@ const MPV_CONFIG: MpvConfig = {
 };
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3] as const;
+/** What mpv gets, and the name for it on screen. */
+const VIDEO_ASPECTS: Array<[string, string]> = [
+  ["-1", "Auto"],
+  ["1.777778", "16:9"],
+  ["1.333333", "4:3"],
+  ["2.333333", "21:9"],
+];
 /** No reserved margin - the video fills edge-to-edge and centers; the control
  *  bar overlays it on a gradient scrim (like every modern streaming player). */
 const VIDEO_MARGIN_BOTTOM = 0;
@@ -2365,7 +2372,7 @@ export function EmbeddedPlayer({
   // app overlays that would otherwise become its fixed-position containing block.
   return createPortal(
     <div
-      className={`embed-player${castSuspended ? " is-casting" : ""}${
+      className={`embed-player${fullscreen ? " is-fullscreen" : ""}${castSuspended ? " is-casting" : ""}${
         controlsVisible ||
         menu != null ||
         detailsSection != null ||
@@ -2951,16 +2958,11 @@ export function EmbeddedPlayer({
               <span className="embed-setting-head">
                 <span>Aspect ratio</span>
                 <span className="embed-setting-val">
-                  {videoAspect === "-1" ? "Auto" : videoAspect}
+                  {VIDEO_ASPECTS.find(([value]) => value === videoAspect)?.[1]}
                 </span>
               </span>
               <div className="embed-menu-choice-row">
-                {[
-                  ["-1", "Auto"],
-                  ["1.777778", "16:9"],
-                  ["1.333333", "4:3"],
-                  ["2.333333", "21:9"],
-                ].map(([value, label]) => (
+                {VIDEO_ASPECTS.map(([value, label]) => (
                   <button
                     type="button"
                     className={`chip${videoAspect === value ? " is-active" : ""}`}
