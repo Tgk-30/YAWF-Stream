@@ -5349,6 +5349,8 @@ says otherwise.
 - **What happened:** the window opened 860 high, also where the screen has less room, as on a
   laptop at 150% scale. "Settings" in the menu was cut off.
 - **Fix:** the window opens in the middle and never larger than the free part of the screen.
+- **Verified:** the installed Windows app on a screen of 1024x768 and one of 1920x1080, and the
+  Linux app on 1024x768. The whole window is visible.
 
 ## 464. Once there is a Windows version, four texts are wrong (open)
 
@@ -5372,3 +5374,47 @@ says otherwise.
   app and go to port 80 of the computer. The same cause can hit the second start of the app.
 - **Fix:** not in these parts. Draft #316 (Windows) stops the app's own pages from saving a worker
   and removes a saved one.
+- **Verified:** a Windows installer of all parts with the seven Windows drafts goes back to its own
+  pages, and so do its second and third start.
+
+## 467. The large titles cut off the tails of p and y (fixed)
+
+- **Where:** `web/src/components/HeroSpotlight.css`, `web/src/components/player/PlayerPauseOverlay.css`.
+- **What happened:** in the large picture on Discover the bottom of the "p" in "Inception" was
+  missing: 5 pixels on Windows, 2 on a Mac and on Linux. Accents of capital letters lost their top.
+  The same was true for the title of a paused film in a small window of the desktop app.
+- **Cause:** the box hides what sticks out of it, and its lines are lower than the letters.
+- **Fix:** a little room inside the box, and lines slightly further apart. The title stays where it was.
+- **Verified:** measured in Chrome and Safari's engine with the letter heights of a Mac, Windows and
+  Linux. Every other text of the app was measured the same way: 19,206 texts, wide and on a phone.
+
+## 468. "Please enter a URL" on a server address that works (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`, "Connect to a server".
+- **What happened:** an address without `http://`, such as `192.168.1.5:43110`, connects. Still the
+  browser showed "Please enter a URL" next to it, because the field was of the type for full web
+  addresses. The Enter key did nothing there.
+- **Fix:** a text field with the keyboard for addresses, as in the first setup. Enter connects.
+
+## 469. "Stremio Addon" was cut off in the list of source types on Linux (fixed)
+
+- **Where:** `web/src/screens/Settings.css`, Settings > Sources.
+- **What happened:** the list had a fixed smallest width, too narrow for the wider font of Linux.
+- **Fix:** the list is as wide as its longest name.
+
+## 470. A long title in the large picture was cut although there was room (fixed)
+
+- **Where:** `web/src/screens/Discover.css`.
+- **What happened:** on a computer "The Lord of the Rings: The Fellowship of the Ring" ended after
+  "The Lord of the Rings: The...". The title may be 760 pixels wide, but the room for the menu on
+  the left was taken from that, so about 420 were left. The older versions have this too.
+- **Fix:** the menu's room comes on top, and the limit grows with a wide window.
+- **Verified:** seen at six widths from 768 to 2560, on all five sample pictures.
+
+## 471. The year next to "Featured" was hard to read on a bright picture (fixed)
+
+- **Where:** `web/src/components/HeroSpotlight.css`.
+- **What happened:** the year had no dark background like the rating next to it. On the flames of "The
+  Dark Knight" it almost disappeared. The shadow of the title ended in a visible hard edge.
+- **Fix:** the year is white with a dark outline, and the title's shadow is no longer cut off.
+- **Verified:** seen on flames, snow and skin tones, wide and on a phone.

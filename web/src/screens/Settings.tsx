@@ -3576,10 +3576,16 @@ function ServerConnectionPanel() {
       <div className="settings-source-row">
         <input
           className="settings-server-url-input"
-          type="url"
+          // Not type="url": browsers would call "192.168.1.5:43110" wrong, and the app takes it.
+          type="text"
+          inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           aria-label="Server address"
           value={input}
           onChange={(event) => setInput(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Enter" && !busy) void connect(); }}
           placeholder="https://stream.example.com"
           disabled={envLocked}
         />

@@ -982,8 +982,11 @@ describe("Settings · ServerConnectionPanel connect", () => {
     global.fetch = vi.fn(async () => ({ ok: false, status: 502, text: async () => "" })) as unknown as typeof fetch;
     renderAt("install");
     fireEvent.click(await screen.findByRole("button", { name: /Connect to server/ }));
-    fireEvent.change(screen.getByPlaceholderText("https://stream.example.com"), { target: { value: typed } });
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    const field = screen.getByPlaceholderText<HTMLInputElement>("https://stream.example.com");
+    fireEvent.change(field, { target: { value: typed } });
+    // The browser must not say "Please enter a URL" about an address that works.
+    expect(field.validity.valid).toBe(true);
+    fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(`${opened}/api/health`, expect.anything()));
   });
 
