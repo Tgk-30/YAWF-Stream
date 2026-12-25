@@ -259,8 +259,8 @@ public final class MainActivity extends ComponentActivity {
         leaveApp(callback);
     }
 
-    /** Newer Android versions keep the app alive here, and Back has to work in
-     *  it again when it is reopened. */
+    /** Android may keep the app alive here, and Back has to work in it again
+     *  when it is reopened. */
     private void leaveApp(OnBackPressedCallback callback) {
         callback.setEnabled(false);
         getOnBackPressedDispatcher().onBackPressed();

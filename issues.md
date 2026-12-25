@@ -5018,7 +5018,8 @@ says otherwise.
 - **What happened:** jump outside the converted part, then press Home while "Going to ..." shows.
   The wait was not paused, so the film started, with sound, behind the home screen.
 - **Fix:** leaving the app also pauses a film that waits for a jump.
-- **Verified:** by a test of the source text only, not on a TV.
+- **Verified:** on the Android TV emulator with the remote. Before, the film ran on for as long as
+  it was watched behind the home screen. Now it is silent and waits, paused, at the new place.
 
 ## 425. A queued next episode left Continue Watching while its length was unknown (fixed)
 
@@ -5056,15 +5057,19 @@ says otherwise.
 - **What happened:** the first start copies a program for a while, and nothing shows that yet. A
   second press started another server, which ended the first one.
 - **Fix:** the second press waits for the first start.
-- **Verified:** by reading; no test starts two servers at the same time.
+- **Verified:** in the Mac app, with the copying done again as on the first start: page left and
+  opened again meanwhile. The button says "Starting" and is locked, and one server runs. The
+  second press itself was only checked by reading.
 
 ## 430. "Back" could stop working in the Android TV app after leaving it with "Back" (fixed)
 
 - **Where:** `MainActivity.java`, already so before this work.
-- **What happened:** newer Android versions keep the app alive. "Back" had been switched off to
+- **What happened:** Android may keep an app alive after "Back". It had been switched off to
   leave, and nothing switched it on again.
 - **Fix:** it is switched on again right after leaving.
-- **Verified:** by a test of the source text only, not on a TV.
+- **Verified:** by a test of the source text. Android TV 16 itself closes the app completely, also
+  when it was opened from the home screen, so the fault could not be brought about there. "Back"
+  works before and after the change.
 
 ## 431. Unsaved settings were forgotten when another profile opened Settings (fixed)
 
@@ -5116,3 +5121,12 @@ says otherwise.
   cause of a test that failed on one of two equal Windows runs on GitHub.
 - **Fix:** it tries again for up to a second and a half.
 - **Test:** none of its own; the existing ones for closing a stream pass.
+
+## 443. In the desktop player, the list of speeds hid 2× and 3× (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.css`.
+- **What happened:** the lists for speed, sound, subtitles and settings were at most 46% of the
+  window high. In a normal window the speeds ended right after 1.75×, with nothing to show that
+  more follow. The settings ended in the same way.
+- **Fix:** the lists use the free height up to the buttons at the top. All nine speeds fit even
+  into the smallest window. A longer list has a light lower edge while more follows.

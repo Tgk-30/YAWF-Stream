@@ -1674,6 +1674,9 @@ describe("EmbeddedPlayer popover material", () => {
     const css = readFileSync("src/components/EmbeddedPlayer.css", "utf8");
     expect(css).not.toMatch(/\.embed-menu\s*\{[^}]*backdrop-filter/);
     expect(css).toMatch(/\.embed-menu\s*\{[^}]*background:\s*rgba\(12, 14, 22, 1\);/s);
+    // All nine speeds fit into the smallest window, and a longer list shows that it goes on.
+    expect(css).toMatch(/\.embed-menu\s*\{[^}]*max-height:\s*max\(46vh, calc\(100vh - 200px\)\);/s);
+    expect(css).toMatch(/\.embed-menu\s*\{[^}]*background-attachment:\s*local, scroll;/s);
   });
 
   it("player details must not sample live video through a backdrop blur", () => {
