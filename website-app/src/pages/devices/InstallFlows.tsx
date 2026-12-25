@@ -1,9 +1,10 @@
-import { Fragment, memo, useRef, useState } from 'react';
+import { Fragment, memo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { Check, Copy, Share } from 'lucide-react';
 import Chip from '@/components/Chip';
 import RingMark from '@/components/RingMark';
+import { useCopy } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { asset } from '@/lib/asset';
 
@@ -208,16 +209,7 @@ function StaticMedia({ kind }: { kind: 'ios' | 'android' | 'browser' }) {
 
 /* ── Copy hint button ─────────────────────────────────────────────── */
 function CopyHintButton({ hint }: { hint: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(hint);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      /* clipboard unavailable */
-    }
-  };
+  const { copy, copied, note } = useCopy(hint);
   return (
     <button
       type="button"
@@ -225,7 +217,7 @@ function CopyHintButton({ hint }: { hint: string }) {
       className="tap-area mt-7 inline-flex items-center gap-2 font-mono text-[0.75rem] tracking-[0.04em] text-ink-3 transition-colors duration-150 hover:text-brand"
     >
       {copied ? <Check className="h-3.5 w-3.5 text-brand" /> : <Copy className="h-3.5 w-3.5" />}
-      {copied ? 'Copied ✓' : 'copy install hint'}
+      {note ?? 'copy install hint'}
     </button>
   );
 }

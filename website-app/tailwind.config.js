@@ -1,3 +1,12 @@
+/** A design token that also works with an opacity, such as `bg-bg-0/80`. With a
+ *  plain `var()` Tailwind leaves such a class out without a word. A browser that
+ *  doesn't know color-mix() ignores the rule. */
+const token = (name) => ({ opacityValue }) => {
+  if (opacityValue === undefined || String(opacityValue).startsWith("var(")) return `var(${name})`;
+  if (Number(opacityValue) === 0) return "rgb(255 255 255 / 0)";
+  return `color-mix(in srgb, var(${name}) ${Number(opacityValue) * 100}%, transparent)`;
+};
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   darkMode: ["class"],
@@ -49,10 +58,10 @@ module.exports = {
           ring: "hsl(var(--sidebar-ring))",
         },
         /* ── YAWF Stream design tokens (CSS vars, theme.config) ── */
-        "bg-0": "var(--bg-0)",
-        "bg-1": "var(--bg-1)",
-        "bg-2": "var(--bg-2)",
-        brand: "var(--brand)",
+        "bg-0": token("--bg-0"),
+        "bg-1": token("--bg-1"),
+        "bg-2": token("--bg-2"),
+        brand: token("--brand"),
         "brand-deep": "var(--brand-deep)",
         accent2: "var(--accent)",
         warm: "var(--warm)",
@@ -61,7 +70,7 @@ module.exports = {
         "ink-2": "var(--ink-2)",
         "ink-3": "var(--ink-3)",
         line: "var(--line)",
-        "line-strong": "var(--line-strong)",
+        "line-strong": token("--line-strong"),
       },
       fontFamily: {
         display: ["var(--font-display)"],

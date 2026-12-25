@@ -5116,3 +5116,45 @@ says otherwise.
   cause of a test that failed on one of two equal Windows runs on GitHub.
 - **Fix:** it tries again for up to a second and a half.
 - **Test:** none of its own; the existing ones for closing a stream pass.
+
+## 438. On phones, the row of episodes on the website's Features page never appeared (fixed)
+
+- **Where:** `website-app/src/pages/features/SeriesDemo.tsx`.
+- **What happened:** the row waited until a third of it was in view. It is much wider than a phone,
+  so only a fifth ever was, and an empty box stayed.
+- **Fix:** it appears as soon as a small part is in view. All pages were scrolled from top to bottom
+  at 320, 390 and 1440 pixels afterwards; nothing else stayed hidden except hints for the mouse.
+
+## 439. On the website, 17 dark backgrounds were missing (fixed)
+
+- **Where:** `website-app/tailwind.config.js`; seen on the Features, Household, Self-host and Brand
+  pages.
+- **What happened:** colours such as `bg-bg-1/95` ask for a slightly see-through background. The
+  build left them out without a word. The panel for the parents' passcode let the pictures behind
+  it show through, and small labels on pictures were hard to read.
+- **Fix:** the colours can now be made see-through. All 17 places were looked at on a computer and
+  a phone size.
+
+## 440. "S01 E03 ends" on the website's Features page seemed to do nothing (fixed)
+
+- **Where:** `website-app/src/pages/features/SeriesDemo.tsx`.
+- **What happened:** the countdown ran on the fourth episode, which is outside the visible part of
+  the row at every window size. With reduced motion the row could not be dragged either, so the
+  last two episodes were out of reach.
+- **Fix:** the row moves to the next episode by itself, and it can always be dragged.
+
+## 441. "Copy commands" on the website also copied the example answers (fixed)
+
+- **Where:** `website-app/src/components/TerminalBlock.tsx`, on the start and Self-host pages.
+- **What happened:** lines such as "[+] Running 1/1 ✓ Container … Started" were copied too. Pasted
+  into a terminal they only cause errors.
+- **Fix:** only the commands are copied.
+
+## 442. The website's copy buttons said nothing when copying was not allowed (fixed)
+
+- **Where:** `website-app/src/lib/clipboard.ts` (new), used on the start, Self-host, Download,
+  Devices and Brand pages.
+- **What happened:** some browsers, for example inside other apps, refuse the usual way to copy.
+  The buttons then did nothing. Only the Brand page tried a second way, and it said "Copied" even
+  when that failed.
+- **Fix:** all of them try the second way, and say "Couldn't copy" if that fails too.

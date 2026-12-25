@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check } from 'lucide-react';
+import { COPY_FAILED } from '@/lib/clipboard';
 import { EASE_EXPO, subscribeToast } from '@/pages/brand/utils';
 
 /** Page-local toast host - fixed bottom-center glass chip, auto-hides. */
@@ -32,7 +33,7 @@ export function ToastHost() {
             transition={{ duration: 0.25, ease: EASE_EXPO }}
             className="glass-panel flex items-center gap-2 rounded-chip px-4 py-2 font-mono text-[0.8125rem] tracking-[0.04em] text-brand shadow-glow-brand"
           >
-            <Check className="h-3.5 w-3.5" />
+            {msg !== COPY_FAILED && <Check className="h-3.5 w-3.5" />}
             {msg}
           </motion.div>
         )}

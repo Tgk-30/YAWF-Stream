@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { animate, AnimatePresence, motion, useMotionValue, useReducedMotion } from 'framer-motion';
 import { Check, Play } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { EASE_EXPO, StreamBar, Stage } from './shared';
 import { asset } from '@/lib/asset';
 
@@ -34,6 +33,8 @@ export default function SeriesDemo() {
   const reduced = useReducedMotion();
   const wrapRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
+  const nextRef = useRef<HTMLElement>(null);
+  const x = useMotionValue(0);
   const [maxDrag, setMaxDrag] = useState(0);
   const [upNext, setUpNext] = useState(false);
   const [countdown, setCountdown] = useState(2.5);
@@ -70,6 +71,19 @@ export default function SeriesDemo() {
     return () => window.clearInterval(id);
   }, [upNext, reduced]);
 
+  /* the next episode sits outside the visible part of the rail, so bring it in */
+  const showNext = () => {
+    const wrap = wrapRef.current;
+    const rail = railRef.current;
+    const card = nextRef.current;
+    if (!wrap || !rail || !card) return;
+    const left = card.getBoundingClientRect().left - rail.getBoundingClientRect().left;
+    const centered = left - (wrap.clientWidth - card.offsetWidth) / 2;
+    const target = -Math.min(maxDrag, Math.max(0, centered));
+    if (reduced) x.set(target);
+    else animate(x, target, { duration: 0.6, ease: EASE_EXPO });
+  };
+
   return (
     <Stage className="flex flex-col gap-5 p-5">
       <div className="flex items-center justify-between">
@@ -81,6 +95,7 @@ export default function SeriesDemo() {
           onClick={() => {
             setPlaying(false);
             setUpNext(true);
+            showNext();
           }}
           className="rounded-chip border border-line-strong bg-[var(--surface-glass)] px-3 py-1.5 font-mono text-[0.6875rem] tracking-[0.04em] text-brand transition-colors duration-150 hover:bg-[var(--surface-glass-2)]"
         >
@@ -92,17 +107,23 @@ export default function SeriesDemo() {
       <div ref={wrapRef} className="overflow-hidden">
         <motion.div
           ref={railRef}
-          drag={reduced ? false : 'x'}
+          style={{ x }}
+          drag="x"
+          // Without a drag the later episodes are out of reach, so reduced motion only drops the glide.
+          dragMomentum={!reduced}
+          dragElastic={reduced ? 0 : 0.35}
           dragConstraints={{ left: -maxDrag, right: 0 }}
-          className={cn('flex w-max gap-4', !reduced && 'cursor-grab active:cursor-grabbing')}
+          className="flex w-max cursor-grab gap-4 active:cursor-grabbing"
           initial="hidden"
           whileInView="show"
-          viewport={{ once: true, amount: 0.3 }}
+          // The rail is much wider than a phone, where a third of it is never in view.
+          viewport={{ once: true, amount: 0.05 }}
           variants={{ hidden: {}, show: { transition: { staggerChildren: reduced ? 0.02 : 0.08 } } }}
         >
           {EPISODES.map((ep) => (
             <motion.article
               key={ep.n}
+              ref={ep.n === 'E04' ? nextRef : undefined}
               variants={{
                 hidden: reduced ? { opacity: 0 } : { opacity: 0, y: 28 },
                 show: { opacity: 1, y: 0, transition: { duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO } },
@@ -136,65 +157,6 @@ export default function SeriesDemo() {
                     PLAYING
                   </span>
                 )}
-
-                {/* auto-play-next overlay */}
-                <AnimatePresence>
-                  {upNext && ep.n === 'E04' && (
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.25 }}
-                      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 bg-[rgba(var(--bg-0-rgb),0.86)] backdrop-blur-sm"
-                    >
-                      <div className="relative h-[60px] w-[60px]">
-                        <svg viewBox="0 0 60 60" className="h-full w-full -rotate-90">
-                          <circle cx="30" cy="30" r={RING_R} fill="none" stroke="var(--line)" strokeWidth="2.5" />
-                          <motion.circle
-                            cx="30"
-                            cy="30"
-                            r={RING_R}
-                            fill="none"
-                            stroke="var(--brand)"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                            strokeDasharray={RING_C}
-                            initial={{ strokeDashoffset: RING_C }}
-                            animate={{ strokeDashoffset: 0 }}
-                            transition={{ duration: reduced ? 0.3 : 2.5, ease: 'linear' }}
-                          />
-                        </svg>
-                        <span className="absolute inset-0 flex items-center justify-center font-mono text-[0.75rem] text-brand">
-                          {Math.ceil(countdown)}
-                        </span>
-                      </div>
-                      <p className="font-mono text-[0.5625rem] uppercase tracking-[0.14em] text-ink-3">up next</p>
-                      <p className="px-2 text-center text-[0.8125rem] font-medium leading-tight text-ink-1">
-                        E04 - Night Relay
-                      </p>
-                      <div className="mt-1 flex gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setUpNext(false);
-                            setPlaying(true);
-                          }}
-                          className="rounded-chip px-2.5 py-1 font-mono text-[0.625rem] text-[var(--ink-on-brand)]"
-                          style={{ backgroundImage: 'var(--grad-stream)' }}
-                        >
-                          Play now
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setUpNext(false)}
-                          className="rounded-chip border border-line-strong px-2.5 py-1 font-mono text-[0.625rem] text-ink-2 transition-colors hover:bg-[var(--surface-glass-2)]"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
               </div>
 
               <div className="p-3">
@@ -204,6 +166,65 @@ export default function SeriesDemo() {
                 </div>
                 <StreamBar value={ep.progress} inView delay={0.15} />
               </div>
+
+              {/* auto-play-next overlay, over the whole card: the still alone is too low for it */}
+              <AnimatePresence>
+                {upNext && ep.n === 'E04' && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.25 }}
+                    className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 rounded-card bg-[rgba(var(--bg-0-rgb),0.86)] backdrop-blur-sm"
+                  >
+                    <div className="relative h-[60px] w-[60px]">
+                      <svg viewBox="0 0 60 60" className="h-full w-full -rotate-90">
+                        <circle cx="30" cy="30" r={RING_R} fill="none" stroke="var(--line)" strokeWidth="2.5" />
+                        <motion.circle
+                          cx="30"
+                          cy="30"
+                          r={RING_R}
+                          fill="none"
+                          stroke="var(--brand)"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeDasharray={RING_C}
+                          initial={{ strokeDashoffset: RING_C }}
+                          animate={{ strokeDashoffset: 0 }}
+                          transition={{ duration: reduced ? 0.3 : 2.5, ease: 'linear' }}
+                        />
+                      </svg>
+                      <span className="absolute inset-0 flex items-center justify-center font-mono text-[0.75rem] text-brand">
+                        {Math.ceil(countdown)}
+                      </span>
+                    </div>
+                    <p className="font-mono text-[0.5625rem] uppercase tracking-[0.14em] text-ink-3">up next</p>
+                    <p className="px-2 text-center text-[0.8125rem] font-medium leading-tight text-ink-1">
+                      E04 - Night Relay
+                    </p>
+                    <div className="mt-1 flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUpNext(false);
+                          setPlaying(true);
+                        }}
+                        className="rounded-chip px-2.5 py-1 font-mono text-[0.625rem] text-[var(--ink-on-brand)]"
+                        style={{ backgroundImage: 'var(--grad-stream)' }}
+                      >
+                        Play now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUpNext(false)}
+                        className="rounded-chip border border-line-strong px-2.5 py-1 font-mono text-[0.625rem] text-ink-2 transition-colors hover:bg-[var(--surface-glass-2)]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </motion.article>
           ))}
         </motion.div>
