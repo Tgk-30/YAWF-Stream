@@ -328,7 +328,6 @@ html.mpv-active .embed-player.is-casting .embed-bottom * {
   bottom: 0;
   border-radius: calc(999px * var(--radius-scale));
   background: rgb(var(--accent-rgb));
-  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.5);
   transition: width 0.12s linear;
 }
 .embed-scrub-chapter {
@@ -395,6 +394,14 @@ html.mpv-active .embed-player.is-casting .embed-bottom * {
 }
 .embed-buttons-right {
   justify-self: end;
+  gap: calc(2px * var(--density-scale));
+}
+/* The buttons of a group share one dark ground instead of a box each. */
+.embed-buttons-center,
+.embed-buttons-right,
+.embed-volume {
+  border-radius: calc(999px * var(--radius-scale));
+  background: var(--embed-ground);
 }
 
 .embed-icon-btn {
@@ -403,28 +410,28 @@ html.mpv-active .embed-player.is-casting .embed-bottom * {
   place-items: center;
   width: 44px;
   height: 44px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: calc(14px * var(--radius-scale));
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.055)), var(--embed-ground);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 5px 16px rgba(0, 0, 0, 0.16);
+  border: 0;
+  border-radius: calc(999px * var(--radius-scale));
+  background: transparent;
   color: #fff;
   cursor: pointer;
-  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, color 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Alone at the top, so it brings its own ground. */
+.embed-top .embed-icon-btn {
+  background: var(--embed-ground);
 }
 .embed-icon-btn:hover {
-  border-color: rgba(255, 255, 255, 0.24);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1)), var(--embed-ground);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px rgba(0, 0, 0, 0.24);
-  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.16);
+}
+.embed-top .embed-icon-btn:hover {
+  background: linear-gradient(rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.16)), var(--embed-ground);
 }
 .embed-icon-btn:active {
-  transform: translateY(0) scale(0.94);
+  transform: scale(0.94);
 }
 .embed-icon-btn.is-active {
-  border-color: rgba(var(--accent-rgb), 0.55);
-  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.38), rgba(var(--accent-rgb), 0.18)), var(--embed-ground);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 0 18px rgba(var(--accent-rgb), 0.2);
-  color: #fff;
+  background: rgba(var(--accent-rgb), 0.38);
 }
 .embed-icon-btn:focus-visible,
 .embed-play-btn:focus-visible,
@@ -448,21 +455,18 @@ html.mpv-active .embed-player.is-casting .embed-bottom * {
   place-items: center;
   width: 60px;
   height: 60px;
-  border: 1px solid rgba(255, 255, 255, 0.75);
+  border: 0;
   border-radius: 50%;
-  background: linear-gradient(145deg, #ffffff 0%, #e9ebf4 100%);
-  box-shadow: 0 9px 24px rgba(0, 0, 0, 0.27), 0 0 0 4px rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.94);
   color: #11131a;
   cursor: pointer;
-  transition: box-shadow 0.2s ease, filter 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .embed-play-btn:hover {
-  box-shadow: 0 13px 30px rgba(0, 0, 0, 0.33), 0 0 24px rgba(255, 255, 255, 0.14);
-  filter: brightness(1.03);
-  transform: translateY(-2px) scale(1.03);
+  background: #fff;
 }
 .embed-play-btn:active {
-  transform: translateY(0) scale(0.96);
+  transform: scale(0.96);
 }
 .embed-pause-glyph {
   display: inline-flex;
@@ -480,11 +484,7 @@ html.mpv-active .embed-player.is-casting .embed-bottom * {
   display: flex;
   align-items: center;
   gap: calc(4px * var(--density-scale));
-  padding: 0 calc(10px * var(--density-scale)) 0 0;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: calc(15px * var(--radius-scale));
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.04)), var(--embed-ground);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  padding: 0 calc(16px * var(--density-scale)) 0 0;
 }
 .embed-vol-range,
 .embed-setting input[type="range"] {
@@ -534,25 +534,21 @@ html.mpv-active .embed-player.is-casting .embed-bottom * {
   gap: calc(5px * var(--density-scale));
   min-height: 44px;
   padding: 0 calc(12px * var(--density-scale));
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  border-radius: calc(14px * var(--radius-scale));
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.065)), var(--embed-ground);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 5px 16px rgba(0, 0, 0, 0.14);
+  border: 0;
+  border-radius: calc(999px * var(--radius-scale));
+  background: transparent;
   color: #fff;
   font: inherit;
   font-size: 0.75rem;
   font-weight: 750;
   cursor: pointer;
-  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .embed-next-btn:hover {
-  border-color: rgba(255, 255, 255, 0.24);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.23), rgba(255, 255, 255, 0.11)), var(--embed-ground);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 8px 20px rgba(0, 0, 0, 0.22);
-  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.16);
 }
 .embed-next-btn:active {
-  transform: translateY(0) scale(0.96);
+  transform: scale(0.96);
 }
 
 /* ── Popover menus ──────────────────────────────────────────────────────────*/

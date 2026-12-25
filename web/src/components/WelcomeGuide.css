@@ -200,7 +200,7 @@
 .welcome-dot.is-active {
   width: 22px;
   border-radius: var(--r-pill);
-  background: linear-gradient(90deg, var(--accent), var(--accent-secondary));
+  background: var(--accent);
 }
 
 .welcome-foot {

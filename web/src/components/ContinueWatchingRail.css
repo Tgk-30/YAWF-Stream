@@ -180,8 +180,7 @@
   height: 100%;
   min-width: 4px;
   border-radius: 0 calc(2px * var(--radius-scale)) calc(2px * var(--radius-scale)) 0;
-  background: linear-gradient(90deg, var(--accent), var(--accent-secondary));
-  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.6);
+  background: var(--accent);
 }
 
 @media (max-width: 767px) {

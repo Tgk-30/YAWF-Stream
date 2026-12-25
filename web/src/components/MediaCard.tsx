@@ -61,6 +61,8 @@ export const MediaCard = memo(function MediaCard({
 }: MediaCardProps) {
   const poster = MediaPreviewNS.posterURL(item);
   const rating = MediaPreviewNS.ratingString(item);
+  // Once per card: on the picture, or under it when Appearance hides it there.
+  const ratingOnPoster = showPosterRatings && rating !== "" && rating !== "N/A";
   const [loaded, setLoaded] = useState(false);
   // A poster URL can still 404 or fail to decode. Track that so we swap in the
   // designed fallback tile instead of leaving the browser's broken-image glyph.
@@ -146,7 +148,7 @@ export const MediaCard = memo(function MediaCard({
           </span>
         )}
 
-        {showPosterRatings && rating !== "" && rating !== "N/A" && (
+        {ratingOnPoster && (
           <span
             className="media-card-poster-rating"
             aria-label={`Rating ${rating} out of 10`}
@@ -162,7 +164,7 @@ export const MediaCard = memo(function MediaCard({
             <div className="media-card-reveal-title">{title}</div>
             <div className="media-card-reveal-meta">
               {year != null && <span>{year}</span>}
-              {rating !== "" && (
+              {!ratingOnPoster && rating !== "" && (
                 <span className="media-card-reveal-rating">
                   <Icon name="star" size={10} className="t-warning" />
                   {rating}
@@ -197,7 +199,7 @@ export const MediaCard = memo(function MediaCard({
       <div className="media-card-title">{title}</div>
       <div className="media-card-meta">
         <span className="media-card-year">{year ?? ""}</span>
-        {rating !== "" && (
+        {!ratingOnPoster && rating !== "" && (
           <span className="media-card-rating">
             <Icon name="star" size={11} className="t-warning" />
             {rating}

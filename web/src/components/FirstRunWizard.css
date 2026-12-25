@@ -220,7 +220,7 @@
   padding: calc(3px * var(--density-scale)) calc(8px * var(--density-scale));
   border-radius: var(--r-pill);
   color: var(--on-accent);
-  background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+  background: var(--accent);
 }
 /* A cautionary badge must not wear the same accent as "Recommended". */
 .first-run-choice-badge.is-caution {
@@ -302,11 +302,9 @@
   border: 0.75px solid var(--glass-border);
 }
 .first-run-primary {
-  color: #fff;
+  color: var(--on-accent);
   border-color: transparent;
-  background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
-  box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  background: var(--accent);
 }
 .first-run-primary:disabled {
   opacity: 0.6;
@@ -385,7 +383,7 @@ html[data-tv-mode="true"] .server-setup-card .first-run-skip {
   border: 0.75px solid var(--glass-border);
 }
 .server-setup-progress-dot.is-active .server-setup-progress-num {
-  background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+  background: var(--accent);
   color: var(--on-accent);
   border-color: transparent;
 }

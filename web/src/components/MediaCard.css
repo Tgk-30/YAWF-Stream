@@ -144,8 +144,7 @@
   height: 100%;
   min-width: 3px;
   border-radius: 0 calc(2px * var(--radius-scale)) calc(2px * var(--radius-scale)) 0;
-  background: linear-gradient(90deg, var(--accent), var(--accent-secondary));
-  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.6);
+  background: var(--accent);
 }
 
 /* Shimmer placeholder while the poster loads. */
@@ -365,7 +364,6 @@
   font-size: 0.8125rem;
   font-weight: 600;
   line-height: 1.25;
-  height: calc(1.25em * 2);
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -383,6 +381,8 @@
   align-items: center;
   justify-content: space-between;
   width: var(--poster-w);
+  /* Belongs to the title, so it stands closer to it than to the picture. */
+  margin-top: calc(-4px * var(--density-scale));
   font-size: 0.75rem;
   min-height: 18px;
 }
