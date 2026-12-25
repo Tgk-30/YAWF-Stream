@@ -3,20 +3,8 @@ import { gsap, useGSAP } from '@/lib/gsap';
 import { usePrefersReducedMotion } from '@/lib/motion';
 import BackgroundVideo from '@/components/BackgroundVideo';
 import Chip from '@/components/Chip';
+import CascadeChars from '@/components/CascadeChars';
 import { asset } from '@/lib/asset';
-
-/** Chars wrapped in overflow-hidden masks for the cascade (parent carries text styles). */
-function CascadeChars({ text }: { text: string }) {
-  return (
-    <>
-      {[...text].map((c, i) => (
-        <span key={i} className="char-mask" aria-hidden="true">
-          <span className={c === ' ' ? 'char char-space' : 'char'}>{c === ' ' ? '\u00a0' : c}</span>
-        </span>
-      ))}
-    </>
-  );
-}
 
 const PLATFORM_CHIPS = ['macOS', 'Linux', 'Android TV', 'Google TV', 'iPhone & iPad', 'Android', 'any browser'];
 
@@ -104,8 +92,8 @@ export default function Hero() {
         </h1>
 
         <p className="dv-lede lede mx-auto mt-6 max-w-[720px]">
-          Desktop apps for macOS and Linux, a native Android TV and Google TV app, and a mobile PWA your running server
-          hosts. No standalone iOS package is published. Windows is held until its signing gate passes. Browser TV mode
+          Desktop apps for macOS and Linux, native Android apps for phones, tablets, Android TV and Google TV, and a web
+          app your running server hosts for iPhone and iPad. No standalone iOS package is published. Windows is held until its signing gate passes. Browser TV mode
           pairs with a phone remote, while every screen keeps one library and resume position.
         </p>
 

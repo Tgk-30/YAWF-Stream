@@ -32,7 +32,7 @@ const PROFILES: Profile[] = [
     ring: 'ring-brand',
     text: 'text-brand',
     rows: [
-      { title: 'The Last Relay', meta: '1:12 left · 4K', progress: 0.62 },
+      { title: 'The Glass Vault', meta: '1:12 left · 4K', progress: 0.62 },
       { title: 'Night Signal', meta: '42 min left', progress: 0.41 },
       { title: 'Orbital', meta: 'start over', progress: 0.03 },
     ],
@@ -46,9 +46,9 @@ const PROFILES: Profile[] = [
     text: 'text-accent2',
     locked: true,
     rows: [
-      { title: 'Copper Noir', meta: '38 min left', progress: 0.55 },
-      { title: 'Deep Field', meta: 'E04 · 21 min left', progress: 0.7 },
-      { title: 'Paper Harvest', meta: '1:26 left', progress: 0.18 },
+      { title: 'Parallax', meta: '38 min left', progress: 0.55 },
+      { title: 'Biolumen', meta: 'E04 · 21 min left', progress: 0.7 },
+      { title: 'The Last Relay', meta: '1:26 left', progress: 0.18 },
     ],
   },
   {
@@ -60,9 +60,9 @@ const PROFILES: Profile[] = [
     text: 'text-warm',
     badge: 'maturity cap',
     rows: [
-      { title: 'The Clockwork Sea', meta: '12 min left', progress: 0.88 },
-      { title: 'Deep Field', meta: 'E02 · halfway', progress: 0.5 },
-      { title: 'Paper Harvest', meta: 'just started', progress: 0.06 },
+      { title: 'Ember Road', meta: '12 min left', progress: 0.88 },
+      { title: 'Biolumen', meta: 'E02 · halfway', progress: 0.5 },
+      { title: 'The Last Relay', meta: 'just started', progress: 0.06 },
     ],
   },
   {
@@ -73,9 +73,9 @@ const PROFILES: Profile[] = [
     ring: 'ring-line-strong',
     text: 'text-ink-2',
     rows: [
-      { title: 'Ember Road', meta: '58 min left', progress: 0.44 },
+      { title: 'Westbound Static', meta: '58 min left', progress: 0.44 },
       { title: 'Orbital', meta: 'just started', progress: 0.09 },
-      { title: 'The Last Relay', meta: 'not started', progress: 0 },
+      { title: 'The Glass Vault', meta: 'not started', progress: 0 },
     ],
   },
 ];

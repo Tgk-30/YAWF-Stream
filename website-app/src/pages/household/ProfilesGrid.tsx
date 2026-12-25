@@ -267,8 +267,8 @@ export default function ProfilesGrid() {
               <CardHeader initial="A" name="Alex" role="admin" ring="var(--brand)" />
               <div className="space-y-3.5">
                 <ResumeBar title="Night Signal · S1E4" pct={0.62} delay={0.35} />
-                <ResumeBar title="Ember Road" pct={0.18} delay={0.5} />
-                <ResumeBar title="Glass Harbor · S2E1" pct={0.94} delay={0.65} />
+                <ResumeBar title="The Last Relay" pct={0.18} delay={0.5} />
+                <ResumeBar title="Orbital · S2E1" pct={0.94} delay={0.65} />
               </div>
               <div className="mt-6">
                 <TasteRow posters={[1, 2, 3]} />
@@ -289,8 +289,8 @@ export default function ProfilesGrid() {
               <CardHeader initial="S" name="Sam" role="member · password on" ring="var(--accent)" />
               <PasscodeGate>
                 <div className="space-y-3.5">
-                  <ResumeBar title="The Last Relay" pct={0.41} delay={0.35} />
-                  <ResumeBar title="Paper Comet" pct={0.77} delay={0.5} />
+                  <ResumeBar title="Westbound Static" pct={0.41} delay={0.35} />
+                  <ResumeBar title="The Glass Vault" pct={0.77} delay={0.5} />
                 </div>
                 <div className="mt-6">
                   <TasteRow posters={[5, 6, 7]} />

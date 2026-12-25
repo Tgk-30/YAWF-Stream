@@ -35,10 +35,11 @@ export default function RingGate({ driver, className }: RingGateProps) {
   if (!webglOk) {
     return (
       <div
-        className={cn('overflow-hidden', className)}
+        // The still picture fills the hero. Shifted like the 3D scene it would show a hard edge down the left side.
+        className={cn('overflow-hidden', className, 'md:translate-x-0')}
         style={{ background: 'radial-gradient(closest-side, rgba(var(--brand-rgb), 0.12), transparent), var(--bg-0)' }}
       >
-        <img src={asset('ring-gate-poster.jpg')} alt="" className="h-full w-full object-cover opacity-80" />
+        <img src={asset('ring-gate-poster.jpg')} alt="" className="h-full w-full object-cover opacity-40" />
       </div>
     );
   }

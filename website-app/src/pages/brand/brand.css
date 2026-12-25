@@ -8,6 +8,15 @@
   color: transparent;
   animation: brandpg-hue-drift 8s linear infinite;
 }
+/* Each letter is its own box, so it needs the gradient too or it stays invisible. */
+.brandpg-shimmer .char {
+  background-image: var(--grad-stream);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-bottom: 0.18em;
+  margin-bottom: -0.18em;
+}
 
 /* gradient token swatches: slow position drift */
 .brandpg-grad-drift {

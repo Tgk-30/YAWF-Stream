@@ -176,20 +176,26 @@
 
 @layer components {
   /* ── Typography helpers ─────────────────────────────── */
+  /* The gradient is only painted inside the box, and headline lines are shorter
+     than their letters, so make room for the tails of g, p and y. */
   .text-gradient {
     background-image: var(--grad-stream);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
+    padding-bottom: 0.18em;
+    margin-bottom: -0.18em;
   }
   /* Character-cascade headlines wrap each glyph in an inline block. Chrome
      does not propagate the parent's background clip into those descendants,
      so give each glyph its own clipped stream gradient. */
-  .text-gradient > .char-mask > .char {
+  .text-gradient .char-mask > .char {
     background-image: var(--grad-stream);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
+    padding-bottom: 0.18em;
+    margin-bottom: -0.18em;
   }
 
   .eyebrow {
@@ -281,6 +287,23 @@
   .border-beam:hover::before {
     opacity: 1;
     animation: beam-orbit 2.4s linear infinite;
+  }
+
+  /* Small controls keep their size but take a finger-sized tap on a touch
+     screen. Only use it where the neighbours leave room for it. */
+  @media (pointer: coarse) {
+    .tap-area {
+      position: relative;
+    }
+    .tap-area::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
   }
 
   /* ── Motion primitives ──────────────────────────────── */

@@ -31,23 +31,32 @@ async function clickText(text) {
     .click({ timeout: 15000 });
 }
 
-// Tier welcome → wizard device path with the real TMDB key → add-later.
-await page.waitForSelector("text=Welcome to DebridStreamer", { timeout: 20000 });
+// A fresh install requires a debrid token on the device path, so take the
+// no-credential Quick setup path, then add the real TMDB key in Settings so
+// Discover shows live artwork.
+await page.waitForSelector("text=Welcome to YAWF Stream", { timeout: 20000 });
 await clickText("Skip");
-await page.waitForSelector("text=How do you want to use DebridStreamer?");
-await clickText("Just watch on this device");
-await page.waitForSelector("text=Power up search");
-await page.fill('.first-run-field input', TMDB_KEY);
-await clickText("Test key & continue");
-await page.waitForSelector("text=Connect your debrid service", { timeout: 20000 });
-await clickText("Add later");
-// Welcome tour → skip; setup nudge → dismiss.
+await page.waitForSelector("text=How do you want to use YAWF Stream?");
+await clickText("Quick setup");
+await page.waitForSelector("text=Continue without adding credentials");
+await page.locator(".first-run-quick-ack input[type=checkbox]").check();
+await clickText("Continue with Quick setup");
+// Welcome tour → skip; setup nudge → dismiss if shown.
 await page.waitForSelector('[aria-label="Skip the tour"]', { timeout: 20000 });
 await page.evaluate(() =>
   document.querySelector('[aria-label="Skip the tour"]').click(),
 );
-await page.waitForSelector(".setup-nudge-dismiss", { timeout: 20000 });
-await page.evaluate(() => document.querySelector(".setup-nudge-dismiss").click());
+await page
+  .waitForSelector(".setup-nudge-dismiss", { timeout: 8000 })
+  .then(() => page.evaluate(() => document.querySelector(".setup-nudge-dismiss").click()))
+  .catch(() => {});
+// Settings → API keys → TMDB key → save, then back to Discover.
+await page.locator('[data-screen="settings"]').first().click();
+await page.locator("main").getByRole("button", { name: "API keys", exact: true }).click();
+await page.fill('input[placeholder="v3 API key"]', TMDB_KEY);
+await clickText("Save changes");
+await page.waitForSelector("text=Saved", { timeout: 15000 }).catch(() => {});
+await page.locator('[data-screen="discover"]').first().click();
 
 // Let Discover hydrate with real TMDB artwork (poster rows + hero backdrop).
 await page.waitForLoadState("networkidle", { timeout: 30000 }).catch(() => {});

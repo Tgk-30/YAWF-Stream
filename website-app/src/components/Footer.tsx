@@ -37,7 +37,8 @@ const COLUMNS: { heading: string; links: { label: string; to: string; external?:
 ];
 
 function FooterLink({ label, to, external }: { label: string; to: string; external?: boolean }) {
-  const classes = 'font-body text-[0.9rem] text-ink-2 transition-colors duration-150 hover:text-brand';
+  const classes =
+    'tap-area font-body text-[0.9rem] text-ink-2 transition-colors duration-150 hover:text-brand';
   if (external) {
     return (
       <a href={to} target="_blank" rel="noreferrer" className={classes}>
@@ -87,7 +88,7 @@ export default function Footer() {
           {COLUMNS.map((col) => (
             <div key={col.heading}>
               <p className="font-mono text-[0.75rem] uppercase tracking-[0.22em] text-ink-3">{col.heading}</p>
-              <ul className="mt-4 flex flex-col gap-2.5">
+              <ul className="mt-4 flex flex-col gap-2.5 [@media(pointer:coarse)]:gap-[1.375rem]">
                 {col.links.map((link) => (
                   <li key={link.label}>
                     <FooterLink {...link} />
@@ -103,7 +104,11 @@ export default function Footer() {
             © {new Date().getFullYear()} YAWF Group. All rights reserved.
           </p>
           <p className="font-mono text-[0.8125rem] tracking-[0.04em] text-ink-3">{theme.brandMeaning}</p>
-          <div className="flex items-center gap-2.5" role="group" aria-label="Theme presets">
+          <div
+            className="flex items-center gap-2.5 [@media(pointer:coarse)]:gap-[30px]"
+            role="group"
+            aria-label="Theme presets"
+          >
             {THEME_PRESET_NAMES.map((name) => (
               <button
                 key={name}
@@ -112,7 +117,7 @@ export default function Footer() {
                 aria-label={`Theme: ${THEME_PRESETS[name].label}`}
                 onClick={() => applyPreset(name)}
                 className={cn(
-                  'h-3.5 w-3.5 rounded-full border border-white/15 transition-transform duration-150 hover:scale-125',
+                  'tap-area h-3.5 w-3.5 rounded-full border border-white/15 transition-transform duration-150 hover:scale-125',
                   preset === name && 'ring-2 ring-brand ring-offset-2 ring-offset-bg-1',
                 )}
                 style={{ background: THEME_PRESETS[name].brand }}

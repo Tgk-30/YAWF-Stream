@@ -4,21 +4,9 @@ import { usePrefersReducedMotion } from '@/lib/motion';
 import { ANDROID_PHONE_RELEASE, DOWNLOAD_LINKS, GITHUB_DESKTOP_RELEASE, GITHUB_REPO, VERSION } from '@/lib/site';
 import BackgroundVideo from '@/components/BackgroundVideo';
 import Chip from '@/components/Chip';
+import CascadeChars from '@/components/CascadeChars';
 import { asset } from '@/lib/asset';
 import { PrimaryButton } from '@/components/Buttons';
-
-/** Chars wrapped in overflow-hidden masks for the cascade (parent carries text styles). */
-function CascadeChars({ text }: { text: string }) {
-  return (
-    <>
-      {[...text].map((c, i) => (
-        <span key={i} className="char-mask" aria-hidden="true">
-          <span className={c === ' ' ? 'char char-space' : 'char'}>{c === ' ' ? '\u00a0' : c}</span>
-        </span>
-      ))}
-    </>
-  );
-}
 
 const META_CHIPS: { label: string; href?: string }[] = [
   { label: `Desktop ${VERSION}`, href: GITHUB_DESKTOP_RELEASE },

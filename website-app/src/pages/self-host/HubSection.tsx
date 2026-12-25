@@ -139,7 +139,7 @@ export default function HubSection() {
                       <span className="block font-body text-[1rem] font-semibold leading-[1.5] text-ink-1">
                         {item.title}
                       </span>
-                      <span className="block truncate font-body text-[0.875rem] leading-[1.5] text-ink-2">
+                      <span className="block font-body text-[0.875rem] leading-[1.5] text-ink-2">
                         {item.line}
                       </span>
                     </span>

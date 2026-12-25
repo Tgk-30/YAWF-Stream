@@ -4,11 +4,14 @@ import { Check, HeartPulse, RotateCcw, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Chip from '@/components/Chip';
 import { PlayGlyph } from '@/components/Buttons';
-import { posterSrc } from '@/pages/household/data';
+import { POSTERS, posterSrc, ratingLabel } from '@/pages/household/data';
 
 const EASE_EXPO = [0.16, 1, 0.3, 1] as [number, number, number, number];
 
 type Phase = 'idle' | 'pending' | 'approved' | 'declined';
+
+/** The title the kids profile asks for. */
+const WANTED = POSTERS[6];
 
 /* ── tiny animated stat bits ───────────────────────────────────────────── */
 
@@ -104,14 +107,14 @@ export default function RequestFlow() {
           viewport={{ once: true, amount: 0.4 }}
           transition={{ duration: reduced ? 0.2 : 0.6, ease: EASE_EXPO }}
         >
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {/* Pane A - Kids profile */}
             <div className="rounded-card border border-line bg-bg-0/60 p-4">
               <p className="mb-3 font-mono text-[0.6875rem] uppercase tracking-[0.18em] text-ink-3">Kids profile</p>
               <div className="overflow-hidden rounded-md border border-line">
                 <img
-                  src={posterSrc(7)}
-                  alt="Orbital - invented sci-fi puzzle poster"
+                  src={posterSrc(WANTED.n)}
+                  alt={`${WANTED.title} - invented ${WANTED.genre} poster`}
                   loading="lazy"
                   draggable={false}
                   className="aspect-[2/3] w-full object-cover"
@@ -120,12 +123,14 @@ export default function RequestFlow() {
               <div className="mt-3 flex items-center justify-between gap-2">
                 <div>
                   <p className="font-display text-[0.95rem] font-semibold uppercase tracking-[0.02em] text-ink-1">
-                    Orbital
+                    {WANTED.title}
                   </p>
-                  <p className="font-mono text-[0.6875rem] tracking-[0.04em] text-ink-3">sci-fi puzzle · 13+</p>
+                  <p className="font-mono text-[0.6875rem] tracking-[0.04em] text-ink-3">
+                    {WANTED.genre} · {ratingLabel(WANTED.rating)}
+                  </p>
                 </div>
                 <Chip variant="outline" className="px-2 py-0.5 text-[0.625rem]">
-                  not in library
+                  {phase === 'approved' ? 'in library' : 'not in library'}
                 </Chip>
               </div>
 
@@ -214,17 +219,24 @@ export default function RequestFlow() {
               </div>
 
               <div className="relative flex-1">
-                {/* empty state */}
-                {!showCard && (
-                  <div className="flex h-full min-h-[180px] flex-col items-center justify-center rounded-row border border-dashed border-line-strong px-3 text-center">
-                    <p className="font-mono text-[0.6875rem] leading-[1.6] tracking-[0.04em] text-ink-3">
-                      {queueGone ? 'all clear - nothing pending' : 'no pending requests'}
-                    </p>
-                  </div>
-                )}
+                {/* one at a time: the card leaves before the empty state takes its place */}
+                <AnimatePresence mode="wait" initial={false}>
+                  {!showCard && (
+                    <motion.div
+                      key="empty"
+                      className="flex h-full min-h-[180px] flex-col items-center justify-center rounded-row border border-dashed border-line-strong px-3 text-center"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0, transition: { duration: 0.1 } }}
+                      transition={{ duration: 0.2 }}
+                    >
+                      <p className="font-mono text-[0.6875rem] leading-[1.6] tracking-[0.04em] text-ink-3">
+                        {queueGone ? 'all clear - nothing pending' : 'no pending requests'}
+                      </p>
+                    </motion.div>
+                  )}
 
-                {/* the traveling request card */}
-                <AnimatePresence>
+                  {/* the traveling request card */}
                   {showCard && (
                     <motion.div
                       key="request-card"
@@ -243,8 +255,8 @@ export default function RequestFlow() {
                           K
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-body text-[0.8125rem] font-semibold leading-[1.4] text-ink-1">
-                            Kids wants <span className="text-brand">Orbital</span>
+                          <p className="font-body text-[0.8125rem] font-semibold leading-[1.4] text-ink-1">
+                            Kids wants <span className="text-brand">{WANTED.title}</span>
                           </p>
                           <p className="font-mono text-[0.625rem] tracking-[0.04em] text-ink-3">just now</p>
                         </div>
@@ -292,7 +304,7 @@ export default function RequestFlow() {
                           type="button"
                           onClick={() => resolve('approved')}
                           disabled={phase !== 'pending'}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-chip px-3 py-2 font-display text-[0.75rem] font-semibold text-[var(--ink-on-brand)] transition-[transform,opacity] duration-200 hover:scale-[1.02] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40"
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-chip px-3 max-[359px]:px-2 py-2 font-display text-[0.75rem] font-semibold text-[var(--ink-on-brand)] transition-[transform,opacity] duration-200 hover:scale-[1.02] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40"
                           style={{ backgroundImage: 'var(--grad-stream)' }}
                         >
                           <Check className="h-3 w-3" />
@@ -302,7 +314,7 @@ export default function RequestFlow() {
                           type="button"
                           onClick={() => resolve('declined')}
                           disabled={phase !== 'pending'}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-chip border border-line-strong bg-[var(--surface-glass)] px-3 py-2 font-display text-[0.75rem] font-semibold text-brand transition-[background-color,transform] duration-200 hover:bg-[var(--surface-glass-2)] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40"
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-chip border border-line-strong bg-[var(--surface-glass)] px-3 max-[359px]:px-2 py-2 font-display text-[0.75rem] font-semibold text-brand transition-[background-color,transform] duration-200 hover:bg-[var(--surface-glass-2)] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40"
                         >
                           <X className="h-3 w-3" />
                           Decline

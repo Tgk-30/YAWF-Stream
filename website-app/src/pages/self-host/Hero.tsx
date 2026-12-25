@@ -2,20 +2,8 @@ import { memo, useRef } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { gsap, useGSAP } from '@/lib/gsap';
 import BackgroundVideo from '@/components/BackgroundVideo';
+import CascadeChars from '@/components/CascadeChars';
 import { asset } from '@/lib/asset';
-
-/** Chars wrapped in overflow-hidden masks for the cascade (parent carries text styles). */
-function CascadeChars({ text }: { text: string }) {
-  return (
-    <>
-      {[...text].map((c, i) => (
-        <span key={i} className="char-mask" aria-hidden="true">
-          <span className={c === ' ' ? 'char char-space' : 'char'}>{c === ' ' ? '\u00a0' : c}</span>
-        </span>
-      ))}
-    </>
-  );
-}
 
 const HOSTS = ['always-on desktop', 'NAS', 'VPS', 'Raspberry Pi', 'home server'];
 

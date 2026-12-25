@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from 'react';
+import { Fragment, memo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { Check, Copy, Share } from 'lucide-react';
@@ -222,7 +222,7 @@ function CopyHintButton({ hint }: { hint: string }) {
     <button
       type="button"
       onClick={copy}
-      className="mt-7 inline-flex items-center gap-2 font-mono text-[0.75rem] tracking-[0.04em] text-ink-3 transition-colors duration-150 hover:text-brand"
+      className="tap-area mt-7 inline-flex items-center gap-2 font-mono text-[0.75rem] tracking-[0.04em] text-ink-3 transition-colors duration-150 hover:text-brand"
     >
       {copied ? <Check className="h-3.5 w-3.5 text-brand" /> : <Copy className="h-3.5 w-3.5" />}
       {copied ? 'Copied ✓' : 'copy install hint'}
@@ -263,7 +263,7 @@ const CHAPTERS: Chapter[] = [
       'Tap Install app (or menu → Install)',
       "It's on your home screen",
     ],
-    tip: 'Android only offers this from a secure origin, so plain http:// shows no install option',
+    tip: 'Android only offers this over https. No server? The native Android app works without one',
     hint: 'Open server URL in Chrome/Edge → Install app',
     kind: 'android',
   },
@@ -293,17 +293,17 @@ function ChapterBlock({ chapter, flip }: { chapter: Chapter; flip: boolean }) {
       <div className={cn(flip && 'lg:order-2')}>
         <h3 className="display-m font-display">
           {words.map((word, i) => (
-            <motion.span
-              key={`${word}-${i}`}
-              className="inline-block will-change-transform"
-              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 28, filter: 'blur(6px)' }}
-              whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              viewport={{ once: true, amount: 0.75 }}
-              transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.07 }}
-            >
-              {word}
-              {i < words.length - 1 ? ' ' : ''}
-            </motion.span>
+            <Fragment key={`${word}-${i}`}>
+              <motion.span
+                className="inline-block will-change-transform"
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 28, filter: 'blur(6px)' }}
+                whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                viewport={{ once: true, amount: 0.75 }}
+                transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.07 }}
+              >
+                {word}
+              </motion.span>{' '}
+            </Fragment>
           ))}
         </h3>
 

@@ -5,22 +5,10 @@ import { gsap, useGSAP } from '@/lib/gsap';
 import { THEME_PRESETS, useThemePreset } from '@/theme.config';
 import BackgroundVideo from '@/components/BackgroundVideo';
 import Chip from '@/components/Chip';
+import CascadeChars from '@/components/CascadeChars';
 import { asset } from '@/lib/asset';
 
 const EASE_EXPO = [0.16, 1, 0.3, 1] as [number, number, number, number];
-
-/** Chars wrapped in overflow-hidden masks for the cascade (parent carries text styles). */
-function CascadeChars({ text }: { text: string }) {
-  return (
-    <>
-      {[...text].map((c, i) => (
-        <span key={i} className="char-mask" aria-hidden="true">
-          <span className={c === ' ' ? 'char char-space' : 'char'}>{c === ' ' ? '\u00a0' : c}</span>
-        </span>
-      ))}
-    </>
-  );
-}
 
 interface AvatarSpec {
   name: string;

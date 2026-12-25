@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { GhostButton, PrimaryButton } from '@/components/Buttons';
 
@@ -8,16 +9,17 @@ export default function ClosingCta() {
   const reduced = useReducedMotion();
 
   const word = (text: string, i: number, gradient = false) => (
-    <motion.span
-      key={text}
-      className={gradient ? 'text-gradient inline-block will-change-transform' : 'inline-block will-change-transform'}
-      initial={reduced ? { opacity: 0 } : { opacity: 0, y: 40, filter: 'blur(8px)' }}
-      whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-      viewport={{ once: true, amount: 0.75 }}
-      transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.09 }}
-    >
-      {text}{' '}
-    </motion.span>
+    <Fragment key={text}>
+      <motion.span
+        className={gradient ? 'text-gradient inline-block will-change-transform' : 'inline-block will-change-transform'}
+        initial={reduced ? { opacity: 0 } : { opacity: 0, y: 40, filter: 'blur(8px)' }}
+        whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+        viewport={{ once: true, amount: 0.75 }}
+        transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.09 }}
+      >
+        {text}
+      </motion.span>{' '}
+    </Fragment>
   );
 
   return (

@@ -126,7 +126,11 @@ export default function StreamPicker() {
         if (active) setDetected('android-tv');
         return;
       }
-      if (/iPhone|iPad|iPod|Android/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+      if (/Android/i.test(ua)) {
+        if (active) setDetected('android-app');
+        return;
+      }
+      if (/iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
         if (active) setDetected('pwa');
         return;
       }
@@ -163,9 +167,11 @@ export default function StreamPicker() {
 
   const detectedLabel =
     detected === 'pwa'
-      ? 'Mobile browser detected: open the PWA from a running server. No standalone iOS package is published.'
+      ? 'iPhone or iPad detected: open the PWA from a running server. No standalone iOS package is published.'
       : detected === 'android-tv'
         ? 'Android TV detected: install the signed TV APK.'
+      : detected === 'android-app'
+        ? 'Android detected: install the signed Android APK. It works without a server.'
       : detected === 'linux'
         ? 'Linux detected: the amd64 AppImage is the desktop option shown here.'
         : detected === 'mac-arm'

@@ -470,7 +470,7 @@ function initTilt() {
 }
 
 if (typeof window !== "undefined") {
-  window.DebridStreamerWebsite = {
+  window.YAWFStreamWebsite = {
     bestAsset,
     detectPlatform,
     isInstallerAsset,
@@ -481,7 +481,7 @@ if (typeof window !== "undefined") {
   };
 }
 
-if (typeof window !== "undefined" && !window.__DEBRIDSTREAMER_WEBSITE_TEST__) {
+if (typeof window !== "undefined" && !window.__YAWF_STREAM_WEBSITE_TEST__) {
   hydrateDownloads();
   initCommandCopy();
   initMobileMenu();

@@ -144,7 +144,7 @@ const CARDS: BentoCard[] = [
     title: 'Profiles',
     copy: 'A library per person - optional passwords, kids mode.',
     tag: 'whole house',
-    span: 'lg:col-span-2',
+    span: 'lg:col-span-4',
     widget: 'avatars',
   },
   {
@@ -232,7 +232,7 @@ function Widget({ kind }: { kind?: BentoCard['widget'] }) {
   }
 }
 
-/** Section 4 - Features bento: 9-feature preview grid linking to /features. */
+/** Section 4 - Features bento: 8-feature preview grid linking to /features. */
 export default function FeaturesBento() {
   const reduced = useReducedMotion();
 
@@ -242,7 +242,7 @@ export default function FeaturesBento() {
         <SectionHeading
           eyebrow="// FEATURES"
           title="Everything a streamer should be."
-          lede="Nine reasons your server becomes the best screen in the house."
+          lede="Eight reasons your server becomes the best screen in the house."
           link={{ to: '/features', label: 'All features' }}
         />
 

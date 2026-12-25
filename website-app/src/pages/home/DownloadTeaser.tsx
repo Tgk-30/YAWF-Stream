@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { AppWindow, Apple, Smartphone, Terminal, Tv } from 'lucide-react';
+import { AppWindow, Apple, Smartphone, Tablet, Terminal, Tv } from 'lucide-react';
 import BackgroundVideo from '@/components/BackgroundVideo';
 import SectionHeading from '@/components/SectionHeading';
 import StreamRow from '@/components/StreamRow';
@@ -42,8 +42,18 @@ const ROWS = [
   },
   {
     icon: <Smartphone className="h-5 w-5" />,
-    title: 'Phone & tablet PWA',
-    meta: [{ label: 'running server required', variant: 'dim' as const }],
+    title: 'Android phone & tablet',
+    meta: [
+      { label: 'Native app', variant: 'instant' as const },
+      { label: 'no server needed', variant: 'dim' as const },
+    ],
+    size: '.apk',
+    href: DOWNLOAD_LINKS.androidPhone,
+  },
+  {
+    icon: <Tablet className="h-5 w-5" />,
+    title: 'iPhone & iPad',
+    meta: [{ label: 'web app from your server', variant: 'dim' as const }],
     href: '/devices',
   },
 ];

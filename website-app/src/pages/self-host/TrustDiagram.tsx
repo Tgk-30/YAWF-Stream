@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, memo, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { Box, KeyRound, Laptop, ShieldCheck, Smartphone, Tv } from 'lucide-react';
@@ -206,16 +206,17 @@ export default function TrustDiagram() {
           </motion.p>
           <h2 className="display-m mt-4 font-display">
             {titleWords.map((word, i) => (
-              <motion.span
-                key={word}
-                className="inline-block will-change-transform"
-                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 32, filter: 'blur(8px)' }}
-                whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                viewport={{ once: true, amount: 0.8 }}
-                transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.07 }}
-              >
-                {word}{' '}
-              </motion.span>
+              <Fragment key={word}>
+                <motion.span
+                  className="inline-block will-change-transform"
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, y: 32, filter: 'blur(8px)' }}
+                  whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                  viewport={{ once: true, amount: 0.8 }}
+                  transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.07 }}
+                >
+                  {word}
+                </motion.span>{' '}
+              </Fragment>
             ))}
             <motion.span
               className="text-gradient inline-block will-change-transform"

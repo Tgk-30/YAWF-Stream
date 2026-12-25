@@ -189,7 +189,7 @@ function CopyHint({ text }: { text: string }) {
     <button
       type="button"
       onClick={copy}
-      className="mt-auto inline-flex items-center gap-2 pt-5 font-mono text-[0.75rem] tracking-[0.04em] text-ink-3 transition-colors duration-150 hover:text-brand"
+      className="tap-area mt-auto inline-flex items-center gap-2 pt-5 font-mono text-[0.75rem] tracking-[0.04em] text-ink-3 transition-colors duration-150 hover:text-brand"
     >
       {copied ? <Check className="h-3.5 w-3.5 text-brand" /> : <Copy className="h-3.5 w-3.5" />}
       {copied ? 'Copied ✓' : text}

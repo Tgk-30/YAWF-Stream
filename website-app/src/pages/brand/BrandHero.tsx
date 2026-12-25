@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import BackgroundVideo from '@/components/BackgroundVideo';
 import Chip from '@/components/Chip';
@@ -6,27 +7,38 @@ import { asset } from '@/lib/asset';
 
 const CHIPS = ['one config file', '3 presets', 'CSS variables', 'MIT'];
 
-/** Chars in overflow masks, cascading up with a slight rotate (framer edition). */
+/** Chars in overflow masks, cascading up with a slight rotate (framer edition).
+ * Words stay whole, so a narrow screen never breaks one in the middle. */
 function CascadeChars({ text, delay = 0 }: { text: string; delay?: number }) {
   const reduced = useReducedMotion();
+  const letter = (c: string, i: number) => (
+    <span key={i} className="char-mask" aria-hidden="true">
+      <motion.span
+        className={c === ' ' ? 'char char-space' : 'char'}
+        initial={reduced ? { opacity: 0 } : { y: '110%', rotate: 4 }}
+        animate={reduced ? { opacity: 1 } : { y: '0%', rotate: 0 }}
+        transition={
+          reduced
+            ? { duration: 0.2, delay: delay + i * 0.008 }
+            : { duration: 1.1, ease: EASE_EXPO, delay: delay + i * 0.022 }
+        }
+      >
+        {c === ' ' ? '\u00a0' : c}
+      </motion.span>
+    </span>
+  );
+  const words = text.split(' ');
   return (
     <>
-      {[...text].map((c, i) => (
-        <span key={i} className="char-mask" aria-hidden="true">
-          <motion.span
-            className={c === ' ' ? 'char char-space' : 'char'}
-            initial={reduced ? { opacity: 0 } : { y: '110%', rotate: 4 }}
-            animate={reduced ? { opacity: 1 } : { y: '0%', rotate: 0 }}
-            transition={
-              reduced
-                ? { duration: 0.2, delay: delay + i * 0.008 }
-                : { duration: 1.1, ease: EASE_EXPO, delay: delay + i * 0.022 }
-            }
-          >
-            {c === ' ' ? '\u00a0' : c}
-          </motion.span>
-        </span>
-      ))}
+      {words.map((word, w) => {
+        const start = words.slice(0, w).join(' ').length + (w ? 1 : 0);
+        return (
+          <Fragment key={start}>
+            <span className="inline-block whitespace-nowrap">{[...word].map((c, i) => letter(c, start + i))}</span>
+            {w < words.length - 1 && letter(' ', start + word.length)}
+          </Fragment>
+        );
+      })}
     </>
   );
 }

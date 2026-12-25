@@ -35,8 +35,8 @@ export default function ClosingCta() {
             viewport={{ once: true, amount: 0.75 }}
             transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO }}
           >
-            Your hardware.{' '}
-          </motion.span>
+            Your hardware.
+          </motion.span>{' '}
           <motion.span
             className="text-gradient inline-block will-change-transform"
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 40, filter: 'blur(8px)' }}

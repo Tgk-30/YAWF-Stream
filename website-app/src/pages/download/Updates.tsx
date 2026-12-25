@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { Download, PackageCheck, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -35,7 +35,7 @@ function AutoCheckToggle({ on, onChange }: { on: boolean; onChange: (v: boolean)
       aria-label="Auto-check for updates"
       onClick={() => onChange(!on)}
       className={cn(
-        'relative h-7 w-12 shrink-0 rounded-chip border transition-colors duration-300',
+        'tap-area relative h-7 w-12 shrink-0 rounded-chip border transition-colors duration-300',
         on ? 'border-brand bg-[rgba(var(--brand-rgb),0.18)] shadow-glow-brand' : 'border-line bg-bg-2',
       )}
     >
@@ -75,16 +75,17 @@ export default function Updates() {
         <div>
           <h2 className="display-m font-display">
             {['Updates', 'that', 'respect', 'the', 'projector.'].map((word, i) => (
-              <motion.span
-                key={word}
-                className="inline-block will-change-transform"
-                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 28, filter: 'blur(6px)' }}
-                whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                viewport={{ once: true, amount: 0.8 }}
-                transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.07 }}
-              >
-                {word}{' '}
-              </motion.span>
+              <Fragment key={word}>
+                <motion.span
+                  className="inline-block will-change-transform"
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, y: 28, filter: 'blur(6px)' }}
+                  whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                  viewport={{ once: true, amount: 0.8 }}
+                  transition={{ duration: reduced ? 0.2 : 0.5, ease: EASE_EXPO, delay: i * 0.07 }}
+                >
+                  {word}
+                </motion.span>{' '}
+              </Fragment>
             ))}
           </h2>
           <motion.p

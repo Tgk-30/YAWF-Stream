@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router';
-import { Apple, ChevronDown, Smartphone, Terminal } from 'lucide-react';
+import { Apple, ChevronDown, Smartphone, Tablet, Terminal } from 'lucide-react';
 import { gsap, useGSAP } from '@/lib/gsap';
 import { usePrefersReducedMotion } from '@/lib/motion';
 import { scrollToTarget } from '@/lib/scroll';
@@ -11,26 +11,15 @@ import type { RingGateDriver } from '@/components/RingGate';
 import BackgroundVideo from '@/components/BackgroundVideo';
 import Chip from '@/components/Chip';
 import { GhostButton, PrimaryButton } from '@/components/Buttons';
+import CascadeChars from '@/components/CascadeChars';
 import { asset } from '@/lib/asset';
 
 const QUICK_LINKS = [
   { label: 'macOS', icon: Apple, href: DOWNLOAD_LINKS.macos },
   { label: 'Linux', icon: Terminal, href: DOWNLOAD_LINKS.linux },
-  { label: 'Phone & tablet PWA (server)', icon: Smartphone, href: '/devices' },
+  { label: 'Android', icon: Smartphone, href: DOWNLOAD_LINKS.androidPhone },
+  { label: 'iPhone & iPad (server)', icon: Tablet, href: '/devices' },
 ];
-
-/** Chars wrapped in overflow-hidden masks for the cascade (parent must carry text styles). */
-function CascadeChars({ text }: { text: string }) {
-  return (
-    <>
-      {[...text].map((c, i) => (
-        <span key={i} className="char-mask" aria-hidden="true">
-          <span className={c === ' ' ? 'char char-space' : 'char'}>{c === ' ' ? '\u00a0' : c}</span>
-        </span>
-      ))}
-    </>
-  );
-}
 
 /**
  * Section 1 - Hero: "Your Accounts. Watch Freely."
@@ -121,6 +110,15 @@ export default function Hero() {
 
       {/* 3 - Ring Gate (center-right on desktop, faint + centered on mobile) */}
       <RingGate driver={driverRef} className="absolute inset-0 opacity-30 md:translate-x-[12vw] md:opacity-100" />
+      {/* the rings pass behind the words, so dim them there */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 48% 42% at 50% 50%, rgba(var(--bg-0-rgb), 0.78) 0%, rgba(var(--bg-0-rgb), 0.62) 55%, transparent 100%)',
+        }}
+      />
 
       {/* 4 - content */}
       <div ref={contentRef} className="relative z-10 mx-auto w-full max-w-[1080px] px-6 py-28 text-center">

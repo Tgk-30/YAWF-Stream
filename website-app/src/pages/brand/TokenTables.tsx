@@ -61,20 +61,20 @@ function Swatch({ row }: { row: TokenRow }) {
   if (row.kind === 'gradient') {
     return (
       <span
-        className="brandpg-grad-drift h-8 w-24 shrink-0 rounded-lg border border-line"
+        className="brandpg-grad-drift block h-8 w-16 shrink-0 rounded-lg border border-line sm:w-24"
         style={{ backgroundImage: `var(${row.name})` }}
       />
     );
   }
   if (row.kind === 'glow') {
     return (
-      <span className="flex h-8 w-24 shrink-0 items-center justify-center rounded-lg border border-line bg-bg-0">
+      <span className="flex h-8 w-16 shrink-0 items-center justify-center rounded-lg border border-line bg-bg-0 sm:w-24">
         <span className="h-4 w-10 rounded-md bg-bg-2" style={{ boxShadow: `var(${row.name})` }} />
       </span>
     );
   }
   return (
-    <span className="h-8 w-8 shrink-0 rounded-lg border border-line-strong/50 bg-bg-2 p-1">
+    <span className="block h-8 w-8 shrink-0 rounded-lg border border-line-strong/50 bg-bg-2 p-1">
       <span className="block h-full w-full rounded-[6px]" style={{ background: `var(${row.name})` }} />
     </span>
   );
@@ -94,7 +94,7 @@ function Row({ row, index }: { row: TokenRow; index: number }) {
       viewport={{ once: true, amount: 0.6 }}
       transition={{ duration: reduced ? 0.2 : 0.45, ease: EASE_EXPO, delay: index * 0.05 }}
       className={cn(
-        'group flex w-full items-center gap-4 rounded-row border border-line bg-[var(--surface-glass)] px-4 py-3 text-left',
+        'group flex w-full items-center gap-3 rounded-row border border-line bg-[var(--surface-glass)] px-4 py-3 text-left sm:gap-4',
         'transition-[border-color,background-color] duration-200 hover:border-line-strong hover:bg-[var(--surface-glass-2)]',
       )}
     >
@@ -107,14 +107,15 @@ function Row({ row, index }: { row: TokenRow; index: number }) {
       >
         <Swatch row={row} />
       </motion.span>
-      <span className="w-[5.5rem] shrink-0 font-mono text-[0.8125rem] tracking-[0.02em] text-brand sm:w-28">
-        {row.name}
+      {/* phones stack the name over the role; wider screens put them in one line */}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:contents">
+        <span className="font-mono text-[0.8125rem] tracking-[0.02em] text-brand sm:w-28 sm:shrink-0">{row.name}</span>
+        <span className="hidden w-44 shrink-0 truncate font-mono text-[0.75rem] tracking-[0.02em] text-ink-3 lg:block">
+          {value}
+        </span>
+        <span className="font-body text-[0.8125rem] leading-snug text-ink-2 sm:ml-auto sm:text-right">{row.role}</span>
       </span>
-      <span className="hidden w-44 shrink-0 truncate font-mono text-[0.75rem] tracking-[0.02em] text-ink-3 lg:block">
-        {value}
-      </span>
-      <span className="ml-auto text-right font-body text-[0.8125rem] leading-snug text-ink-2">{row.role}</span>
-      <Copy className="h-3.5 w-3.5 shrink-0 text-ink-3 opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
+      <Copy className="hidden h-3.5 w-3.5 shrink-0 text-ink-3 opacity-0 transition-opacity duration-150 group-hover:opacity-100 sm:block" />
     </motion.button>
   );
 }
@@ -130,7 +131,7 @@ export default function TokenTables() {
           lede="Every swatch below reads the live custom property - drag the playground sliders and watch the table re-theme itself. Click any row to copy it."
         />
 
-        <div className="mt-12 grid gap-10 lg:grid-cols-2">
+        <div className="mt-12 grid grid-cols-1 gap-10 lg:grid-cols-2">
           {GROUPS.map((group) => (
             <div key={group.title} className={group.rows.length > 4 ? 'lg:col-span-2' : undefined}>
               <p className="font-mono text-[0.75rem] uppercase tracking-[0.22em] text-ink-3">
