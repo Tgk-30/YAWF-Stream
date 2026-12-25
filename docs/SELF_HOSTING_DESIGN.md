@@ -1,6 +1,6 @@
-# DebridStreamer Self-Hosting Design And Status
+# YAWF Stream Self-Hosting Design And Status
 
-Design and implementation status for making DebridStreamer work as a local
+Design and implementation status for making YAWF Stream work as a local
 desktop app, an installable PWA, and a multi-profile self-hosted server.
 
 ## Current Status
@@ -13,7 +13,7 @@ The core self-hosting path is implemented:
 - Shared encrypted server credentials with profile-specific override support.
 - Profile-scoped watchlist, history, library, folder, settings, and stream
   session APIs.
-- Server-side metadata/search/discover/calendar and debrid stream resolution
+- Server-side metadata/search/discover/calendar and provider stream resolution
   adapters for the existing frontend.
 - Range-capable stream forwarding so hosted clients play through the server URL.
 - Web Server Mode using the same React UI, `RemoteStore`, same-origin
@@ -29,12 +29,12 @@ The core self-hosting path is implemented:
 Build one product with progressive disclosure, not multiple user-facing apps.
 
 The repo can ship multiple artifacts, but the user should experience one
-DebridStreamer:
+YAWF Stream:
 
 - Desktop app: Tauri wrapper around the shared React UI, with local on-device
   storage and native playback helpers.
 - Server Mode: a backend that serves the same React UI, handles login/profiles,
-  stores shared data, resolves debrid streams, and proxies playback.
+  stores shared data, resolves provider streams, and proxies playback.
 - PWA client: the same UI installed from a hosted Server Mode URL on iOS,
   iPadOS, Android, desktop browsers, and tablets.
 - Docker/server image: the Server Mode artifact for NAS, home server, VPS,
@@ -474,7 +474,7 @@ The current implementation includes:
   runtime.
 - httpOnly cookie sessions.
 - CSRF protection for cookie-authenticated mutations.
-- In-memory rate limits on owner setup, login, invite acceptance, debrid stream
+- In-memory rate limits on owner setup, login, invite acceptance, provider stream
   resolution, and raw stream session creation.
 - Secret encryption at rest.
 - Profile-scoped authorization on every personal record.

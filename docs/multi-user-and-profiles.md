@@ -1,6 +1,6 @@
 # Multi-User & Profiles
 
-A DebridStreamer server is built for a household: multiple people, each with
+A YAWF Stream server is built for a household: multiple people, each with
 their own sign-in and their own private history - while sharing one set of
 provider credentials and one debrid-facing IP.
 

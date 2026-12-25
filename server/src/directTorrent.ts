@@ -470,6 +470,7 @@ export class DirectTorrentRegistry {
     if (this.reservations.size >= this.config.directTorrentMaxSessions) {
       throw Object.assign(new Error("The Direct P2P server is at its session limit."), {
         statusCode: 503,
+        userMessage: true,
       });
     }
     const profileCount = this.profileReservationCounts.get(profileId) ?? 0;
@@ -522,6 +523,7 @@ export class DirectTorrentRegistry {
           if (this.torrents.size + this.opening.size >= this.config.directTorrentMaxActive) {
             throw Object.assign(new Error("The Direct P2P server is at its active torrent limit."), {
               statusCode: 503,
+              userMessage: true,
             });
           }
           pending = this.adapter.open(input.infoHash).then(async (handle) => {
@@ -751,6 +753,7 @@ export async function createWebTorrentAdapter(config: ServerConfig): Promise<Dir
       if ((client as unknown as { destroyed?: boolean }).destroyed === true) {
         throw Object.assign(new Error("The Direct P2P engine is unavailable."), {
           statusCode: 503,
+          userMessage: true,
         });
       }
       const path = join(root, infoHash);
@@ -762,7 +765,7 @@ export async function createWebTorrentAdapter(config: ServerConfig): Promise<Dir
       try {
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(
-            () => reject(Object.assign(new Error("Torrent metadata timed out."), { statusCode: 504 })),
+            () => reject(Object.assign(new Error("Torrent metadata timed out."), { statusCode: 504, userMessage: true })),
             config.directTorrentMetadataTimeoutMs,
           );
           const done = (error?: Error) => {

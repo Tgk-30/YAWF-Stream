@@ -78,6 +78,7 @@ export function getServerGenres(
 ): Promise<unknown>;
 
 export const MAX_CALENDAR_SERIES: 30;
+export const CALENDAR_RECENT_DAYS: 14;
 export const EPISODE_GUIDE_VERSION: "2";
 
 export function resolveEpisodeSource(input: {

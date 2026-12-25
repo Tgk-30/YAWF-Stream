@@ -1,6 +1,6 @@
 # Self-Hosting Guide
 
-Run your own DebridStreamer server so your household can stream from their own
+Run your own YAWF Stream server so your household can stream from their own
 devices, with separate histories, one shared set of provider credentials, and a
 single debrid-facing IP address.
 
@@ -13,15 +13,15 @@ This guide is for a **technical-but-not-expert** self-hoster.
 The server (the `server/` folder in the repo) is a small **Node.js + Fastify +
 SQLite** backend. It:
 
-- Serves the DebridStreamer web app (the same UI as the desktop app) so any
+- Serves the YAWF Stream web app (the same UI as the desktop app) so any
   browser or phone can open it.
 - Handles **login, sessions, and household profiles**.
 - Stores shared settings and **encrypted provider credentials**.
-- Resolves debrid streams **server-side** and proxies the video to your devices,
+- Resolves provider streams **server-side** and proxies the video to your devices,
   so providers see only the server's IP (see
   [Remote access](remote-access.md)).
 
-You do **not** need a server to use DebridStreamer - a single user can run the
+You do **not** need a server to use YAWF Stream - a single user can run the
 desktop app entirely on-device. A server is for sharing across people and
 devices.
 
@@ -40,6 +40,13 @@ and copy/share controls.
 
 Best for: "I already leave my Mac/PC on - let my family use it." No terminal
 required.
+
+- The first start can take up to a minute, because the computer checks the new
+  program before running it. Later starts take a second or two.
+- The first link is for creating the owner account. After that, the app shows
+  the normal link for everyone else.
+- Hosting stops when you quit the app, and closing its window quits it. Minimize
+  it instead, or use Docker below for a server that is always on.
 
 ### 2. Docker on a NAS or VPS
 
@@ -110,7 +117,7 @@ against it during development:
 
 ```sh
 cd web
-VITE_DEBRIDSTREAMER_SERVER_URL=http://localhost:43110 npm run dev
+VITE_YAWF_SERVER_URL=http://localhost:43110 npm run dev
 # open http://127.0.0.1:5173
 ```
 
@@ -141,7 +148,7 @@ environment variables (or in your Docker `.env`).
 | `DS_SERVER_UPDATE_CHECK` | `true` | Let admins see whether a newer published server version is available. |
 | `DS_SERVER_CORS_ORIGIN` | unset | Comma-separated browser origins allowed to call the API with cookies. Usually leave blank when the server also serves the web app. |
 | `DS_SERVER_ALLOW_RAW_STREAM_URLS` | off in production | Lets the server fetch raw upstream URLs, **including private/LAN/loopback addresses**. Keep **disabled** on any public deployment - see warning below. |
-| `DS_SERVER_ENABLE_TRANSCODE` | `true` in official deployments, otherwise `false` | Enables FFmpeg HLS fallback for browser-incompatible streams. FFprobe enables embedded-subtitle preservation. Set `false` on CPU-constrained hosts. |
+| `DS_SERVER_ENABLE_TRANSCODE` | `true` in official deployments and when hosting from the desktop app, otherwise `false` | Enables FFmpeg HLS fallback for browser-incompatible streams. FFprobe enables embedded-subtitle preservation. Set `false` on CPU-constrained hosts. |
 | `DS_SERVER_MAX_TRANSCODES` | `2` | Maximum simultaneous FFmpeg HLS jobs, including a staged quality switch. |
 | `DS_SERVER_TRANSCODE_VIDEO_ENCODER` | `libx264` | Preferred H.264 encoder: `libx264`, `h264_videotoolbox`, `h264_nvenc`, or `h264_qsv`. The server detects FFmpeg support and falls back to `libx264` when available. |
 | `DS_SERVER_TRANSCODE_START_TIMEOUT_MS` | `30000` | Maximum startup wait for the first HLS manifest and segment. |

@@ -22,7 +22,9 @@ services:
     env_file:
       - .env
     environment:
-      PORT: ${PORT:-43110}
+      # Inside the container the port never changes; PORT in .env picks the one
+      # you open, in "ports" below.
+      PORT: "43110"
       HOST: 0.0.0.0
       DS_SERVER_DATA_DIR: /data
       DS_SERVER_DB_PATH: /data/debridstreamer.sqlite

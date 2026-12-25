@@ -1,5 +1,5 @@
 [Unit]
-Description=DebridStreamer self-host server
+Description=YAWF Stream self-host server
 Documentation=https://github.com/Tgk-30/YAWF-Stream
 After=network-online.target
 Wants=network-online.target

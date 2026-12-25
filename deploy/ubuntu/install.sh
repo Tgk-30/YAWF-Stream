@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Native (no-Docker) Ubuntu installer for the DebridStreamer self-host server.
+# Native (no-Docker) Ubuntu installer for the YAWF Stream self-host server.
 # Builds the server + web app from the current checkout and installs them as a
 # systemd service. Re-runnable: it rebuilds and restarts, preserving your env
 # file and data. Requires Node.js 24+ (see deploy/ubuntu/README.md, Option B).
@@ -24,7 +24,7 @@ cd "${REPO_ROOT}"
 
 command -v node >/dev/null || { echo "Node.js not found. Install Node 24+ first." >&2; exit 1; }
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
-if [[ "${NODE_MAJOR}" -lt 22 ]]; then
+if [[ "${NODE_MAJOR}" -lt 24 ]]; then
   echo "Node ${NODE_MAJOR} is too old - install Node 24+ (see README Option B)." >&2
   exit 1
 fi
@@ -70,7 +70,10 @@ fi
 echo "==> Installing systemd service"
 cp deploy/systemd/debridstreamer.service /etc/systemd/system/debridstreamer.service
 systemctl daemon-reload
-systemctl enable --now debridstreamer
+systemctl enable debridstreamer
+# "enable --now" leaves a running server alone, so an update would keep serving
+# the old version. Restart starts it when stopped and replaces it when running.
+systemctl restart debridstreamer
 
 echo
 echo "Done. Server: http://$(hostname -I | awk '{print $1}'):43110"

@@ -468,6 +468,128 @@ describe("transcode staged lifecycle", () => {
     }
   });
 
+  it("carries a subtitle still showing at a resume point into that stream's first fragment", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "yawf-subtitle-carry-"));
+    const database = new AppDatabase(":memory:");
+    seedTranscodeSession(database, "carry");
+    const order: string[] = [];
+    const readSubtitleOverlap = vi.fn(async () => {
+      order.push("scan");
+      return [
+        { start: 20_000, end: 300_000, block: "00:00:20.000 --> 00:05:00.000\nStill showing" },
+        { start: 100_000, end: 110_000, block: "00:01:40.000 --> 00:01:50.000\nAlready over" },
+        { start: 207_500, end: 209_000, block: "00:03:27.500 --> 00:03:29.000\nAfter the seek" },
+      ];
+    });
+    const spawnHls = vi.fn((args: string[]) => {
+      order.push("encoder");
+      const dir = dirname(args.at(-1)!);
+      writeFileSync(join(dir, "stream.m3u8"), "#EXTM3U\n480p.m3u8\n");
+      writeFileSync(join(dir, "480p.m3u8"), "#EXTM3U\n#EXTINF:6,\n480p_seg_00000.ts\n");
+      writeFileSync(join(dir, "480p_seg_00000.ts"), fakeMpegTsSegment());
+      writeFileSync(join(dir, "480p_subtitles.m3u8"), "#EXTM3U\n#EXTINF:6,\n480p0.vtt\n");
+      writeFileSync(join(dir, "480p0.vtt"), "WEBVTT\n");
+      const child = new EventEmitter() as EventEmitter & { kill: () => boolean; stderr: null };
+      child.stderr = null;
+      child.kill = () => { child.emit("exit", 0); return true; };
+      return child as unknown as ChildProcess;
+    });
+    const registry = new TranscodeRegistry(database, {
+      dataDir, maxTranscodes: 1, transcodeVideoEncoder: "libx264", transcodeStartTimeoutMs: 500,
+    } as ServerConfig, {
+      async detect() { return true; },
+      async probeStreams() { return { audio: true, subtitle: true, videoHeight: 480, audioTracks: [] }; },
+      readSubtitleOverlap,
+      spawnHls,
+    });
+    try {
+      const dir = await registry.ensureJob("carry", "https://provider.example/video", {
+        quality: "480p", preserveSubtitles: true, startSeconds: 207.6,
+      });
+      expect(readSubtitleOverlap).toHaveBeenCalledExactlyOnceWith(
+        "https://provider.example/video", 207, expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+      expect(order).toEqual(["scan", "encoder"]);
+      const generation = registry.generationFor("carry", dir)!;
+      expect(await registry.subtitleCarryForAsset("carry", "480p0.vtt", generation)).toEqual([
+        "00:00:20.000 --> 00:05:00.000\nStill showing",
+      ]);
+      // Still showing when the next fragment starts at 213 s.
+      expect(await registry.subtitleCarryForAsset("carry", "480p1.vtt", generation)).toEqual([
+        "00:00:20.000 --> 00:05:00.000\nStill showing",
+      ]);
+      // Not yet in the subtitle playlist, so its start time is unknown.
+      expect(await registry.subtitleCarryForAsset("carry", "480p10.vtt", generation)).toEqual([]);
+      expect(await registry.subtitleCarryForAsset("carry", "480p_seg_00000.ts", generation)).toEqual([]);
+    } finally {
+      await registry.stop(); database.close(); rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("repeats a cue from an earlier fragment into a later one while it is still showing", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "yawf-subtitle-late-"));
+    const database = new AppDatabase(":memory:");
+    seedTranscodeSession(database, "late");
+    const spawnHls = vi.fn((args: string[]) => {
+      const dir = dirname(args.at(-1)!);
+      writeFileSync(join(dir, "stream.m3u8"), "#EXTM3U\n480p.m3u8\n");
+      writeFileSync(join(dir, "480p.m3u8"), "#EXTM3U\n#EXTINF:6,\n480p_seg_00000.ts\n");
+      writeFileSync(join(dir, "480p_seg_00000.ts"), fakeMpegTsSegment());
+      const entries = Array.from({ length: 14 }, (_, i) => `#EXTINF:6.000000,\n480p${i}.vtt`).join("\n");
+      writeFileSync(join(dir, "480p_subtitles.m3u8"), `#EXTM3U\n${entries}\n`);
+      writeFileSync(join(dir, "480p0.vtt"),
+        "WEBVTT\n\n00:00:01.000 --> 00:05:00.000\nLong caption\n\n00:00:02.000 --> 00:00:04.000\nShort line\n");
+      for (let i = 1; i < 14; i += 1) writeFileSync(join(dir, `480p${i}.vtt`), "WEBVTT\n");
+      const child = new EventEmitter() as EventEmitter & { kill: () => boolean; stderr: null };
+      child.stderr = null;
+      child.kill = () => { child.emit("exit", 0); return true; };
+      return child as unknown as ChildProcess;
+    });
+    const registry = new TranscodeRegistry(database, {
+      dataDir, maxTranscodes: 2, transcodeVideoEncoder: "libx264", transcodeStartTimeoutMs: 500,
+    } as ServerConfig, {
+      async detect() { return true; },
+      async probeStreams() { return { audio: true, subtitle: true, videoHeight: 480, audioTracks: [] }; },
+      spawnHls,
+    });
+    try {
+      const dir = await registry.ensureJob("late", "https://provider.example/video", {
+        quality: "480p", preserveSubtitles: true,
+      });
+      const generation = registry.generationFor("late", dir)!;
+      // Turning subtitles on 18 s in loads fragment 3 first.
+      expect(await registry.subtitleCarryForAsset("late", "480p3.vtt", generation)).toEqual([
+        "00:00:01.000 --> 00:05:00.000\nLong caption",
+      ]);
+      expect(await registry.subtitleCarryForAsset("late", "480p0.vtt", generation)).toEqual([]);
+      // Bounded: fragment 0 is more than ten fragments before fragment 12.
+      expect(await registry.subtitleCarryForAsset("late", "480p12.vtt", generation)).toEqual([]);
+    } finally {
+      await registry.stop(); database.close(); rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not scan for earlier subtitles from the start or without preserved subtitles", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "yawf-subtitle-noscan-"));
+    const database = new AppDatabase(":memory:");
+    seedTranscodeSession(database, "noscan");
+    const readSubtitleOverlap = vi.fn(async () => []);
+    const registry = new TranscodeRegistry(database, {
+      dataDir, maxTranscodes: 2, transcodeVideoEncoder: "libx264", transcodeStartTimeoutMs: 500,
+    } as ServerConfig, {
+      async detect() { return true; },
+      async probeStreams() { return { audio: true, subtitle: true, videoHeight: 480, audioTracks: [] }; },
+      readSubtitleOverlap,
+      spawnHls: playableSpawn(),
+    });
+    try {
+      await registry.ensureJob("noscan", "https://provider.example/video", { quality: "480p", startSeconds: 90 });
+      expect(readSubtitleOverlap).not.toHaveBeenCalled();
+    } finally {
+      await registry.stop(); database.close(); rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     ["playlist", false, false, true],
     ["first WebVTT segment", true, false, true],
@@ -2700,6 +2822,20 @@ describe("exact generation recovery release117", () => {
       expect(f.registry.releaseGeneration("release117", f.generation)).toBe(first);
       expect(f.children[0]!.kills).toBe(1);
       await expect(f.registry.ensureJob("release117", "https://provider.example/old", { quality: "480p" })).rejects.toMatchObject({ statusCode: 410 });
+    } finally { await f.cleanup(); }
+  });
+  it("closing a film frees its slot, and the same stream can convert again when it's reopened", async () => {
+    const f = await fixture();
+    try {
+      const closing = f.registry.releaseGeneration("release117", f.generation, true);
+      const reopened = f.registry.ensureJob("release117", "https://provider.example/old", { quality: "480p" });
+      await Promise.resolve(); expect(f.children).toHaveLength(1);
+      f.children[0]!.finish();
+      await expect(closing).resolves.toBe("released");
+      await expect(reopened).resolves.toEqual(expect.any(String));
+      expect(f.children.map(c => c.running)).toEqual([false, true]);
+      await expect(f.registry.releaseGeneration("release117", f.generation, true)).resolves.toBe("conflict");
+      expect(f.children[1]!.kills).toBe(0);
     } finally { await f.cleanup(); }
   });
   it("[release117-conflict] refuses missing/wrong/prepared/pending generation without touching any child", async () => {

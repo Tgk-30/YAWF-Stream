@@ -15,7 +15,7 @@ Tunnel** (public HTTPS hostname). Both avoid port-forwarding.
 
 ## Why route through the server at all (the single-IP rationale)
 
-When you stream **through** your DebridStreamer server, your indexers and debrid
+When you stream **through** your YAWF Stream server, your indexers and debrid
 provider see **one IP address - the server's** - no matter how many people watch
 or where they are.
 
@@ -48,7 +48,7 @@ Best for: your own household and devices.
 ### Steps
 
 1. **Install Tailscale on the server** (the NAS/VPS/Pi/desktop running
-   DebridStreamer) and sign in. Each machine joins your *tailnet*.
+   YAWF Stream) and sign in. Each machine joins your *tailnet*.
    - Docs: <https://tailscale.com/kb/1017/install>
 2. **Install Tailscale on each viewing device** (phone, tablet, laptop) and sign
    in with the **same account**.
@@ -165,7 +165,7 @@ per-document reply proxy. It does not widen Tauri command permissions or add a
 general JavaScript invocation surface.
 
 > **Important:** Cloudflare Access and Tailscale are *outer* protection layers.
-> They control who can reach the server. They do **not** replace DebridStreamer's
+> They control who can reach the server. They do **not** replace YAWF Stream's
 > own logins and profiles, which keep each person's history, credentials, and
 > sessions separate. Always create real profiles per person - see
 > [Multi-user & profiles](multi-user-and-profiles.md).
@@ -178,7 +178,7 @@ If you host from the desktop app and also expose it via Tailscale or Cloudflare,
 set this before launching the app so the share card / QR prefers your remote URL:
 
 ```sh
-DEBRIDSTREAMER_DESKTOP_SHARE_URL=https://stream.example.com
+YAWF_DESKTOP_SHARE_URL=https://stream.example.com
 ```
 
 ---
@@ -221,5 +221,5 @@ any publicly reachable hostname.
 | Best for | Your own household | Sharing widely / stable public URL |
 | Extra auth | N/A | Optional Cloudflare Access |
 
-Either way, keep DebridStreamer's profiles and passwords in place as the in-app
+Either way, keep YAWF Stream's profiles and passwords in place as the in-app
 boundary.

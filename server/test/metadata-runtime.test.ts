@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CALENDAR_RECENT_DAYS,
   getUpcomingEpisodesForSeries,
   MAX_CALENDAR_SERIES,
 } from "../src/metadata-runtime.js";
@@ -54,5 +55,33 @@ describe("metadata calendar runtime", () => {
         [`series-${index + 1}`, 1],
       ]).flat(),
     );
+  });
+
+  it("keeps the same two weeks of recently aired episodes as the Local Mode calendar", async () => {
+    const service = {
+      async getSeasons() {
+        return [{ seasonNumber: 2 }];
+      },
+      async getEpisodes() {
+        return [
+          { seasonNumber: 2, episodeNumber: 1, title: "Too old", airDate: "2026-12-05" },
+          { seasonNumber: 2, episodeNumber: 2, title: "Window start", airDate: "2026-12-06" },
+          { seasonNumber: 2, episodeNumber: 3, title: "Last week", airDate: "2026-12-18" },
+          { seasonNumber: 2, episodeNumber: 4, title: "Next week", airDate: "2026-12-24" },
+          { seasonNumber: 2, episodeNumber: 5, title: "No date", airDate: null },
+        ];
+      },
+    };
+    const episodes = await getUpcomingEpisodesForSeries(
+      [{ id: "s", type: "series", title: "Signal", tmdbId: 7 }],
+      service,
+      Date.UTC(2026, 11, 20, 12),
+    );
+    expect(episodes.map((episode) => episode.title)).toEqual([
+      "Window start",
+      "Last week",
+      "Next week",
+    ]);
+    expect(CALENDAR_RECENT_DAYS).toBe(14);
   });
 });

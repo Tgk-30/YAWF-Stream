@@ -1,8 +1,12 @@
-# Run DebridStreamer on an Ubuntu server
+# Run YAWF Stream on an Ubuntu server
 
 Three supported ways to run the self-host server on Ubuntu (22.04 / 24.04, amd64
 or arm64). Docker is the easiest; the native and `.deb` paths are for hosts that
 prefer not to run Docker.
+
+The package, service, user and paths below keep the `debridstreamer` name from
+before the product was renamed, so upgrades keep your configuration and data.
+See [legacy names](../../docs/LEGACY_NAMES.md).
 
 All three serve the web app **and** API on one port (default `43110`) and keep
 state in a single SQLite database, so any device on your network - or a phone via
@@ -21,7 +25,7 @@ linux/arm64 on every release).
 curl -fsSL https://get.docker.com | sh
 
 # 2. Fetch the compose file and an env template into an empty directory.
-mkdir -p ~/debridstreamer && cd ~/debridstreamer
+mkdir -p ~/yawf-stream && cd ~/yawf-stream
 curl -fsSLO https://raw.githubusercontent.com/Tgk-30/YAWF-Stream/main/deploy/compose/docker-compose.ghcr.yml
 curl -fsSL  https://raw.githubusercontent.com/Tgk-30/YAWF-Stream/main/deploy/compose/.env.example -o .env
 
@@ -108,10 +112,12 @@ amd64 and arm64). It installs the built server + web app to
 ```bash
 # Requires Node.js 24+ (see Option B step 1 for NodeSource) - the package
 # depends on `nodejs (>= 24)`.
-curl -fsSLO https://github.com/Tgk-30/YAWF-Stream/releases/download/v2.3.8/debridstreamer-server_2.3.8_all.deb
-sudo apt-get install -y ./debridstreamer-server_2.3.8_all.deb
+# Use the newest server version from the releases page.
+VERSION=2.3.115
+curl -fsSLO "https://github.com/Tgk-30/YAWF-Stream/releases/download/v${VERSION}/debridstreamer-server_${VERSION}_all.deb"
+sudo apt-get install -y "./debridstreamer-server_${VERSION}_all.deb"
 
-# Set the secret key, then start.
+# A secret key is generated for you. Review the settings, then start.
 sudo nano /etc/debridstreamer/debridstreamer.env
 sudo systemctl enable --now debridstreamer
 ```

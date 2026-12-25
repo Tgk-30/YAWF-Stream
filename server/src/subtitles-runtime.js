@@ -16,7 +16,7 @@ import {
 import { parseSubtitles, cuesToVTT } from "../../web/src/services/subtitles/cues.ts";
 import { SubtitleTranslator } from "../../web/src/services/subtitles/SubtitleTranslator.ts";
 import { effectiveCredentialValue } from "./metadata-runtime.js";
-import { selectAICredential, makeAIFetch } from "./ai-runtime.js";
+import { aiFailureMessage, selectAICredential, makeAIFetch } from "./ai-runtime.js";
 import { fetchUpstreamSafely } from "./ssrf.js";
 
 const SUBTITLE_TIMEOUT_MS = 20_000;
@@ -26,7 +26,7 @@ const SUBTITLE_TIMEOUT_MS = 20_000;
  *  covers the full read; undici transparently decompresses gzip before text().
  *
  *  SSRF: the file-download GET targets a CDN URL the OpenSubtitles API returns in
- *  its response body (not a fixed constant), so - like the debrid stream proxy - 
+ *  its response body (not a fixed constant), so - like the provider stream proxy -
  *  it's routed through fetchUpstreamSafely, which refuses private/reserved
  *  addresses and re-validates every redirect hop. `allowPrivate` mirrors the
  *  operator's raw-URLs switch so loopback/LAN dev setups still work. The POST to
@@ -72,7 +72,7 @@ function mapOsError(err, fallbackMessage) {
   if (err instanceof OpenSubtitlesError && err.status === 401) {
     return Object.assign(new Error("The OpenSubtitles API key was rejected."), { statusCode: 400 });
   }
-  return Object.assign(new Error(fallbackMessage), { statusCode: 502 });
+  return Object.assign(new Error(fallbackMessage), { statusCode: 502, userMessage: true });
 }
 
 export async function searchServerSubtitles(db, config, profileId, params) {
@@ -86,7 +86,7 @@ export async function searchServerSubtitles(db, config, profileId, params) {
       languages: params.languages,
     });
   } catch (err) {
-    throw mapOsError(err, "The subtitle search request failed.");
+    throw mapOsError(err, "OpenSubtitles didn't answer the search. Try again in a minute.");
   }
 }
 
@@ -96,7 +96,7 @@ export async function fetchServerSubtitle(db, config, profileId, fileId) {
   try {
     raw = await client.download(fileId);
   } catch (err) {
-    throw mapOsError(err, "The subtitle download failed.");
+    throw mapOsError(err, "That subtitle couldn't be downloaded. Try again, or pick another one.");
   }
   const cues = parseSubtitles(raw);
   if (cues.length === 0) {
@@ -128,8 +128,15 @@ export async function translateServerSubtitle(db, config, profileId, body) {
   const fetchImpl =
     sel.kind === "ollama" ? makeAIFetch({ allowPrivate: config.allowRawStreamUrls }) : makeAIFetch(null);
   const translator = new SubtitleTranslator(translatorConfigFor(sel), fetchImpl);
-  // translate() is best-effort: failed batches keep their original text rather
-  // than throwing, so a flaky provider degrades instead of 500-ing.
-  const cues = await translator.translate(body.cues, body.targetLanguage);
-  return { providerKind: sel.kind, cues };
+  // translate() is best-effort: a failed batch keeps its original text. It only
+  // throws when nothing at all was translated, and then the person is told why.
+  try {
+    const cues = await translator.translate(body.cues, body.targetLanguage);
+    return { providerKind: sel.kind, cues };
+  } catch (error) {
+    throw Object.assign(new Error(aiFailureMessage(error?.status)), {
+      statusCode: 502,
+      userMessage: true,
+    });
+  }
 }

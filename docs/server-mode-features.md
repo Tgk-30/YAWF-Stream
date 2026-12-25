@@ -1,6 +1,6 @@
 # Server-Mode Features
 
-When you open DebridStreamer from a self-hosted server (in a browser or as an
+When you open YAWF Stream from a self-hosted server (in a browser or as an
 installed PWA), you're in **Server Mode**. It runs the **same UI** as the
 desktop app, but the heavy lifting - catalog lookups, search, debrid resolution,
 AI, subtitles - happens on the server using the server's stored credentials, and
@@ -37,11 +37,14 @@ All of this is **profile-scoped**: each person's data is private to them. See
 
 ### AI assistant + mood curate
 
-- The **Assistant** screen works in Server Mode (it is no longer hidden) - it
-  routes to the server, which uses the stored AI provider key.
-- **Discover → "Describe a vibe"** mood curation also runs server-side: the AI
+- The **Assistant** screen works in Server Mode. It asks the server, which uses
+  the stored AI provider key. It is off in the menu at first. Turn it on in
+  Settings, under Appearance.
+- **Search → "Describe a vibe"** mood curation also runs server-side: the AI
   recommends titles, and the server resolves each one to a real catalog item to
   show as posters.
+- **"Will I like this?"** and your own ratings on title pages are Local Mode
+  only.
 
 The server picks the first configured AI provider in this order: **Anthropic,
 OpenAI, then Ollama.** For Anthropic/OpenAI the credential is an API key; for
@@ -151,8 +154,8 @@ The hosted app is installable on iPhone, iPad, Android, and desktop browsers via
 - **Some Simple-mode hiding still applies.** Assistant and Calendar are hidden in
   Simple mode regardless of Server Mode; switch to Advanced to reveal them (see
   [Skill tiers](skill-tiers.md)).
-- **Hard per-profile bandwidth budgets** are not enforced yet - usage is recorded
-  and visible, but not capped.
+- **A monthly bandwidth cap only warns.** Viewers see a notice when they are near
+  or over it, and films still play.
 
 ---
 
@@ -165,9 +168,10 @@ The hosted app is installable on iPhone, iPad, Android, and desktop browsers via
 | Library + Folders (per profile) | Works |
 | AI Assistant + mood curate | Works (needs AI key) |
 | Subtitle search / download / AI translate | Works (needs OpenSubtitles + AI keys) |
-| Debrid streaming via single-IP proxy (Range/seek) | Works |
+| Provider streaming via single-IP proxy (Range/seek) | Works |
 | Per-profile cached-only / quality / size filters | Works |
 | TV browser mode + phone remote | Works |
+| Your own ratings, "Will I like this?" | Local Mode only |
 | Native Android TV / Google TV player | Works |
 | Profile export / import + Local-to-Server migration | Works |
 | Interface + metadata language and region | Works |

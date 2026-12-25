@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -175,6 +175,16 @@ describe("local owner recovery", () => {
     expect(configuredDatabasePath()).toBe("/data/custom.sqlite");
   });
 
+  it("finds the Debian package's database when the terminal has no server settings", () => {
+    delete process.env.DS_SERVER_DATA_DIR;
+    delete process.env.DS_SERVER_DB_PATH;
+    const local = join(process.cwd(), "data", "debridstreamer.sqlite");
+    const here = (...paths: string[]) => (path: string) => paths.includes(path);
+    expect(configuredDatabasePath(here("/var/lib/debridstreamer"))).toBe("/var/lib/debridstreamer/debridstreamer.sqlite");
+    expect(configuredDatabasePath(here(local, "/var/lib/debridstreamer"))).toBe(local);
+    expect(configuredDatabasePath(here())).toBe(local);
+  });
+
   it("creates a verified backup and restores it with a safety copy", () => trackedTest(async () => {
     const dir = mkdtempSync(join(tmpdir(), "yawf-recovery-backup-"));
     const path = join(dir, "server.sqlite");
@@ -195,6 +205,8 @@ describe("local owner recovery", () => {
     const backupResult = await createDatabaseBackup(path, backupPath);
     expect(backupResult.outputPath).toBe(backupPath);
     expect(backupResult.pages).toBeGreaterThan(0);
+    // One backup is one file, so nobody has to guess which to keep.
+    expect(readdirSync(join(dir, "exports"))).toEqual(["known-good.sqlite"]);
 
     const changed = new DatabaseSync(path);
     try {
@@ -206,6 +218,8 @@ describe("local owner recovery", () => {
     const restored = await restoreDatabaseBackup(path, backupPath);
     expect(restored.safetyBackup).not.toBeNull();
     expect(existsSync(restored.safetyBackup!)).toBe(true);
+    expect(readdirSync(dir).filter((name) => name.includes(".restore-"))).toEqual([]);
+    expect(readdirSync(join(dir, "exports"))).toEqual(["known-good.sqlite"]);
 
     const verified = new DatabaseSync(path, { readOnly: true });
     try {
@@ -234,6 +248,49 @@ describe("local owner recovery", () => {
     await expect(restoreDatabaseBackup(path, invalid)).rejects.toThrow(
       "not a YAWF Stream server database",
     );
+  }), NATIVE_RECOVERY_TEST_MS);
+
+  it("won't restore a hand-made copy whose newest changes are in a second file", () => trackedTest(async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yawf-recovery-hand-copy-"));
+    const path = join(dir, "server.sqlite");
+    const copy = join(dir, "copy.sqlite");
+    new AppDatabase(path).close();
+    const live = new DatabaseSync(path);
+    try {
+      live.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;");
+      live
+        .prepare(
+          `INSERT INTO users
+            (id, username, display_name, password_hash, role, created_at)
+           VALUES ('newest', 'newest-owner', 'Newest owner', 'hash', 'owner', ?)`,
+        )
+        .run(new Date().toISOString());
+      copyFileSync(path, copy);
+      copyFileSync(`${path}-wal`, `${copy}-wal`);
+    } finally {
+      live.close();
+    }
+    const before = readFileSync(path);
+
+    await expect(restoreDatabaseBackup(path, copy)).rejects.toThrow(
+      /newest changes in a second file .* Nothing was changed/,
+    );
+    expect(readFileSync(path).equals(before)).toBe(true);
+    expect(readdirSync(dir).filter((name) => /restore|replaced|backups/.test(name))).toEqual([]);
+
+    // The way out the message gives keeps those changes.
+    const complete = join(dir, "complete.sqlite");
+    const restoredPath = join(dir, "restored.sqlite");
+    await createDatabaseBackup(copy, complete);
+    await restoreDatabaseBackup(restoredPath, complete);
+    const restored = new DatabaseSync(restoredPath, { readOnly: true });
+    try {
+      expect(restored.prepare("SELECT username FROM users").all()).toEqual([
+        { username: "newest-owner" },
+      ]);
+    } finally {
+      restored.close();
+    }
   }), NATIVE_RECOVERY_TEST_MS);
 
   it("refuses destructive recovery while the server database is open", () => trackedTest(async () => {

@@ -12,7 +12,19 @@ restore, update rollback, and Local Mode browser or desktop recovery.
 2. Stop Server Mode before resetting an owner or restoring a database.
 3. Copy commands carefully. Never paste passwords, provider tokens, the server
    secret key, session cookies, or recovery output into a public issue.
-4. Keep the same `DS_SERVER_SECRET_KEY` when restoring a database. Changing it
+4. The commands print the database they used. If your server keeps it somewhere
+   else, put `env DS_SERVER_DB_PATH=/path/to/debridstreamer.sqlite` before
+   `node`.
+5. If you installed the prebuilt image, your Compose file is called
+   `docker-compose.ghcr.yml`, or `docker-compose.caddy.yml` with Caddy. Go to
+   its folder instead of `deploy/compose`, and name it once before the Docker
+   commands below, or they stop with "no configuration file provided":
+
+   ```sh
+   export COMPOSE_FILE=docker-compose.ghcr.yml
+   ```
+
+6. Keep the same `DS_SERVER_SECRET_KEY` when restoring a database. Changing it
    makes encrypted provider credentials unreadable.
 
 ## Create a verified Server Mode backup
@@ -48,6 +60,10 @@ Restore validates the input first and creates a timestamped `pre-restore`
 safety backup of the current database. It then replaces the database
 atomically. The `--force` flag is required so a restore cannot happen by
 accident.
+
+Use a file made by `recovery backup`. A database copied by hand can keep its
+newest changes in a second file ending in `-wal`. Restore stops and tells you
+how to turn such a copy into a complete backup.
 
 ### Docker Compose
 

@@ -18,7 +18,7 @@ let profileId: string;
 let ownerHeaders: Record<string, string>;
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 
-function session(url: string, opts: { contentType?: string; expiresAt?: string } = {}) {
+function session(url: string, opts: { contentType?: string; expiresAt?: string; context?: string } = {}) {
   const id = randomId("stream");
   const expiresAt = opts.expiresAt ?? new Date(Date.now() + 60_000).toISOString();
   db.prepare(`INSERT INTO stream_sessions
@@ -28,7 +28,7 @@ function session(url: string, opts: { contentType?: string; expiresAt?: string }
     new Date().toISOString(), expiresAt,
   );
   const token = createHmac("sha256", secret)
-    .update("debridstreamer:stream-playback:v1\0").update(id).update("\0")
+    .update(`${opts.context ?? "yawf-stream:stream-playback:v1"}\0`).update(id).update("\0")
     .update(profileId).update("\0").update(expiresAt).digest("base64url");
   return { id, token, path: `/api/external-stream/${id}/${token}` };
 }
@@ -245,5 +245,30 @@ describe("cookie-free HLS capability graph", () => {
     expect(response.statusCode).toBe(kind === "stalled" ? 504 : 502);
     expect(response.body).not.toContain(origin);
     expect(response.body).not.toContain(root.token);
+  });
+});
+
+describe("playback grant signing", () => {
+  const progressive = () => fetchMock.mockImplementation(async (input) => media(null, "video/mp4", String(input), 200, {
+    "content-length": "4000", "accept-ranges": "bytes",
+  }));
+
+  it("accepts a grant signed under the current context", async () => {
+    progressive();
+    const root = session(`${origin}/video.mp4`);
+    expect((await app.inject({ method: "HEAD", url: root.path })).statusCode).toBe(200);
+  });
+
+  it("still accepts a grant a server signed before the YAWF Stream rename", async () => {
+    progressive();
+    const root = session(`${origin}/video.mp4`, { context: "debridstreamer:stream-playback:v1" });
+    expect((await app.inject({ method: "HEAD", url: root.path })).statusCode).toBe(200);
+  });
+
+  it("rejects a grant signed under any other context before fetching", async () => {
+    progressive();
+    const root = session(`${origin}/video.mp4`, { context: "yawf-stream:other:v1" });
+    expect((await app.inject({ method: "HEAD", url: root.path })).statusCode).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

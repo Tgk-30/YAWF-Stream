@@ -40,10 +40,14 @@ async function main(): Promise<void> {
     }
   }
 
-  const removeShutdownHandlers = installGracefulShutdown(app);
+  const removeShutdownHandlers = installGracefulShutdown(
+    app,
+    process,
+    process.env.DS_SERVER_STOP_WITH_PARENT === "true" ? process.stdin : null,
+  );
   try {
     await app.listen({ host: config.host, port: config.port });
-    app.log.info(`DebridStreamer server listening on http://${config.host}:${config.port}`);
+    app.log.info(`YAWF Stream server listening on http://${config.host}:${config.port}`);
   } catch (error) {
     app.log.error(error);
     process.exitCode = 1;
