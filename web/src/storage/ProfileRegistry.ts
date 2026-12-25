@@ -145,7 +145,7 @@ export async function __resetProfileRegistryForTesting(): Promise<void> {
   await registry.open();
 }
 
-/** Close the registry before deleting every local DebridStreamer database. */
+/** Close the registry before deleting every local YAWF Stream database. */
 export function closeProfileRegistry(): void {
   registry.close();
 }

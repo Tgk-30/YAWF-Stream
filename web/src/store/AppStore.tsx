@@ -60,6 +60,8 @@ import { RemoteStore } from "../storage/RemoteStore";
 import type { ProgressWriteQueue } from "./progressWriteQueue";
 import { AutoResolveScheduler } from "../lib/autoResolve";
 import { isServerMode } from "../lib/serverMode";
+import { isTVMode } from "../lib/tvMode";
+import { onBackDismissOpened, topBackDismiss } from "../components/backDismiss";
 import { setNetworkMode } from "../lib/networkPolicy";
 import { useServerSession } from "../lib/ServerSessionContext";
 import { verifyPassword } from "../lib/passwordHash";
@@ -85,6 +87,20 @@ export function isLocalProfileUnlocked(id: string): boolean {
   return unlockedProfileIds.has(id);
 }
 
+/** A viewer added on this computer has a name and a picture from the start. Their
+ * settings do not know them yet, and could hold those of whoever came before. */
+async function withViewerIdentity(settings: AppSettings): Promise<AppSettings> {
+  if (isServerMode()) return settings;
+  try {
+    const id = await getActiveProfileId();
+    const viewer = id == null ? null : await getProfile(id);
+    if (viewer == null || viewer.isDefault) return settings;
+    return { ...settings, userName: viewer.name, userAvatar: viewer.avatar ?? "" };
+  } catch {
+    return settings;
+  }
+}
+
 /** Outcome of a durable settings write. Reported rather than thrown so the many
  *  fire-and-forget callers can't produce unhandled rejections. */
 export interface SaveResult {
@@ -107,7 +123,7 @@ export type NavigationHistoryLayer =
   | "local-player";
 
 export interface NavigationHistoryEntry {
-  debridStreamerNavigation: 1;
+  yawfStreamNavigation: 1;
   depth: number;
   route: ScreenId;
   browseContext: BrowseContext | null;
@@ -115,6 +131,9 @@ export interface NavigationHistoryEntry {
   detailVisitId?: string | null;
   layer: NavigationHistoryLayer;
   localFilePlayer: { path: string; title: string } | null;
+  /** Repeats the first page under an open dialog, so there is something for
+   * Back to leave when it closes that dialog. */
+  cushion?: true;
 }
 
 // Same title can be opened multiple times. A fresh document has a different
@@ -144,15 +163,23 @@ const SCREEN_IDS = new Set<ScreenId>([
   "settings",
 ]);
 
+// Builds from before the YAWF Stream rename marked their history entries with
+// this field. A tab that was open across an update still holds such entries,
+// so they are read as this app's own and returned with the current marker.
+const PRE_RENAME_NAVIGATION_MARKER = "debridStreamerNavigation";
+
 /** Read only entries created by this app. Other same-document history entries
  * must remain opaque so Back can still leave the app when it reaches them. */
 export function readNavigationHistoryEntry(
   state: unknown,
 ): NavigationHistoryEntry | null {
   if (state == null || typeof state !== "object") return null;
-  const candidate = state as Partial<NavigationHistoryEntry>;
+  const candidate = state as Partial<NavigationHistoryEntry> & {
+    [PRE_RENAME_NAVIGATION_MARKER]?: unknown;
+  };
+  const marker = candidate.yawfStreamNavigation ?? candidate[PRE_RENAME_NAVIGATION_MARKER];
   if (
-    candidate.debridStreamerNavigation !== 1 ||
+    marker !== 1 ||
     typeof candidate.depth !== "number" ||
     !Number.isInteger(candidate.depth) ||
     candidate.depth < 0 ||
@@ -176,7 +203,9 @@ export function readNavigationHistoryEntry(
   ) {
     return null;
   }
-  return candidate as NavigationHistoryEntry;
+  return (
+    candidate.yawfStreamNavigation === 1 ? candidate : { ...candidate, yawfStreamNavigation: 1 }
+  ) as NavigationHistoryEntry;
 }
 
 /** Navigation is written synchronously before React mounts a pending reader. */
@@ -187,9 +216,9 @@ export function isPlayerNavigationPending(): boolean {
 }
 
 function makeNavigationHistoryEntry(
-  entry: Omit<NavigationHistoryEntry, "debridStreamerNavigation">,
+  entry: Omit<NavigationHistoryEntry, "yawfStreamNavigation">,
 ): NavigationHistoryEntry {
-  return { debridStreamerNavigation: 1, ...entry };
+  return { yawfStreamNavigation: 1, ...entry };
 }
 
 function browserHistoryAvailable(): boolean {
@@ -219,7 +248,7 @@ export interface AppStore {
 
   // Desktop local-file player. This is separate from Detail's stream player so
   // completed downloads can be played from any screen without fabricating a
-  // debrid stream.
+  // provider stream.
   localFilePlayer: { path: string; title: string } | null;
   playLocalFile: (path: string, title: string) => void;
   closeLocalFilePlayer: () => void;
@@ -389,15 +418,30 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   // Browse descriptor underneath it. Carry the new context across that one
   // asynchronous popstate so Back does not reveal the stale pre-filter target.
   const pendingBrowseContextReplacement = useRef<BrowseContext | null>(null);
+  // The entry shown now. A popstate only names the one it arrived at.
+  const currentEntry = useRef<NavigationHistoryEntry | null>(null);
+  // Set while a Back that this app asked for is on its way, as opposed to the
+  // person pressing Back.
+  const closingOwnLayer = useRef(false);
+  // Set while returning to the page a dialog belongs to after Back closed it.
+  const returningToDialogPage = useRef(false);
+
+  const writeNavigationHistory = useCallback(
+    (method: "pushState" | "replaceState", entry: NavigationHistoryEntry) => {
+      window.history[method](entry, "", window.location.href);
+      currentEntry.current = entry;
+    },
+    [],
+  );
 
   const replaceNavigationHistory = useCallback((entry: NavigationHistoryEntry) => {
     if (!browserHistoryAvailable() || isApplyingPopState.current) return;
-    window.history.replaceState(entry, "", window.location.href);
-  }, []);
+    writeNavigationHistory("replaceState", entry);
+  }, [writeNavigationHistory]);
 
   const pushNavigationHistory = useCallback(
     (
-      entry: Omit<NavigationHistoryEntry, "debridStreamerNavigation" | "depth">,
+      entry: Omit<NavigationHistoryEntry, "yawfStreamNavigation" | "depth">,
       options?: { replace?: boolean },
     ) => {
       if (!browserHistoryAvailable() || isApplyingPopState.current) return;
@@ -406,11 +450,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       // REPLACE the current entry rather than add a Back step. Otherwise Back
       // restores the hidden route, the redirect fires and pushes again, and the
       // user is trapped in a redirect<->Discover loop.
-      if (options?.replace === true && current != null) {
-        window.history.replaceState(
+      // A dialog's cushion has served its purpose once the page changes.
+      if (current != null && (options?.replace === true || current.cushion === true)) {
+        writeNavigationHistory(
+          "replaceState",
           makeNavigationHistoryEntry({ depth: current.depth, ...entry }),
-          "",
-          window.location.href,
         );
         return;
       }
@@ -429,13 +473,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         );
       }
       const depth = (current?.depth ?? 0) + 1;
-      window.history.pushState(
-        makeNavigationHistoryEntry({ depth, ...entry }),
-        "",
-        window.location.href,
-      );
+      writeNavigationHistory("pushState", makeNavigationHistoryEntry({ depth, ...entry }));
     },
-    [replaceNavigationHistory, route],
+    [replaceNavigationHistory, route, writeNavigationHistory],
   );
 
   /** Return to the immediately previous managed entry when a close button or
@@ -455,6 +495,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     // the parent descriptor (for example Browse beneath Detail) without adding
     // an entry, and this direct state change is harmless if Back is delayed.
     fallback();
+    closingOwnLayer.current = true;
     window.history.back();
   }, []);
 
@@ -686,7 +727,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (!isServerMode()) {
         // The whole profile-resolution chain is guarded: if the registry DB is
         // blocked/corrupt/quota-denied it must degrade to the implicit single
-        // user on the legacy "debridstreamer" DB (no swap), NEVER reject before
+        // user on the default local database (no swap), NEVER reject before
         // setHydrated(true) and strand an existing user on a permanent spinner.
         try {
           const bootstrap = loadSettings();
@@ -713,7 +754,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           if (cancelled || profileReadGenerationRef.current !== generation) return;
         }
       }
-      const loadedSettings = await loadSettingsFromStore().catch(() => loadSettings());
+      const loadedSettings = await withViewerIdentity(
+        await loadSettingsFromStore().catch(() => loadSettings()),
+      );
       if (cancelled || profileReadGenerationRef.current !== generation) return;
       // One-time premium-redesign refresh: adopt the spacious appearance
       // defaults for installs that predate it (no-op after it has run once).
@@ -779,7 +822,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const reloadProfileDataForGeneration = useCallback(async (generation: number) => {
     const store = getStore();
     if (store instanceof RemoteStore) store.resetProfileCache();
-    const loadedSettings = await loadSettingsFromStore();
+    const loadedSettings = await withViewerIdentity(await loadSettingsFromStore());
     if (profileReadGenerationRef.current !== generation) return;
     setNetworkMode(loadedSettings.networkMode);
     setSettings(loadedSettings);
@@ -951,6 +994,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       historyReady.current
     ) {
       pendingBrowseContextReplacement.current = ctx;
+      closingOwnLayer.current = true;
       window.history.back();
       return;
     }
@@ -1200,14 +1244,51 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     } finally {
       isApplyingPopState.current = false;
     }
-    window.history.replaceState(initial, "", window.location.href);
+    writeNavigationHistory("replaceState", initial);
     historyReady.current = true;
+
+    // The first page has nothing before it, so Back would leave the app with
+    // the dialog still open. The TV app closes dialogs itself.
+    const cushionFirstPage = () => {
+      const current = readNavigationHistoryEntry(window.history.state);
+      if (current?.depth !== 0 || isTVMode()) return;
+      writeNavigationHistory("pushState", { ...current, depth: 1, cushion: true });
+    };
+    if (topBackDismiss() != null) cushionFirstPage();
+    const stopWatchingDialogs = onBackDismissOpened(cushionFirstPage);
 
     const applyPopState = (event: PopStateEvent) => {
       let entry = readNavigationHistoryEntry(event.state);
+      const left = currentEntry.current;
+      const pressedBack = !closingOwnLayer.current;
+      closingOwnLayer.current = false;
       // Do not claim an unrelated history entry. The browser will navigate away
       // from this document normally if it belongs to another page.
       if (entry == null) return;
+      currentEntry.current = entry;
+      if (returningToDialogPage.current) {
+        returningToDialogPage.current = false;
+        return;
+      }
+      if (pressedBack && left != null && entry.depth < left.depth) {
+        const closeDialog = topBackDismiss();
+        if (closeDialog != null) {
+          closeDialog();
+          if (left.cushion !== true) {
+            returningToDialogPage.current = true;
+            window.history.go(left.depth - entry.depth);
+          } else {
+            // Back may have led one step back, or closed the top one of two.
+            window.setTimeout(() => topBackDismiss() && cushionFirstPage());
+          }
+          return;
+        }
+        if (left.cushion === true) {
+          // The same page is under it. Go on to where Back was meant to lead.
+          window.history.back();
+          return;
+        }
+      }
       const pendingBrowseContext = pendingBrowseContextReplacement.current;
       if (pendingBrowseContext != null) {
         pendingBrowseContextReplacement.current = null;
@@ -1219,7 +1300,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           layer: "none",
           localFilePlayer: null,
         });
-        window.history.replaceState(entry, "", window.location.href);
+        writeNavigationHistory("replaceState", entry);
       }
       isApplyingPopState.current = true;
       try {
@@ -1252,9 +1333,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     window.addEventListener("popstate", applyPopState);
     return () => {
       historyReady.current = false;
+      stopWatchingDialogs();
       window.removeEventListener("popstate", applyPopState);
     };
-  }, [refreshHistory]);
+  }, [refreshHistory, writeNavigationHistory]);
 
   // Load the history slices only when a screen requests them. In particular,
   // durable progress ticks must not deserialize the full history table and

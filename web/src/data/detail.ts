@@ -26,6 +26,8 @@ export interface DetailState {
   data: DetailData;
   loading: boolean;
   error: string | null;
+  /** The server will not show this title on this profile (its age limit). */
+  refused?: boolean;
   /** "live" when TMDB produced it, "fixtures" for the no-key fallback. */
   source: "live" | "fixtures";
 }
@@ -259,6 +261,7 @@ export function useDetail(
               },
               loading: false,
               error: message,
+              refused: (err as { status?: number } | null)?.status === 403,
               source: "fixtures",
             });
           }

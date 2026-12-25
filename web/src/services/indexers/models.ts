@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Models/TorrentResult.swift (the display/search
+// Port of Sources/YAWFStream/Models/TorrentResult.swift (the display/search
 // type produced by indexers) plus the VideoQuality/VideoCodec/AudioFormat/
 // SourceType enums and their title parsers from MediaType.swift.
 //

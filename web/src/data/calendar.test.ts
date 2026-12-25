@@ -101,7 +101,12 @@ describe("calendarEntries", () => {
 
     expect(entries).toEqual([
       expect.objectContaining({ kind: "movie", date: "2026-06-18", media: movie.movie }),
-      expect.objectContaining({ kind: "episode", date: "2026-06-19", detail: "S01E02 · Ep 2" }),
+      expect.objectContaining({
+        kind: "episode",
+        date: "2026-06-19",
+        detail: "S01E02 · Ep 2",
+        episode: { season: 1, episode: 2 },
+      }),
     ]);
   });
 });

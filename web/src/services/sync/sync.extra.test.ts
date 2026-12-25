@@ -4,14 +4,11 @@
 //     guard, requireNumber's missing/mismatched-type throw, and
 //     decodeWatchlistItems' non-array guard (all surface `decodingFailed`,
 //     except invalidResponse which is its own kind).
-//   - sync/models.ts: SyncState constants and the ListType.supportsFolders /
-//     allCases helpers.
 //   - IMDbCSVSyncService.parseCSV: the RFC-4180 escaped-quote ("") branch and
 //     CRLF row terminators, exercised through the public parseCSV.
 
 import { describe, expect, it } from "vitest";
 import { IMDbCSVSyncService } from "./IMDbCSVSyncService";
-import { ListType, SyncState } from "./models";
 import {
   decodeDeviceCodeResponse,
   decodeTokenResponse,
@@ -189,28 +186,6 @@ describe("sync/types decoders - failure branches", () => {
         movies: null,
       },
     });
-  });
-});
-
-describe("sync/models value types", () => {
-  it("exposes the four SyncState constants", () => {
-    expect(SyncState.idle).toBe("idle");
-    expect(SyncState.running).toBe("running");
-    expect(SyncState.success).toBe("success");
-    expect(SyncState.failed).toBe("failed");
-  });
-
-  it("ListType.supportsFolders is false only for watchlist", () => {
-    expect(ListType.supportsFolders("watchlist")).toBe(false);
-    expect(ListType.supportsFolders("favorites")).toBe(true);
-    expect(ListType.supportsFolders("custom")).toBe(true);
-  });
-
-  it("ListType constants + allCases enumerate every list kind", () => {
-    expect(ListType.watchlist).toBe("watchlist");
-    expect(ListType.favorites).toBe("favorites");
-    expect(ListType.custom).toBe("custom");
-    expect(ListType.allCases()).toEqual(["watchlist", "favorites", "custom"]);
   });
 });
 

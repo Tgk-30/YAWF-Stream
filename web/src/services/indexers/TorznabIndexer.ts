@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Indexers/TorznabIndexer.swift.
+// Port of Sources/YAWFStream/Services/Indexers/TorznabIndexer.swift.
 //
 // A generic Torznab/Jackett/Prowlarr XML-feed indexer. Mirrors the Swift actor:
 // the same query params (t=search, imdbid/season/ep or q), category + apikey

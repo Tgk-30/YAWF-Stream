@@ -29,8 +29,10 @@
 
 import type { SecretStore } from "./types";
 
-/** Keychain service/namespace for all DebridStreamer secrets. Bundle-id style so
- *  items survive product renames and the macOS Keychain ACL stays stably keyed. */
+/** OS keychain service where earlier desktop builds kept secrets. Secrets now
+ *  live in the local store; this service is only read once, to move them there
+ *  (keychainMigration.ts), and cleared on reset (keychainWipe.ts). It must keep
+ *  the app's original bundle id, or those saved items would never be found. */
 export const KEYCHAIN_SERVICE = "com.tgk30.debridstreamer";
 
 type InvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;

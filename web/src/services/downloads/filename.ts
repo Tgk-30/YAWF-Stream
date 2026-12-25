@@ -72,13 +72,22 @@ export function downloadDestinationPath(
 
 /** Optimized jobs first download a clearly-marked sibling source file. This
  * avoids asking ffmpeg to overwrite its own input, while the final destination
- * still follows the documented optimized extension convention. */
+ * still follows the documented optimized extension convention.
+ *
+ * `isTaken` answers for a finished path. A second copy of a title gets its own
+ * name, "Title (2026) (2).mkv": sharing one would replace the first copy, and
+ * stopping the second would delete it. */
 export function rawDownloadPath(
   downloadsDir: string,
   record: DownloadRecord,
   sourceFilename: string | null,
+  isTaken: (finalPath: string) => boolean = () => false,
 ): string {
-  const finalPath = downloadDestinationPath(downloadsDir, record, sourceFilename);
+  const wanted = downloadDestinationPath(downloadsDir, record, sourceFilename);
+  let finalPath = wanted;
+  for (let copy = 2; isTaken(finalPath); copy += 1) {
+    finalPath = wanted.replace(/\.[^.]+$/, (extension) => ` (${copy})${extension}`);
+  }
   if (record.mode === "full") return finalPath;
   const ext = sourceExtension(sourceFilename);
   return finalPath.replace(/\.[^.]+$/, `.source.${ext}`);

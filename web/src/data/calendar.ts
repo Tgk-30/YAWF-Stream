@@ -32,6 +32,8 @@ export interface CalendarEntry {
   kind: "episode" | "movie";
   /** A short, display-ready secondary label. */
   detail: string;
+  /** The episode an episode entry is for, so opening it lands on that season. */
+  episode?: { season: number; episode: number };
   /** Distinguishes TMDB's now-playing and upcoming movie catalog rows. */
   source?: "now_playing" | "upcoming";
 }
@@ -165,6 +167,7 @@ export function calendarEntries(
       media: episode.series,
       kind: "episode" as const,
       detail: [episodeCode(episode), episode.title].filter(Boolean).join(" · "),
+      episode: { season: episode.seasonNumber, episode: episode.episodeNumber },
     })),
     ...movieReleases.map((release) => ({
       id: `movie:${release.movie.id}:${release.releaseDate}`,

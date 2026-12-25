@@ -10,6 +10,9 @@ import {
 describe("IndexerType helpers", () => {
   it("maps user-facing names", () => {
     expect(IndexerType.displayName("jackett")).toBe("Jackett");
+    expect(IndexerType.displayName("prowlarr")).toBe("Prowlarr");
+    expect(IndexerType.displayName("torznab")).toBe("Torznab");
+    expect(IndexerType.displayName("zilean")).toBe("Zilean");
     expect(IndexerType.displayName("stremio_addon")).toBe("Stremio Addon");
     expect(IndexerType.displayName("built_in")).toBe("Built-in Scrapers");
   });

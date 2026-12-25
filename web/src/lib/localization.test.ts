@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  applyDocumentLocale,
   normalizeMetadataLanguage,
   normalizeMetadataRegion,
   resolveInterfaceLocale,
@@ -19,6 +20,20 @@ describe("localization", () => {
     expect(normalizeMetadataLanguage("not_a_locale")).toBe("en-US");
     expect(normalizeMetadataRegion("ae")).toBe("AE");
     expect(normalizeMetadataRegion("USA")).toBe("US");
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the mostly English page left to right when Arabic is chosen", () => {
+    const root = { lang: "", dir: "" };
+    vi.stubGlobal("document", { documentElement: root });
+    expect(applyDocumentLocale("ar")).toBe("ar");
+    expect(root).toEqual({ lang: "en", dir: "ltr" });
+  });
+
+  it("translates the navigation section headings", () => {
+    expect(translate("ar", "nav.group.account", "Account")).toBe("الحساب");
+    expect(translate("fr", "nav.more", "More")).toBe("Plus");
   });
 
   it("falls back to the caller's English copy for untranslated keys", () => {

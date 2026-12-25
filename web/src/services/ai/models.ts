@@ -1,5 +1,5 @@
 // Port of the AI-recommendation value types from
-// Sources/DebridStreamer/Models/AIAssistantModels.swift (the subset the AI
+// Sources/YAWFStream/Models/AIAssistantModels.swift (the subset the AI
 // providers + JSON parser produce/consume). The DB-backed request/response
 // orchestration types (AIAssistantRequest, AICompareResult, AIProviderResponse)
 // belong to the storage/manager layer and are deferred to a later phase; only

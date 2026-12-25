@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Debrid/DebridManager.swift.
+// Port of Sources/YAWFStream/Services/Debrid/DebridManager.swift.
 //
 // Manages multiple debrid services and routes requests to the best available one.
 // Mirrors the Swift actor's order-independent, priority-driven merge in

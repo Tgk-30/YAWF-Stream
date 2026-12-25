@@ -78,6 +78,10 @@ function uuid(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function newestFirst(rows: DownloadRecord[]): DownloadRecord[] {
+  return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
 export class DexieStore extends Dexie implements Store, SecretStore {
   // Typed tables (Dexie populates these from the schema below).
   private settings!: Table<SettingRecord, string>;
@@ -259,7 +263,7 @@ export class DexieStore extends Dexie implements Store, SecretStore {
     this.storageIssue = issue;
     for (const listener of this.storageIssueListeners) listener(issue);
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("debridstreamer:storage-issue", { detail: issue }));
+      window.dispatchEvent(new CustomEvent("yawf-stream:storage-issue", { detail: issue }));
     }
     console.warn("[YAWF Stream storage]", issue.message, issue.error ?? "");
   }
@@ -443,10 +447,12 @@ export class DexieStore extends Dexie implements Store, SecretStore {
     const prev = await this.watchHistory.get(id);
     // Upsert by the derived key → exactly one row per (mediaId, episodeId),
     // newest wins (put replaces). Mirrors WatchHistory.save in GRDB.
-    // Beginning playback turns a queued target into an ordinary history row.
+    // Playback turns a queued target into an ordinary history row once it has
+    // a real resume point. Until then it stays queued, so stopping in the
+    // first moments does not drop the show from Continue Watching.
     // A real resume always wins over a later queue request for the same target.
     const queuedTargetHasRealResume =
-      entry.queuedNext && prev != null && !prev.completed && hasResumePoint(prev);
+      entry.queuedNext && prev != null && hasResumePoint(prev);
     if (queuedTargetHasRealResume) {
       // A real target resume wins, but stale predictive handoffs for the same
       // series must still be removed before returning it.
@@ -488,6 +494,11 @@ export class DexieStore extends Dexie implements Store, SecretStore {
         ? prev?.subtitlePosition ?? null
         : entry.subtitlePosition,
     };
+    if (!record.queuedNext && prev?.queuedNext === true && !record.completed) {
+      const duration = record.durationSeconds ?? prev.durationSeconds ?? 0;
+      const started = duration > 0 && record.progressSeconds / duration > 0.02;
+      if (!started) record.queuedNext = true;
+    }
     await this.transaction("rw", this.watchHistory, async () => {
       if (record.queuedNext) {
         // A show has at most one predictive handoff. Do not erase genuine resumes.
@@ -555,7 +566,7 @@ export class DexieStore extends Dexie implements Store, SecretStore {
       // zero-progress Detail-open row in an unbounded history.
       .until(() => rows.length >= boundedLimit)
       .each((row) => {
-        if (!row.completed && (row.queuedNext || hasResumePoint(row))) rows.push(row);
+        if (row.queuedNext || hasResumePoint(row)) rows.push(row);
       });
     return rows;
   }
@@ -932,13 +943,14 @@ export class DexieStore extends Dexie implements Store, SecretStore {
 
   async listDownloads(): Promise<DownloadRecord[]> {
     await this.ready();
-    const rows = await this.downloads.toArray();
-    return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return newestFirst(await this.downloads.toArray());
   }
 
   subscribeDownloads(listener: (records: DownloadRecord[]) => void): () => void {
-    const subscription = liveQuery(() => this.listDownloads()).subscribe({
-      next: listener,
+    // Only the read itself may run in the watched function. Waiting there for
+    // the database to open made it answer once and miss every later change.
+    const subscription = liveQuery(() => this.downloads.toArray()).subscribe({
+      next: (rows) => listener(newestFirst(rows)),
       error: () => listener([]),
     });
     return () => subscription.unsubscribe();

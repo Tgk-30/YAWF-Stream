@@ -1,6 +1,6 @@
 // Factory-reset keychain wipe.
 //
-// Deletes every allowlisted DebridStreamer secret from the OS keychain via the
+// Deletes every allowlisted YAWF Stream secret from the OS keychain via the
 // existing audited `keychain_delete` command (idempotent when the entry is
 // already absent). This MUST run before the local databases are deleted during
 // a factory reset: deleting the DBs also deletes the one-time keychain->local

@@ -148,33 +148,33 @@ describe("OllamaProvider.recommend - success parse", () => {
 });
 
 describe("OllamaProvider.recommend - error / bad-response paths", () => {
-  it("maps a non-2xx response to an apiError carrying the body text", async () => {
+  it("maps a non-2xx response to a plain apiError", async () => {
     const mock = makeMockFetch(500, "model not found");
     const provider = new OllamaProvider(ENDPOINT, undefined, mock.fetchImpl);
 
     await expect(provider.recommend("Sci-fi", [], 5)).rejects.toMatchObject({
       kind: "apiError",
-      message: "model not found",
+      message: "Ollama is having trouble right now. Try again in a minute.",
     });
   });
 
-  it("falls back to 'Ollama error' when the error body is empty", async () => {
+  it("says Ollama is having trouble when the error body is empty", async () => {
     const mock = makeMockFetch(503, "");
     const provider = new OllamaProvider(ENDPOINT, undefined, mock.fetchImpl);
 
     await expect(provider.recommend("Sci-fi", [], 5)).rejects.toMatchObject({
       kind: "apiError",
-      message: "Ollama error",
+      message: "Ollama is having trouble right now. Try again in a minute.",
     });
   });
 
-  it("falls back to 'Ollama error' when reading the error body throws", async () => {
+  it("has a plain sentence when reading the error body throws", async () => {
     const mock = makeThrowingTextFetch(404);
     const provider = new OllamaProvider(ENDPOINT, undefined, mock.fetchImpl);
 
     await expect(provider.recommend("Sci-fi", [], 5)).rejects.toMatchObject({
       kind: "apiError",
-      message: "Ollama error",
+      message: "Ollama couldn't answer. Try again.",
     });
   });
 
@@ -265,27 +265,27 @@ describe("OllamaProvider.analyzeTitle", () => {
 
     await expect(provider.analyzeTitle(input)).rejects.toMatchObject({
       kind: "apiError",
-      message: "boom",
+      message: "Ollama is having trouble right now. Try again in a minute.",
     });
   });
 
-  it("falls back to 'Ollama error' for an empty analyze 2xx error response", async () => {
+  it("says Ollama is having trouble for an empty analyze 2xx error response", async () => {
     const mock = makeMockFetch(500, "");
     const provider = new OllamaProvider(ENDPOINT, undefined, mock.fetchImpl);
 
     await expect(provider.analyzeTitle(input)).rejects.toMatchObject({
       kind: "apiError",
-      message: "Ollama error",
+      message: "Ollama is having trouble right now. Try again in a minute.",
     });
   });
 
-  it("falls back to 'Ollama error' when analyze-title error body reading fails", async () => {
+  it("says Ollama is having trouble when analyze-title error body reading fails", async () => {
     const mock = makeThrowingTextFetch(503);
     const provider = new OllamaProvider(ENDPOINT, undefined, mock.fetchImpl);
 
     await expect(provider.analyzeTitle(input)).rejects.toMatchObject({
       kind: "apiError",
-      message: "Ollama error",
+      message: "Ollama is having trouble right now. Try again in a minute.",
     });
   });
 

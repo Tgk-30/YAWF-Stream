@@ -292,33 +292,48 @@ describe("OpenAIProvider.recommend success parsing", () => {
 // MARK: - recommend(): HTTP error mapping
 
 describe("OpenAIProvider.recommend HTTP errors", () => {
-  it("maps a non-2xx response to apiError carrying the response body", async () => {
+  it("says a refused key in plain words instead of showing the provider's JSON", async () => {
     const mock = makeMockFetch(401, '{"error":"invalid api key"}');
     const provider = new OpenAIProvider("test-key", undefined, mock.fetchImpl);
 
     await expect(provider.recommend("Sci-fi", [], 5)).rejects.toMatchObject({
       kind: "apiError",
-      message: '{"error":"invalid api key"}',
+      message: "OpenAI didn't accept the API key. Check it in Settings, under API keys.",
+      status: 401,
     });
   });
 
-  it("uses the 'OpenAI error' placeholder when the error body is empty", async () => {
+  it.each([
+    ['{"error":{"message":"The model `gpt-x` does not exist","type":"invalid_request_error"}}', "OpenAI couldn't answer: The model `gpt-x` does not exist"],
+    ["<html><body>Bad request</body></html>", "OpenAI couldn't answer. Try again."],
+    ['{"broken', "OpenAI couldn't answer. Try again."],
+  ])("never shows raw markup or JSON: %s", async (body, message) => {
+    const mock = makeMockFetch(400, body);
+    const provider = new OpenAIProvider("test-key", undefined, mock.fetchImpl);
+
+    await expect(provider.recommend("Sci-fi", [], 5)).rejects.toMatchObject({
+      kind: "apiError",
+      message,
+    });
+  });
+
+  it("says the provider is having trouble when the error body is empty", async () => {
     const mock = makeMockFetch(500, "");
     const provider = new OpenAIProvider("test-key", undefined, mock.fetchImpl);
 
     await expect(provider.recommend("Sci-fi", [], 5)).rejects.toMatchObject({
       kind: "apiError",
-      message: "OpenAI error",
+      message: "OpenAI is having trouble right now. Try again in a minute.",
     });
   });
 
-  it("uses the placeholder when reading the error body throws", async () => {
+  it("says the same when reading the error body throws", async () => {
     const mock = makeThrowingTextFetch(503);
     const provider = new OpenAIProvider("test-key", undefined, mock.fetchImpl);
 
     await expect(provider.recommend("Sci-fi", [], 5)).rejects.toMatchObject({
       kind: "apiError",
-      message: "OpenAI error",
+      message: "OpenAI is having trouble right now. Try again in a minute.",
     });
   });
 
@@ -328,7 +343,7 @@ describe("OpenAIProvider.recommend HTTP errors", () => {
 
     await expect(provider.recommend("Sci-fi", [], 5)).rejects.toMatchObject({
       kind: "apiError",
-      message: "too early",
+      message: "OpenAI couldn't answer: too early",
     });
   });
 
@@ -347,7 +362,7 @@ describe("OpenAIProvider.recommend HTTP errors", () => {
 
     await expect(provider.recommend("Sci-fi", [], 5)).rejects.toMatchObject({
       kind: "apiError",
-      message: "redirect",
+      message: "OpenAI couldn't answer: redirect",
     });
   });
 });
@@ -466,27 +481,27 @@ describe("OpenAIProvider.analyzeTitle", () => {
 
     await expect(provider.analyzeTitle(analyzeInput)).rejects.toMatchObject({
       kind: "apiError",
-      message: "rate limited",
+      message: "OpenAI says you've reached your limit. Check your plan with them, or try again later.",
     });
   });
 
-  it("falls back to 'OpenAI error' for an empty non-2xx analyze response body", async () => {
+  it("says the provider is having trouble for an empty analyze error", async () => {
     const mock = makeMockFetch(500, "");
     const provider = new OpenAIProvider("test-key", undefined, mock.fetchImpl);
 
     await expect(provider.analyzeTitle(analyzeInput)).rejects.toMatchObject({
       kind: "apiError",
-      message: "OpenAI error",
+      message: "OpenAI is having trouble right now. Try again in a minute.",
     });
   });
 
-  it("falls back to 'OpenAI error' when analyze-title error body reading fails", async () => {
+  it("says the same when reading an analyze error fails", async () => {
     const mock = makeThrowingTextFetch(502);
     const provider = new OpenAIProvider("test-key", undefined, mock.fetchImpl);
 
     await expect(provider.analyzeTitle(analyzeInput)).rejects.toMatchObject({
       kind: "apiError",
-      message: "OpenAI error",
+      message: "OpenAI is having trouble right now. Try again in a minute.",
     });
   });
 
@@ -562,7 +577,7 @@ describe("OpenAIProvider compatible-host config", () => {
       kind: "openrouter",
       label: "OpenRouter",
     });
-    await expect(provider.recommend("x", [], 1)).rejects.toThrow(/OpenRouter error/);
+    await expect(provider.recommend("x", [], 1)).rejects.toThrow(/^OpenRouter is having trouble/);
   });
 
   it("still defaults to stock OpenAI when no config is passed", async () => {

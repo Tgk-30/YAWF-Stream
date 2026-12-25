@@ -14,8 +14,10 @@
 import type { FetchImpl } from "../../lib/http";
 
 const API_BASE = "https://api.opensubtitles.com/api/v1";
-/** OpenSubtitles requires a unique, descriptive UA per consumer app. */
-const OPEN_SUBTITLES_USER_AGENT = "DebridStreamer v2";
+/** OpenSubtitles asks every client to send its app name and version as the
+ *  User-Agent; generic agents may be blocked. The API key is each user's own,
+ *  so this name is not tied to a registration. */
+const OPEN_SUBTITLES_USER_AGENT = "YAWF Stream v2";
 
 /** A normalized subtitle search result (one row per file). */
 export interface SubtitleSearchResult {

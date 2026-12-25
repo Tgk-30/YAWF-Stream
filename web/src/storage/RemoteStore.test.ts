@@ -179,7 +179,7 @@ describe("RemoteStore", () => {
   });
 
   describe("continueWatching - resumable-only, filtered before the slice", () => {
-    it("keeps only resumable rows (drops viewed-only + completed), preserving order", async () => {
+    it("keeps only resumable rows (drops viewed-only + finished), preserving order", async () => {
       fetchMock.mockResolvedValue(
         jsonResponse({
           view: "continue-watching",
@@ -191,13 +191,14 @@ describe("RemoteStore", () => {
               progressSeconds: 500,
               durationSeconds: 1000,
               completed: true,
-            }), // finished
+            }), // marked watched by hand, still resumable
+            histItem({ mediaId: "e", progressSeconds: 990, durationSeconds: 1000, completed: true }), // finished
             histItem({ mediaId: "d", progressSeconds: 100, durationSeconds: 1000 }), // resumable
           ],
         }),
       );
       const r = await store().continueWatching(20);
-      expect(r.map((x) => x.mediaId)).toEqual(["b", "d"]);
+      expect(r.map((x) => x.mediaId)).toEqual(["b", "c", "d"]);
       expect(fetchMock).toHaveBeenCalledWith(
         "http://srv/api/history?view=continue-watching&limit=20",
         expect.anything(),
@@ -226,11 +227,11 @@ describe("RemoteStore", () => {
       );
     });
 
-    it("caps the legacy fallback at 20 and excludes completed mid-progress rows", async () => {
+    it("caps the legacy fallback at 20 and excludes finished rows", async () => {
       const legacyRows = [
         histItem({
-          mediaId: "completed-midway",
-          progressSeconds: 500,
+          mediaId: "finished",
+          progressSeconds: 990,
           durationSeconds: 1000,
           completed: true,
         }),

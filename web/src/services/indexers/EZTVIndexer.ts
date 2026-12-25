@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Indexers/EZTVIndexer.swift.
+// Port of Sources/YAWFStream/Services/Indexers/EZTVIndexer.swift.
 //
 // EZTV API indexer for TV shows. JSON API at https://eztvx.to/api. Mirrors the
 // Swift actor: series-only, the "tt" prefix stripped to a numeric IMDB id, the

@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Metadata/OMDBService.swift.
+// Port of Sources/YAWFStream/Services/Metadata/OMDBService.swift.
 //
 // A thin, fetch-based OMDB client that enriches a title with IMDb / Rotten
 // Tomatoes / Metacritic ratings keyed by IMDb id (B1). Mirrors the Swift actor:

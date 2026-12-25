@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Indexers/StremioAddonIndexer.swift.
+// Port of Sources/YAWFStream/Services/Indexers/StremioAddonIndexer.swift.
 //
 // Indexer that resolves streams from a Stremio addon (the Torrentio-compatible
 // ecosystem). A Stremio addon is configured by its base URL (the manifest URL,
@@ -231,7 +231,8 @@ export class StremioAddonIndexer implements TorrentIndexer {
       results.push(
         TorrentResult.fromSearch({
           infoHash: hash,
-          title: `${primaryTitle} ${parseSource}`.trim(),
+          // The collapsed blob already starts with the primary title line.
+          title: parseSource,
           sizeBytes,
           seeders,
           leechers: 0,

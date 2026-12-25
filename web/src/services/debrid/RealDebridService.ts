@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Debrid/RealDebridService.swift.
+// Port of Sources/YAWFStream/Services/Debrid/RealDebridService.swift.
 //
 // A fetch-based Real-Debrid client. Mirrors the Swift actor's HTTP+JSON logic:
 // the same API paths, Bearer auth (token never leaked into the query), the

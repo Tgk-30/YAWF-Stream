@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Debrid/TorBoxService.swift.
+// Port of Sources/YAWFStream/Services/Debrid/TorBoxService.swift.
 //
 // fetch-based TorBox client. Mirrors the Swift actor: /torrents/checkcached
 // cache check, /torrents/createtorrent add, the /torrents/mylist snapshot +

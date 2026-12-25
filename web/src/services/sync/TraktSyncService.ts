@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Sync/TraktSyncService.swift.
+// Port of Sources/YAWFStream/Services/Sync/TraktSyncService.swift.
 //
 // A fetch-based Trakt sync client. Mirrors the Swift actor's behavior: the same
 // API paths/methods, the same request headers (Content-Type, trakt-api-version,

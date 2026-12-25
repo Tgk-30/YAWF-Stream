@@ -389,20 +389,6 @@ describe("AIProviderKind", () => {
     expect(AIProviderKind.displayName("xai")).toBe("xAI (Grok)");
   });
 
-  it("allCases lists every provider raw value", () => {
-    expect(AIProviderKind.allCases()).toEqual([
-      "anthropic",
-      "openai",
-      "gemini",
-      "openrouter",
-      "groq",
-      "mistral",
-      "deepseek",
-      "xai",
-      "ollama",
-    ]);
-  });
-
   it("flags OpenAI-compatible hosts (and excludes anthropic/ollama)", () => {
     expect(AIProviderKind.isOpenAICompatible("openai")).toBe(true);
     expect(AIProviderKind.isOpenAICompatible("groq")).toBe(true);

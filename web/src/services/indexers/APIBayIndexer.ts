@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Indexers/APIBayIndexer.swift.
+// Port of Sources/YAWFStream/Services/Indexers/APIBayIndexer.swift.
 //
 // APIBay (The Pirate Bay proxy) indexer for movies and TV. JSON API at
 // https://apibay.org. Mirrors the Swift actor: same q.php endpoint + category

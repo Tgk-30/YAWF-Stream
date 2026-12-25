@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/AI/OpenAIProvider.swift.
+// Port of Sources/YAWFStream/Services/AI/OpenAIProvider.swift.
 //
 // A fetch-based OpenAI Chat Completions provider. Mirrors the Swift struct: the
 // same endpoint, Bearer auth, the system+user message pair, `temperature: 0.4`,
@@ -130,8 +130,11 @@ export class OpenAIProvider implements AIAssistantProvider {
     });
 
     if (!(response.status >= 200 && response.status <= 299)) {
-      const errorText = (await response.text().catch(() => "")) || `${this.label} error`;
-      throw AIAssistantProviderError.apiError(errorText);
+      throw AIAssistantProviderError.fromResponse(
+        this.label,
+        response.status,
+        await response.text().catch(() => ""),
+      );
     }
 
     const decoded = JSON.parse(await response.text()) as RawOpenAIChatResponse;
@@ -202,8 +205,11 @@ export class OpenAIProvider implements AIAssistantProvider {
     });
 
     if (!(response.status >= 200 && response.status <= 299)) {
-      const errorText = (await response.text().catch(() => "")) || `${this.label} error`;
-      throw AIAssistantProviderError.apiError(errorText);
+      throw AIAssistantProviderError.fromResponse(
+        this.label,
+        response.status,
+        await response.text().catch(() => ""),
+      );
     }
 
     const decoded = JSON.parse(await response.text()) as RawOpenAIChatResponse;

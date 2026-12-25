@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { getStore } from "../storage";
+import type { WatchHistoryRecord } from "../storage/models";
 import {
   watchedEpisodeIdsForMedia,
   watchedMediaIds,
@@ -37,11 +38,18 @@ interface DetailWatchedState {
   episodeIds: ReadonlySet<string>;
   /** The completed movie row for this exact title. */
   movieWatched: boolean;
+  /** The title's own history rows, finished ones included. Continue Watching
+   * drops a title once it is finished, so this is where its remembered audio
+   * and subtitle choices are still found when it is watched again. */
+  records: readonly WatchHistoryRecord[];
 }
+
+const NO_RECORDS: readonly WatchHistoryRecord[] = [];
 
 const EMPTY_DETAIL: DetailWatchedState = {
   episodeIds: EMPTY,
   movieWatched: false,
+  records: NO_RECORDS,
 };
 
 /** Detail-local watched state. Movies use an exact keyed lookup. Series use a
@@ -67,10 +75,12 @@ export function useDetailWatchedState(
         ? store.getResume(mediaId, null).then((movieRecord) => ({
             episodeIds: EMPTY,
             movieWatched: watchedStateForRecord(movieRecord) === "watched",
+            records: movieRecord != null ? [movieRecord] : NO_RECORDS,
           }))
         : store.listHistoryForMedia(mediaId).then((records) => ({
             episodeIds: watchedEpisodeIdsForMedia(records, mediaId),
             movieWatched: false,
+            records: records.filter((record) => record.mediaId === mediaId),
           }));
     void load
       .then((next) => {

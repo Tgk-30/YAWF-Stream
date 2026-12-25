@@ -168,28 +168,46 @@ describe("SubtitleTranslator.translate", () => {
     expect(createTranslator("anthropic", fetch, { apiKey: "  " }).available).toBe(false);
   });
 
-  it("treats non-2xx provider responses as untranslated", async () => {
+  it("keeps the original text of a batch that fails while others succeed", async () => {
+    const many = Array.from({ length: 200 }, (_, i) => ({
+      ...sampleCues[0],
+      text: `Line ${i}`,
+    }));
+    let call = 0;
+    const fetch = async () => {
+      call += 1;
+      return call === 1
+        ? { status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: "[[0]] Zeile" } }] }) }
+        : { status: 500, text: async () => "" };
+    };
+    const out = await createTranslator("openai", fetch as never).translate(many, "German");
+    expect(out.filter((cue) => cue.text === "Zeile")).toHaveLength(1);
+    expect(out[199].text).toBe("Line 199");
+  });
+
+  it("says why when nothing was translated, instead of returning the original as a translation", async () => {
     const { fetch, calls } = mockFetch(
       500,
       "translator unavailable",
     );
     const translator = createTranslator("openai", fetch);
-    const out = await translator.translate(sampleCues, "German");
-
+    await expect(translator.translate(sampleCues, "German")).rejects.toMatchObject({
+      message: "OpenAI is having trouble right now. Try again in a minute.",
+      status: 500,
+    });
     expect(calls).toHaveLength(1);
-    expect(out).toEqual(sampleCues);
   });
 
-  it("keeps source cues when a provider returns no translated text", async () => {
+  it("says so when a provider returns no translated text", async () => {
     const { fetch, calls } = mockFetch(
       200,
       JSON.stringify({ choices: [{}] }),
     );
     const translator = createTranslator("openai", fetch);
-    const out = await translator.translate([sampleCues[0]], "Japanese");
-
+    await expect(translator.translate([sampleCues[0]], "Japanese")).rejects.toThrow(
+      "OpenAI didn't send a translation back. Try again.",
+    );
     expect(calls).toHaveLength(1);
-    expect(out).toEqual([sampleCues[0]]);
   });
 
   it("skips translation entirely when provider is not buildable", async () => {
@@ -200,8 +218,7 @@ describe("SubtitleTranslator.translate", () => {
       { apiKey: "   " },
     );
 
-    const out = await translator.translate(sampleCues, "French");
+    await expect(translator.translate(sampleCues, "French")).rejects.toThrow();
     expect(calls).toHaveLength(0);
-    expect(out).toEqual(sampleCues);
   });
 });

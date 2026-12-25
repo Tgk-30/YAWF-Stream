@@ -41,7 +41,7 @@ describe("browser app refresh", () => {
 
     await expect(
       prepareBrowserAppRefresh({ getRegistration } as never),
-    ).rejects.toThrow(/Blocked updates request in offline mode/);
+    ).rejects.toThrow(/^Offline mode is on/);
     expect(getRegistration).not.toHaveBeenCalled();
   });
 
@@ -58,7 +58,7 @@ describe("browser app refresh", () => {
     setNetworkMode("fullLocal");
     resolveRegistration({ update });
 
-    await expect(pending).rejects.toThrow(/Blocked updates request in fullLocal mode/);
+    await expect(pending).rejects.toThrow(/^Full Local mode turns this off/);
     expect(update).not.toHaveBeenCalled();
   });
 

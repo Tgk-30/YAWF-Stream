@@ -274,7 +274,7 @@ describe("useBrowse - context change re-loads", () => {
     await waitFor(() =>
       expect(svc.getCategory).toHaveBeenCalledWith("top_rated", "movie", 1),
     );
-    expect(result.current.source).toBe("live");
+    await waitFor(() => expect(result.current.source).toBe("live"));
   });
 
   it("does NOT re-load when a structurally-equal ctx object is passed (ctxKey stable)", async () => {

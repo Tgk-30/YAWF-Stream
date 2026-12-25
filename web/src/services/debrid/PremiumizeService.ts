@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Services/Debrid/PremiumizeService.swift.
+// Port of Sources/YAWFStream/Services/Debrid/PremiumizeService.swift.
 //
 // fetch-based Premiumize client. Mirrors the Swift actor: chunked /cache/check
 // (parallel response/filename/filesize arrays), /transfer/create add, the

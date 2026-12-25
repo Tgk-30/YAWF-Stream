@@ -1,5 +1,5 @@
 // Port of the error type and raw response shapes used by the sync services in
-//   Sources/DebridStreamer/Services/Sync/TraktSyncService.swift.
+//   Sources/YAWFStream/Services/Sync/TraktSyncService.swift.
 //
 // Mirrors the TMDB template: a typed Error class with a `kind` discriminator,
 // plus the raw snake_case interfaces the Trakt API returns and the explicit

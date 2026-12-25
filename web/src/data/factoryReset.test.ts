@@ -99,7 +99,7 @@ afterEach(() => {
 });
 
 describe("factoryReset", () => {
-  it("wipes keychain secrets before deleting every DebridStreamer database", async () => {
+  it("wipes keychain secrets before deleting every YAWF Stream database", async () => {
     const events: string[] = [];
     wipeKeychainSecrets.mockImplementation(async () => events.push("keychain"));
     closeActiveLocalStore.mockImplementation(async () => events.push("close"));
@@ -112,10 +112,12 @@ describe("factoryReset", () => {
     saveServerURL.mockImplementation(() => events.push("clear-localstorage"));
     reload.mockImplementation(() => events.push("reload"));
     localStorage.setItem("ds_nav_collapsed", "true");
-    // The settings store predates the ds_ convention (STORAGE_KEY in
-    // data/settings.ts) and can hold plaintext secrets on web/PWA. A reset
-    // that misses it leaves API keys behind - it must be swept too.
-    localStorage.setItem("debridstreamer.settings.v1", "{\"omdbApiKey\":\"secret\"}");
+    // The settings store predates the ds_ convention (lib/storageKeys.ts)
+    // and can hold plaintext secrets on web/PWA. A reset that misses it leaves
+    // API keys behind - it must be swept too, including a copy an install from
+    // before the YAWF Stream rename saved under the old key.
+    localStorage.setItem("yawf-stream.settings.v1", "{\"omdbApiKey\":\"secret\"}");
+    localStorage.setItem("debridstreamer.settings.v1", "{\"omdbApiKey\":\"old-secret\"}");
     localStorage.setItem("other", "keep");
 
     await factoryReset();
@@ -140,6 +142,7 @@ describe("factoryReset", () => {
       "reload",
     ]);
     expect(localStorage.getItem("ds_nav_collapsed")).toBeNull();
+    expect(localStorage.getItem("yawf-stream.settings.v1")).toBeNull();
     expect(localStorage.getItem("debridstreamer.settings.v1")).toBeNull();
     expect(localStorage.getItem("other")).toBe("keep");
     expect(saveServerURL).toHaveBeenCalledWith(null);

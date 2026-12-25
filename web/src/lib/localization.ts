@@ -78,10 +78,14 @@ export function resolveInterfaceLocale(
   return "en";
 }
 
+/** Only the navigation is translated so far, so the page itself stays English
+ *  and left to right; NavRail marks its translated labels with the chosen
+ *  language. Switching the whole document to Arabic right to left mirrored the
+ *  English screens and moved their full stops to the start of each line. */
 export function applyDocumentLocale(preference: unknown): string {
   const locale = resolveInterfaceLocale(preference);
-  document.documentElement.lang = locale;
-  document.documentElement.dir = locale.startsWith("ar") ? "rtl" : "ltr";
+  document.documentElement.lang = "en";
+  document.documentElement.dir = "ltr";
   return locale;
 }
 
@@ -96,6 +100,13 @@ type TranslationKey =
   | "nav.assistant"
   | "nav.debrid"
   | "nav.settings"
+  | "nav.group.primary"
+  | "nav.group.library"
+  | "nav.group.tools"
+  | "nav.group.account"
+  | "nav.switch"
+  | "nav.phoneRemote"
+  | "nav.more"
   | "common.skipContent"
   | "route.page";
 
@@ -113,6 +124,13 @@ const translations: Readonly<
     "nav.assistant": "Assistente",
     "nav.debrid": "Debrid",
     "nav.settings": "Configurações",
+    "nav.group.primary": "Principal",
+    "nav.group.library": "Biblioteca",
+    "nav.group.tools": "Ferramentas",
+    "nav.group.account": "Conta",
+    "nav.switch": "Trocar",
+    "nav.phoneRemote": "Controle",
+    "nav.more": "Mais",
     "common.skipContent": "Pular para o conteúdo",
     "route.page": "página",
   },
@@ -127,6 +145,13 @@ const translations: Readonly<
     "nav.assistant": "Assistant",
     "nav.debrid": "Debrid",
     "nav.settings": "Réglages",
+    "nav.group.primary": "Principal",
+    "nav.group.library": "Bibliothèque",
+    "nav.group.tools": "Outils",
+    "nav.group.account": "Compte",
+    "nav.switch": "Changer",
+    "nav.phoneRemote": "Télécommande",
+    "nav.more": "Plus",
     "common.skipContent": "Aller au contenu",
     "route.page": "page",
   },
@@ -141,6 +166,13 @@ const translations: Readonly<
     "nav.assistant": "Asistente",
     "nav.debrid": "Debrid",
     "nav.settings": "Ajustes",
+    "nav.group.primary": "Principal",
+    "nav.group.library": "Biblioteca",
+    "nav.group.tools": "Herramientas",
+    "nav.group.account": "Cuenta",
+    "nav.switch": "Cambiar",
+    "nav.phoneRemote": "Control",
+    "nav.more": "Más",
     "common.skipContent": "Saltar al contenido",
     "route.page": "página",
   },
@@ -155,6 +187,13 @@ const translations: Readonly<
     "nav.assistant": "Assistent",
     "nav.debrid": "Debrid",
     "nav.settings": "Einstellungen",
+    "nav.group.primary": "Allgemein",
+    "nav.group.library": "Bibliothek",
+    "nav.group.tools": "Werkzeuge",
+    "nav.group.account": "Konto",
+    "nav.switch": "Wechseln",
+    "nav.phoneRemote": "Fernbedienung",
+    "nav.more": "Mehr",
     "common.skipContent": "Zum Inhalt springen",
     "route.page": "Seite",
   },
@@ -169,6 +208,13 @@ const translations: Readonly<
     "nav.assistant": "Assistente",
     "nav.debrid": "Debrid",
     "nav.settings": "Impostazioni",
+    "nav.group.primary": "Principale",
+    "nav.group.library": "Libreria",
+    "nav.group.tools": "Strumenti",
+    "nav.group.account": "Account",
+    "nav.switch": "Cambia",
+    "nav.phoneRemote": "Telecomando",
+    "nav.more": "Altro",
     "common.skipContent": "Vai al contenuto",
     "route.page": "pagina",
   },
@@ -183,6 +229,13 @@ const translations: Readonly<
     "nav.assistant": "المساعد",
     "nav.debrid": "Debrid",
     "nav.settings": "الإعدادات",
+    "nav.group.primary": "الرئيسية",
+    "nav.group.library": "المكتبة",
+    "nav.group.tools": "الأدوات",
+    "nav.group.account": "الحساب",
+    "nav.switch": "تبديل",
+    "nav.phoneRemote": "التحكم",
+    "nav.more": "المزيد",
     "common.skipContent": "انتقل إلى المحتوى",
     "route.page": "صفحة",
   },

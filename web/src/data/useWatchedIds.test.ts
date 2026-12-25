@@ -78,7 +78,7 @@ describe("useDetailWatchedState", () => {
 
   it("returns empty detail state when media is missing", async () => {
     const { result } = renderHook(() => useDetailWatchedState(null, "movie"));
-    expect(result.current).toEqual({ episodeIds: new Set<string>(), movieWatched: false });
+    expect(result.current).toEqual({ episodeIds: new Set<string>(), movieWatched: false, records: [] });
   });
 
   it("loads movie watched state from resume history", async () => {
@@ -91,6 +91,7 @@ describe("useDetailWatchedState", () => {
     await waitFor(() => expect(result.current.movieWatched).toBe(true));
     expect(result.current.episodeIds).toEqual(new Set<string>());
     expect(result.current.movieWatched).toBe(true);
+    expect(result.current.records.map((r) => r.id)).toEqual(["m-1"]);
     expect(listHistoryForMedia).not.toHaveBeenCalled();
     expect(getResume).toHaveBeenCalledWith("m-1", null);
   });
@@ -106,6 +107,7 @@ describe("useDetailWatchedState", () => {
     await waitFor(() => expect(result.current.episodeIds.has("s1e1")).toBe(true));
     expect(result.current.movieWatched).toBe(false);
     expect(result.current.episodeIds).toEqual(new Set(["s1e1"]));
+    expect(result.current.records.map((r) => r.id)).toEqual(["e1", "e2"]);
     expect(listHistoryForMedia).toHaveBeenCalledWith("m-1");
   });
 
@@ -114,7 +116,7 @@ describe("useDetailWatchedState", () => {
 
     const { result } = renderHook(() => useDetailWatchedState("m-1", "series"));
 
-    await waitFor(() => expect(result.current).toEqual({ episodeIds: new Set<string>(), movieWatched: false }));
+    await waitFor(() => expect(result.current).toEqual({ episodeIds: new Set<string>(), movieWatched: false, records: [] }));
     expect(result.current.episodeIds.size).toBe(0);
   });
 });
