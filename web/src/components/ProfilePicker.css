@@ -4,8 +4,12 @@
   position: fixed;
   inset: 0;
   z-index: 1200;
-  display: grid;
-  place-items: center;
+  /* Managing two viewers is already taller than a phone, so this scrolls, and
+     the auto margins below centre it without ever pushing its top off screen. */
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding:
     max(calc(32px * var(--density-scale)), var(--safe-area-top))
     max(calc(32px * var(--density-scale)), var(--safe-area-right))
@@ -30,7 +34,9 @@
 }
 
 .profile-picker-inner {
+  flex: 0 0 auto;
   width: min(720px, 100%);
+  margin: auto;
   text-align: center;
 }
 
@@ -55,6 +61,48 @@
   flex-direction: column;
   align-items: center;
   gap: calc(8px * var(--density-scale));
+}
+
+/* Managing: one row per viewer, picture on the left and its buttons beside it.
+   As tiles they wrapped unevenly and ran off the bottom of the window. */
+.profile-grid.is-editing {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: calc(12px * var(--density-scale));
+  text-align: left;
+}
+.profile-grid.is-editing > li {
+  flex-direction: row;
+  align-items: center;
+  gap: calc(16px * var(--density-scale));
+  padding: calc(12px * var(--density-scale));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: calc(16px * var(--radius-scale));
+  background: rgba(255, 255, 255, 0.04);
+}
+.profile-grid.is-editing .profile-tile {
+  flex: 0 0 116px;
+  gap: calc(6px * var(--density-scale));
+  padding: calc(4px * var(--density-scale));
+}
+.profile-grid.is-editing .profile-avatar {
+  width: 64px !important;
+  height: 64px !important;
+  min-width: 0;
+  font-size: 1.6rem !important;
+  box-shadow: none;
+}
+.profile-grid.is-editing .profile-tile-name {
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.profile-grid.is-editing .profile-tile-actions {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+}
+.profile-grid.is-editing .profile-bandwidth-status {
+  text-align: left;
 }
 
 .profile-tile {
@@ -255,7 +303,7 @@
   /* The 720px .profile-picker-inner is centred in the window, but it is a plain
      block - without this the narrower form sits against its left edge and reads
      as off-centre. Applies to the password prompt and the add-profile form. */
-  margin-inline: auto;
+  margin: auto;
   text-align: left;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: calc(16px * var(--radius-scale));
@@ -288,6 +336,12 @@
   font: inherit;
 }
 
+/* The picker is always dark, so the theme's tertiary text (dark in the light
+   themes) would vanish against it. */
+.profile-field input::placeholder {
+  color: rgba(248, 250, 252, 0.55);
+}
+
 .profile-field input:focus-visible {
   outline: 2px solid var(--focus-ring-color);
   outline-offset: 2px;
@@ -311,4 +365,12 @@
 .profile-color-dot.is-selected {
   border-color: #fff;
   box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.7);
+}
+
+/* A finger needs more than these small buttons' text height. */
+@media (pointer: coarse) {
+  .profile-mini-btn {
+    min-height: 44px;
+    padding-inline: calc(14px * var(--density-scale));
+  }
 }

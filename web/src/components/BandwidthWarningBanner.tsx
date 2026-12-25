@@ -31,11 +31,12 @@ export function BandwidthWarningBanner() {
       : null;
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
-  // Members get the household guidance. Owners/admins manage caps in the
-  // profile picker instead, and restricted/local modes are never offered it.
+  // Whoever is watching gets the warning. A cap can only be set on viewers
+  // inside the owner's or an admin's own account, and those carry its role, so
+  // the old "members only" rule meant nobody ever saw it. Kids can't act on it.
   if (
     !isServerMode() ||
-    session?.role !== "member" ||
+    session?.isKid === true ||
     warningKey == null ||
     dismissedKey === warningKey
   ) {
@@ -48,8 +49,8 @@ export function BandwidthWarningBanner() {
         <strong>{status === "over" ? "Monthly cap exceeded" : "Monthly cap nearly reached"}</strong>
         <p>
           {status === "over"
-            ? "You are over your monthly cap - playback still works; your household owner can adjust it."
-            : `You have used ${formatBytes(usage)} of your ${formatBytes(cap ?? 0)} monthly cap. Playback still works.`}
+            ? `You've used ${formatBytes(usage)} this month, over your ${formatBytes(cap ?? 0)} cap. Films still play. The cap can be changed under Switch, Manage profiles.`
+            : `You've used ${formatBytes(usage)} of your ${formatBytes(cap ?? 0)} monthly cap. Films still play.`}
         </p>
       </div>
       <button

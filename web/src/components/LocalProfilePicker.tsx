@@ -9,6 +9,7 @@ import {
   PROFILE_COLORS,
   isImageAvatar,
 } from "../data/profileAvatars";
+import "./Select.css";
 import "./ProfilePicker.css";
 
 function initialFor(profile: { name: string; avatar?: string }) {

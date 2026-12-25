@@ -97,18 +97,22 @@ export function History() {
           }
         />
       ) : (
-        <VirtualMediaGrid
-          items={history}
-          renderItem={(item) => (
-            <MediaCard
-              item={item}
-              onSelect={openDetail}
-              progress={resumableProgress[item.id]}
-              watched={watchedIds.has(item.id)}
-              showPosterRatings={settings?.showPosterRatings ?? false}
-            />
-          )}
-        />
+        <>
+          {/* Without a heading the grid reads as a duplicate of the rail. */}
+          <h2 className="rail-title">Recently opened</h2>
+          <VirtualMediaGrid
+            items={history}
+            renderItem={(item) => (
+              <MediaCard
+                item={item}
+                onSelect={openDetail}
+                progress={resumableProgress[item.id]}
+                watched={watchedIds.has(item.id)}
+                showPosterRatings={settings?.showPosterRatings ?? false}
+              />
+            )}
+          />
+        </>
       )}
     </div>
   );

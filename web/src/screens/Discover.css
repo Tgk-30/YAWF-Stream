@@ -31,6 +31,7 @@
    materialize without a scroll-anchor jump. */
 .discover-body > .rail {
   content-visibility: auto;
+  contain-intrinsic-size: 390px;
   contain-intrinsic-size: auto 390px;
 }
 
@@ -60,6 +61,17 @@
    clear the floating global search field. */
 .discover > .discover-body:first-child {
   padding-top: calc(64px * var(--density-scale));
+}
+/* Same reserve as the Library screens: on a tablet the field reaches over the
+   first heading, and 64px ends exactly where the field does. */
+@media (min-width: 951px), (min-width: 700px) and (min-height: 501px) {
+  .discover > .discover-body:first-child {
+    --discover-search-height: calc(44px + var(--sp-sm) + var(--sp-sm) + 2px);
+    padding-top: calc(
+      max(var(--sp-md), var(--safe-area-top)) - var(--app-content-safe-top-consumed, 0rem)
+      + var(--discover-search-height) + var(--sp-md)
+    );
+  }
 }
 
 /* Full-bleed cinematic billboard: slides left UNDER the floating glass rail

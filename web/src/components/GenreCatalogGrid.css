@@ -103,6 +103,11 @@
   font-size: 0.9375rem;
   font-weight: 750;
   letter-spacing: 0.01em;
+}
+/* The scrim over artwork is dark in every theme, so the label is light there
+   even in the light theme. Without artwork it follows the theme. */
+.genre-tile.has-art .genre-tile-label {
+  color: rgba(255, 255, 255, 0.96);
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
 }
 

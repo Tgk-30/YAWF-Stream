@@ -56,7 +56,8 @@
 
 .downloads-row {
   display: grid;
-  grid-template-columns: 32px 40px minmax(150px, 1fr) 118px minmax(140px, 1fr) 108px 92px;
+  /* Fits the desktop app's smallest window (960px), Delete included. */
+  grid-template-columns: 24px 40px minmax(130px, 1fr) 76px minmax(110px, 1fr) 92px 94px;
   align-items: center;
   gap: var(--sp-sm);
   padding: var(--sp-sm);
@@ -79,11 +80,8 @@
   flex-direction: column;
   gap: calc(5px * var(--density-scale));
 }
-.downloads-title strong,
-.downloads-progress small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.downloads-title strong {
+  overflow-wrap: anywhere;
 }
 .downloads-progress small,
 .downloads-mode {
@@ -99,6 +97,11 @@
 .downloads-cancel:hover {
   background: rgba(var(--danger-rgb), 0.12);
   color: var(--danger);
+}
+/* Red is for Cancel and Delete. The shared button style turns red for all. */
+.downloads-actions .dl-icon-btn:not(.downloads-cancel):hover {
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--text-primary);
 }
 .downloads-status-completed {
   background: rgba(var(--accent-secondary-rgb), 0.16);

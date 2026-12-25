@@ -9,7 +9,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Icon, type IconName } from "./Icon";
+import { deviceKind } from "../lib/platform";
+import { isTVMode } from "../lib/tvMode";
 import "./WelcomeGuide.css";
+import { useModalA11y } from "./useModalA11y";
 
 interface Step {
   icon: IconName;
@@ -19,44 +22,75 @@ interface Step {
   keys?: string[];
 }
 
-const STEPS: Step[] = [
-  {
-    icon: "sparkles",
-    title: "Welcome to YAWF Stream",
-    body: "Your movies and shows, from every source, in one beautiful place. Here's the 60-second tour - including how to get your first stream playing.",
-  },
-  {
-    icon: "play",
-    title: "How it works",
-    body: "Open any title and pick a stream marked green “Instant”. It plays in seconds - streamed straight from your debrid service, with no downloading or seeding.",
-  },
-  {
-    icon: "settings",
-    title: "A one-time setup",
-    body: "To find those streams you'll add a debrid service (Real-Debrid, TorBox…) and a source in Settings - or just sign in to a server someone already set up. It takes about two minutes.",
-  },
-  {
-    icon: "wand-search",
-    title: "Find something to watch",
-    body: "Browse Discover or search any title without AI. If you configure AI later, you can also describe a vibe like “cozy fall mysteries” for a tailored lineup.",
-  },
-  {
-    icon: "sliders",
-    title: "Move fast",
+/** How the person moves around, so the tour names controls they actually have. */
+export type TourInput = "mac" | "ctrl" | "touch" | "tv";
+
+export function tourInput(): TourInput {
+  if (isTVMode()) return "tv";
+  const kind = deviceKind();
+  if (kind === "ios" || kind === "android") return "touch";
+  return kind === "mac" ? "mac" : "ctrl";
+}
+
+const MOVE_FAST: Record<TourInput, Pick<Step, "body" | "keys">> = {
+  mac: {
     body: "Press ⌘K any time to jump to a screen, search, or switch themes. In the player, press ? to see the playback shortcuts.",
     keys: ["⌘", "K"],
   },
-  {
-    icon: "history",
-    title: "Keep your place",
-    body: "Continue Watching and resume bars pick up where you left off. Turn on watch stats, or import your list from IMDb or Letterboxd, from Settings.",
+  ctrl: {
+    body: "Press Ctrl K any time to jump to a screen, search, or switch themes. In the player, press ? to see the playback shortcuts.",
+    keys: ["Ctrl", "K"],
   },
-  {
-    icon: "check",
-    title: "You're all set",
-    body: "Dive in from Discover - anything here is one click (or ⌘K) away. If a title shows “No sources yet”, finish setup in Settings.",
+  touch: {
+    body: "Use the navigation bar to jump between screens, and Search to find any title. In the player, tap More for audio, subtitles, and display settings.",
   },
-];
+  tv: {
+    body: "Use the arrows on your remote to move and OK to select. Press Back to close a menu or leave the player.",
+  },
+};
+
+const REACH: Record<TourInput, string> = {
+  mac: "one click (or ⌘K)",
+  ctrl: "one click (or Ctrl K)",
+  touch: "one tap",
+  tv: "a few presses",
+};
+
+export function tourSteps(input: TourInput): Step[] {
+  return [
+    {
+      icon: "sparkles",
+      title: "Welcome to YAWF Stream",
+      body: "Your movies and shows, from every source, in one beautiful place. Here's the 60-second tour - including how to get your first stream playing.",
+    },
+    {
+      icon: "play",
+      title: "How it works",
+      body: "Open any title and pick a stream marked green “Instant”. It plays in seconds - streamed straight from your debrid service, with no downloading or seeding.",
+    },
+    {
+      icon: "settings",
+      title: "A one-time setup",
+      body: "To find those streams you'll add a debrid service (Real-Debrid, TorBox…) and a source in Settings - or just sign in to a server someone already set up. It takes about two minutes.",
+    },
+    {
+      icon: "wand-search",
+      title: "Find something to watch",
+      body: "Browse Discover or search any title without AI. If you configure AI later, you can also describe a vibe like “cozy fall mysteries” for a tailored lineup.",
+    },
+    { icon: "sliders", title: "Move fast", ...MOVE_FAST[input] },
+    {
+      icon: "history",
+      title: "Keep your place",
+      body: "Continue Watching and resume bars pick up where you left off. Turn on watch stats, or import your list from IMDb or Letterboxd, from Settings.",
+    },
+    {
+      icon: "check",
+      title: "You're all set",
+      body: `Dive in from Discover - anything here is ${REACH[input]} away. If a title shows “No sources yet”, finish setup in Settings.`,
+    },
+  ];
+}
 
 export function WelcomeGuide({
   onClose,
@@ -67,10 +101,12 @@ export function WelcomeGuide({
    *  user can finish setup instead of landing on an unconfigured app. */
   onOpenSettings?: () => void;
 }) {
+  const [steps] = useState(() => tourSteps(tourInput()));
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
-  const last = step === STEPS.length - 1;
-  const current = STEPS[step];
+  const last = step === steps.length - 1;
+  const current = steps[step];
+  const ref = useModalA11y<HTMLDivElement>(onClose);
 
   const next = useCallback(() => {
     if (last) {
@@ -88,8 +124,7 @@ export function WelcomeGuide({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-      else if (e.key === "ArrowRight" || e.key === "Enter") {
+      if (e.key === "ArrowRight" || e.key === "Enter") {
         if (
           e.key === "Enter" &&
           e.target instanceof Element &&
@@ -108,14 +143,16 @@ export function WelcomeGuide({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [next, back, onClose]);
+  }, [next, back]);
 
   return (
     <div
+      ref={ref}
       className="welcome-scrim"
       role="dialog"
       aria-modal="true"
       aria-label="Welcome tour"
+      tabIndex={-1}
     >
       <div className="welcome-card">
         <button
@@ -161,7 +198,7 @@ export function WelcomeGuide({
         </div>
 
         <div className="welcome-dots" aria-hidden>
-          {STEPS.map((_, i) => (
+          {steps.map((_, i) => (
             <span
               key={i}
               className={`welcome-dot${i === step ? " is-active" : ""}`}
@@ -179,7 +216,7 @@ export function WelcomeGuide({
             Back
           </button>
           <span className="welcome-count">
-            {step + 1} / {STEPS.length}
+            {step + 1} / {steps.length}
           </span>
           <button type="button" className="btn btn-prominent" onClick={next}>
             {last ? "Get started" : "Next"}

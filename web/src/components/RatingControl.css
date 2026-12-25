@@ -1,21 +1,10 @@
 /* Your-rating control on Detail (1–10 pips or a 0–100 slider). */
 .rating-control {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
   gap: calc(10px * var(--density-scale));
   margin: calc(8px * var(--density-scale)) 0 calc(4px * var(--density-scale));
-}
-.rating-control-head {
-  display: flex;
-  align-items: center;
-  gap: calc(12px * var(--density-scale));
-}
-.rating-control-label {
-  font-size: 0.8125rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--text-secondary, rgba(255, 255, 255, 0.72));
 }
 .rating-clear {
   font-size: 0.75rem;
@@ -91,12 +80,17 @@
   min-width: 3ch;
 }
 .rating-stars .rating-readout {
-  color: var(--rating-gold);
+  /* Gold text on a white page is too faint to read. */
+  color: var(--text-primary);
 }
 
 /* ── 0–100 slider ──────────────────────────────────────────────────────── */
 .rating-hundred {
   display: flex;
+  /* Its box takes the width of what's inside, so ask for room by name: wide
+     enough that one step of the 100 is several pixels. */
+  width: min(520px, calc(100vw - 48px));
+  max-width: 100%;
   align-items: center;
   gap: calc(16px * var(--density-scale));
 }
@@ -108,10 +102,11 @@
   -webkit-appearance: none;
   appearance: none;
   border-radius: calc(999px * var(--radius-scale));
+  padding: 0;
   background: linear-gradient(
     90deg,
     var(--accent) var(--fill, 0%),
-    var(--glass-tint-control, rgba(255, 255, 255, 0.1)) var(--fill, 0%)
+    rgba(127, 127, 150, 0.35) var(--fill, 0%)
   );
   cursor: pointer;
 }

@@ -35,6 +35,7 @@ const consumePendingSearch = vi.fn();
 const openDetail = vi.fn();
 const openBrowse = vi.fn();
 const navigate = vi.fn();
+const openSettingsSection = vi.fn();
 let mockServices: {
   tmdb: { search: typeof tmdbSearch } | null;
   ai: { recommend: ReturnType<typeof vi.fn> } | null;
@@ -51,6 +52,7 @@ vi.mock("../store/AppStore", () => ({
     openDetail,
     openBrowse,
     navigate,
+    openSettingsSection,
   }),
 }));
 
@@ -196,7 +198,7 @@ describe("Search - idle state", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Open metadata settings" }),
     );
-    expect(navigate).toHaveBeenCalledWith("settings");
+    expect(openSettingsSection).toHaveBeenCalledWith("keys");
   });
 });
 
@@ -309,7 +311,7 @@ describe("Search - clear", () => {
 });
 
 describe("Search - error path", () => {
-  it("renders the error message and an empty results grid", async () => {
+  it("shows what went wrong and doesn't also claim nothing matched", async () => {
     tmdbSearch.mockRejectedValue(new Error("boom"));
     render(<Search />);
     const input = fieldInput();
@@ -317,7 +319,8 @@ describe("Search - error path", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     await waitFor(() => expect(screen.getByText("boom")).toBeInTheDocument());
-    expect(screen.getByTestId("media-grid-empty")).toBeInTheDocument();
+    expect(screen.queryByText("No results")).toBeNull();
+    expect(screen.queryByText(/Nothing matched/)).toBeNull();
   });
 });
 
@@ -351,7 +354,7 @@ describe("Search - no TMDB key fallback", () => {
     expect(tmdbSearch).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole("button", { name: "Add a TMDB key" }));
-    expect(navigate).toHaveBeenCalledWith("settings");
+    expect(openSettingsSection).toHaveBeenCalledWith("keys");
   });
 });
 
@@ -410,7 +413,7 @@ describe("Search - Describe a vibe (mood)", () => {
     await userEvent.click(screen.getByText("curate"));
     await waitFor(() =>
       expect(screen.getByTestId("mood-status").textContent).toContain(
-        "1 titles matched",
+        "1 title matched",
       ),
     );
     const moodRail = screen

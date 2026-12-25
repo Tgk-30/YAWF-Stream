@@ -66,6 +66,7 @@ vi.mock("../lib/serverMode", () => ({
   isServerMode: () => false,
   configuredServerURL: () => null,
   configuredServerURLSource: () => null,
+  desktopLocalModeURL: () => null,
   saveServerURL: vi.fn(),
 }));
 
@@ -708,6 +709,12 @@ describe("Settings shell", () => {
     );
   });
 
+  it("leaves a kids profile out of the categories the server won't let it change", () => {
+    const ids = visibleTabs({ serverMode: true, simpleMode: false, isKid: true }).map((t) => t.id);
+    expect(ids).toEqual(expect.arrayContaining(["appearance", "playback", "updates"]));
+    for (const hidden of ["keys", "debrid", "sources"]) expect(ids).not.toContain(hidden);
+  });
+
   it("shows the full advanced tab set and defaults to Appearance when configured", () => {
     // A configured profile (has a debrid token) keeps the familiar default tab.
     mockSettings = {
@@ -745,6 +752,18 @@ describe("Settings shell", () => {
     expect(clearPendingSettingsSection).toHaveBeenCalledTimes(1);
   });
 
+  it("opens the Assistant's keys when the Assistant sent the user here", () => {
+    mockPendingSettingsSection = "assistant";
+
+    renderAt();
+
+    expect(
+      document.querySelector('button[data-tab="keys"]')?.className ?? "",
+    ).toContain("is-active");
+    expect(screen.queryByPlaceholderText("v3 API key")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "AI provider" })).toBeInTheDocument();
+  });
+
   it("applies a later visible request without remounting or losing drafts", async () => {
     mockSettings = {
       ...defaultSettings(),
@@ -764,19 +783,37 @@ describe("Settings shell", () => {
     expect(clearPendingSettingsSection).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back safely when a later request targets a hidden section from another tab", async () => {
+  it("shows a requested category that Simple mode hides instead of falling back", async () => {
     mockSimpleMode = true;
     const { rerender } = render(<Settings />);
+    expect(document.querySelector('button[data-tab="sources"]')).toBeNull();
     fireEvent.click(document.querySelector('button[data-tab="keys"]')!);
     expect(document.querySelector('button[data-tab="keys"]')).toHaveClass("is-active");
 
-    // Issue the hidden request on the same mounted screen while Keys is active.
+    // A missing-sources panel asks for Sources while Keys is active.
     mockPendingSettingsSection = "sources";
     rerender(<Settings />);
 
-    await waitFor(() => expect(document.querySelector('button[data-tab="appearance"]')).toHaveClass("is-active"));
-    expect(document.querySelector('button[data-tab="sources"]')).toBeNull();
+    await waitFor(() => expect(document.querySelector('button[data-tab="sources"]')).toHaveClass("is-active"));
+    expect(screen.getByText("Indexer order, add-ons, and source matching.")).toBeInTheDocument();
     expect(clearPendingSettingsSection).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a requested Simple-mode category on first mount", () => {
+    mockSimpleMode = true;
+    mockPendingSettingsSection = "sources";
+    renderAt();
+    expect(document.querySelector('button[data-tab="sources"]')).toHaveClass("is-active");
+  });
+
+  it("falls back to Appearance for a category this mode does not have", async () => {
+    const { rerender } = render(<Settings />);
+    fireEvent.click(document.querySelector('button[data-tab="keys"]')!);
+    // Local Mode has no Server category at all.
+    mockPendingSettingsSection = "server";
+    rerender(<Settings />);
+    await waitFor(() => expect(document.querySelector('button[data-tab="appearance"]')).toHaveClass("is-active"));
+    expect(document.querySelector('button[data-tab="server"]')).toBeNull();
   });
 
   it("opens pending Providers in Simple mode once without saving settings", () => {
@@ -1203,10 +1240,10 @@ describe("Settings · Providers (debrid)", () => {
       ],
     });
     const token = screen.getByPlaceholderText("API token") as HTMLInputElement;
-    // Default selected = first canonical option (torbox) → shows "tb".
-    expect(token.value).toBe("tb");
-    await user.click(screen.getByRole("button", { name: /1\. Real-Debrid/ }));
-    expect((screen.getByPlaceholderText("API token") as HTMLInputElement).value).toBe("rd");
+    // Opens on the highest-priority saved provider (Real-Debrid) → shows "rd".
+    expect(token.value).toBe("rd");
+    await user.click(screen.getByRole("button", { name: /2\. TorBox/ }));
+    expect((screen.getByPlaceholderText("API token") as HTMLInputElement).value).toBe("tb");
   });
 
   it("editing an existing token preserves its priority position (in-place update)", () => {
@@ -1221,6 +1258,17 @@ describe("Settings · Providers (debrid)", () => {
     // Still #1 Real-Debrid, #2 TorBox (no demotion).
     expect(screen.getByRole("button", { name: /1\. Real-Debrid/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /2\. TorBox/ })).toBeInTheDocument();
+  });
+
+  it("opens on the highest-priority saved provider", () => {
+    renderAt("debrid", {
+      debridTokens: [
+        { service: "premiumize", apiToken: "pm-token" },
+        { service: "torbox", apiToken: "tb-token" },
+      ],
+    });
+    expect(screen.getByRole("combobox", { name: /Debrid provider/ })).toHaveValue("premiumize");
+    expect(screen.getByPlaceholderText("API token")).toHaveValue("pm-token");
   });
 
   it("switches the selected debrid provider in the dropdown", async () => {
@@ -1293,6 +1341,32 @@ describe("Settings · Sources", () => {
     // The selected preset is "Zilean local" → a Zilean source card appears.
     expect(screen.getByPlaceholderText("Display name")).toHaveValue("Zilean");
     expect(screen.queryByText(/No external sources/)).toBeNull();
+  });
+
+  it("opens the custom URL field when Custom URL is chosen for a preset source", async () => {
+    const user = userEvent.setup();
+    renderAt("sources");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: /Source preset/ }),
+      "stremio-torrentio",
+    );
+    await user.click(screen.getByRole("button", { name: /Add source/ }));
+    const urlPreset = screen.getByRole("combobox", { name: /URL preset/ });
+    expect(urlPreset).toHaveValue("https://torrentio.strem.fun");
+    expect(screen.queryByPlaceholderText("https://indexer.example.com")).toBeNull();
+
+    await user.selectOptions(urlPreset, "Custom URL");
+    expect(urlPreset).toHaveValue("__custom");
+    const custom = screen.getByPlaceholderText("https://indexer.example.com");
+    expect(custom).toHaveValue("https://torrentio.strem.fun");
+    await user.clear(custom);
+    await user.type(custom, "https://addon.example.com/manifest.json");
+    expect(custom).toHaveValue("https://addon.example.com/manifest.json");
+    expect(urlPreset).toHaveValue("__custom");
+
+    await user.selectOptions(urlPreset, "Torrentio addon");
+    expect(urlPreset).toHaveValue("https://torrentio.strem.fun");
+    expect(screen.queryByPlaceholderText("https://indexer.example.com")).toBeNull();
   });
 
   it("renders an existing source with its protocol, name, enabled state, and removes it", async () => {

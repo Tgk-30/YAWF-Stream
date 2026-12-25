@@ -32,7 +32,7 @@
   color: var(--text-primary);
 }
 .watchlist-folder-bar .lib-folder-chip.is-active {
-  color: var(--on-accent, #fff);
+  color: var(--on-accent);
   background: rgb(var(--accent-rgb));
   border-color: transparent;
 }

@@ -31,6 +31,9 @@ export interface AccentDef {
   rgb: string;
   secondaryColor: string;
   secondaryRgb: string;
+  /** Deeper version for a light theme, where the pastel is unreadable as text
+   * or under white labels. */
+  light?: { rgb: string; secondaryRgb: string };
 }
 
 /** The shipped themes. Order = display order in the picker. */
@@ -77,27 +80,45 @@ export const ACCENTS: AccentDef[] = [
   {
     id: "violet", label: "Violet", color: "rgb(140, 133, 250)", rgb: "140, 133, 250",
     secondaryColor: "rgb(92, 189, 250)", secondaryRgb: "92, 189, 250",
+    light: { rgb: "82, 73, 208", secondaryRgb: "0, 104, 158" },
   },
   {
     id: "cyan", label: "Cyan", color: "rgb(92, 189, 250)", rgb: "92, 189, 250",
     secondaryColor: "rgb(140, 133, 250)", secondaryRgb: "140, 133, 250",
+    light: { rgb: "0, 104, 158", secondaryRgb: "82, 73, 208" },
   },
   {
     id: "rose", label: "Rose", color: "rgb(250, 117, 189)", rgb: "250, 117, 189",
     secondaryColor: "rgb(250, 184, 92)", secondaryRgb: "250, 184, 92",
+    light: { rgb: "184, 30, 110", secondaryRgb: "140, 84, 8" },
   },
   {
     id: "green", label: "Green", color: "rgb(92, 217, 140)", rgb: "92, 217, 140",
     secondaryColor: "rgb(92, 189, 250)", secondaryRgb: "92, 189, 250",
+    light: { rgb: "20, 112, 64", secondaryRgb: "0, 104, 158" },
   },
   {
     id: "amber", label: "Amber", color: "rgb(250, 184, 92)", rgb: "250, 184, 92",
     secondaryColor: "rgb(250, 117, 189)", secondaryRgb: "250, 117, 189",
+    light: { rgb: "140, 84, 8", secondaryRgb: "184, 30, 110" },
   },
 ];
 
 export function accentById(id: string | null | undefined): AccentDef {
   return ACCENTS.find((accent) => accent.id === id) ?? ACCENTS[0];
+}
+
+/** The accent channels to paint for a theme, or null when the theme's own
+ * accent applies. Pure. */
+export function accentChannels(
+  accentId: string | null | undefined,
+  themeId: string | null | undefined,
+): { rgb: string; secondaryRgb: string } | null {
+  const accent = accentById(accentId);
+  if (accent.id === "theme") return null;
+  return themeById(themeId).light && accent.light != null
+    ? accent.light
+    : { rgb: accent.rgb, secondaryRgb: accent.secondaryRgb };
 }
 
 /** The default theme id for new profiles. */

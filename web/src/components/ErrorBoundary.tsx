@@ -151,7 +151,7 @@ export class ErrorBoundary extends Component<Props, State> {
             {this.props.onGoHome != null && (
               <button
                 type="button"
-                className="btn btn-prominent"
+                className={staleAssets ? "btn" : "btn btn-prominent"}
                 onClick={this.goHome}
               >
                 {this.props.homeLabel ?? "Go home"}
@@ -160,7 +160,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               type="button"
               className={
-                this.props.onGoHome != null ? "btn" : "btn btn-prominent"
+                this.props.onGoHome != null && !staleAssets ? "btn" : "btn btn-prominent"
               }
               onClick={staleAssets ? () => void this.recoverStaleAssets() : this.reload}
               disabled={staleAssets && recoveryPending}

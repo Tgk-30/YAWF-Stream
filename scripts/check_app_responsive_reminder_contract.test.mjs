@@ -43,7 +43,7 @@ test("a later offset regression fails even when the shared query still exists", 
 
 test("clipped overflow or undersized dismiss targets cannot satisfy the mobile contract", () => {
   for (const [from, to] of [["overflow-y: auto;", "overflow-y: hidden;"], ["width: 44px;", "width: 28px;"]]) {
-    const installPromptCss = css.installPromptCss.replace(from, to);
+    const installPromptCss = css.installPromptCss.replaceAll(from, to);
     assert.notEqual(installPromptCss, css.installPromptCss);
     assert.ok(validateReminderNavigationCss({ ...css, installPromptCss }).length > 0);
   }

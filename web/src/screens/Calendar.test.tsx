@@ -59,7 +59,9 @@ function entry(
     media,
     kind,
     detail,
-    ...(kind === "movie" ? { source: "upcoming" as const } : {}),
+    ...(kind === "movie"
+      ? { source: "upcoming" as const }
+      : { episode: { season: 2, episode: 7 } }),
   };
 }
 
@@ -210,6 +212,10 @@ describe("Calendar cadence", () => {
     const openButtons = screen.getAllByTitle("Open Severance");
     await userEvent.click(openButtons[0]!);
     expect(openDetail).toHaveBeenCalledWith(show);
+    // The series opens on the chosen episode, not its first season.
+    expect(JSON.parse(globalThis.localStorage.getItem("ds_episode_overrides")!)).toEqual({
+      [show.id]: { season: 2, episode: 7 },
+    });
     expect(within(screen.getByTitle("Open Severance")).getByRole("img", {
       name: "Severance",
     })).toHaveAttribute("src", "https://image.tmdb.org/t/p/w342/poster.jpg");
@@ -270,6 +276,23 @@ describe("Calendar cadence", () => {
     expect(nextCell).toHaveFocus();
     expect(nextCell).toHaveAttribute("tabindex", "0");
     expect(todayCell).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("opens a release chip in the month grid from the keyboard", async () => {
+    // Enter on a release inside a day must open the release. The day's own
+    // Enter (select this day) used to cancel the button's click.
+    const show = preview("enter-show", "Andor");
+    calendarState = baseState({ entries: [entry(show, localDate())] });
+    const user = userEvent.setup();
+    render(<Calendar />);
+
+    const chip = within(screen.getByRole("gridcell", { name: /today/ })).getByRole("button", {
+      name: "Andor, S02E07 · Cold Harbor",
+    });
+    chip.focus();
+    await user.keyboard("{Enter}");
+
+    expect(openDetail).toHaveBeenCalledWith(show);
   });
 
   it("navigates backward and forward between months", async () => {

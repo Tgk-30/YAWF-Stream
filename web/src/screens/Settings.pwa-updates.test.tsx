@@ -55,6 +55,7 @@ vi.mock("../lib/serverMode", () => ({
   isServerMode: () => mockServerProfileId != null,
   configuredServerURL: () => null,
   configuredServerURLSource: () => null,
+  desktopLocalModeURL: () => null,
   saveServerURL: vi.fn(),
 }));
 
@@ -293,7 +294,7 @@ describe("Settings browser app refresh", () => {
 
   it("blocks same-tick owned player navigation before hooks or props update", async () => {
     const original = window.history.state;
-    const entry = { debridStreamerNavigation: 1, depth: 1, route: "settings", browseContext: null,
+    const entry = { yawfStreamNavigation: 1, depth: 1, route: "settings", browseContext: null,
       detailItem: { id: "fixture", type: "movie", title: "Fixture" }, layer: "detail-player", localFilePlayer: null };
     renderUpdates();
     try {
@@ -367,5 +368,47 @@ describe("Settings browser app refresh", () => {
     renderUpdates();
     expect(screen.queryByRole("button", { name: "Reload app" })).toBeNull();
     expect(screen.getByRole("button", { name: "Check for Android updates" })).toBeVisible();
+  });
+
+  it("offers a screen refresh, not desktop update copy, when the Android app shows a server", async () => {
+    // A server's page inside the Android app has Tauri globals but neither the
+    // desktop runtime nor the local Android updater.
+    mockIsTauri = true;
+    mockIsDesktopTauri = false;
+    mockAndroidUpdater = false;
+    const userAgent = vi
+      .spyOn(navigator, "userAgent", "get")
+      .mockReturnValue("Mozilla/5.0 (Linux; Android 11; Pixel 4) AppleWebKit/537.36");
+    try {
+      renderUpdates();
+      expect(screen.getByRole("heading", { name: "Refresh app screens" })).toBeVisible();
+      expect(screen.getByText(/does not update the Android app/i)).toBeVisible();
+      expect(screen.queryByText(/desktop updates/i)).toBeNull();
+      await userEvent.click(reloadButton());
+      expect(prepareBrowserAppRefresh).toHaveBeenCalledTimes(1);
+      expect(reloadBrowserAppPage).toHaveBeenCalledTimes(1);
+    } finally {
+      userAgent.mockRestore();
+    }
+  });
+
+  it("offers a screen refresh in the Android TV app without promising app updates", async () => {
+    // The TV app is its own shell: no Tauri globals, no updater, only the
+    // native player bridge.
+    mockIsTauri = false;
+    mockIsDesktopTauri = false;
+    mockAndroidUpdater = false;
+    window.YawfAndroidTV = { play: vi.fn(), stop: vi.fn() };
+    try {
+      renderUpdates();
+      expect(screen.getByRole("heading", { name: "Refresh app screens" })).toBeVisible();
+      expect(screen.getByText(/does not update the Android TV app itself/i)).toBeVisible();
+      expect(screen.queryByText(/offers its own updates/i)).toBeNull();
+      expect(screen.queryByText(/installed PWA/i)).toBeNull();
+      await userEvent.click(reloadButton());
+      expect(reloadBrowserAppPage).toHaveBeenCalledTimes(1);
+    } finally {
+      delete window.YawfAndroidTV;
+    }
   });
 });

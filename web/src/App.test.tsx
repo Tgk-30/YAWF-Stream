@@ -14,6 +14,8 @@ import {
   it,
   vi,
 } from "vitest";
+import { registerPlayerMount } from "./lib/attention";
+import { setCastLive } from "./lib/castLive";
 import { act, cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 // --- Store mock ---------------------------------------------------------
@@ -21,6 +23,7 @@ import { act, cleanup, render, screen, fireEvent, waitFor } from "@testing-libra
 // test can set route / detailItem / browseContext / simpleMode etc.
 
 const navigate = vi.fn();
+const openSettingsSection = vi.fn();
 const openDetail = vi.fn();
 const closeDetail = vi.fn();
 const closeBrowse = vi.fn();
@@ -31,6 +34,7 @@ const startManager = { id: "downloads-runtime" };
 type StoreSlice = {
   route: string;
   navigate: typeof navigate;
+  openSettingsSection: typeof openSettingsSection;
   detailItem: unknown;
   browseContext: unknown;
   openDetail: typeof openDetail;
@@ -295,6 +299,7 @@ let installPromptEligibleValue = false;
 vi.mock("./lib/installPrompt", () => ({
   isInstallPromptEligible: () => installPromptEligibleValue,
 }));
+vi.mock("./components/CastControls", () => ({ CastDock: () => <div data-testid="cast-dock" /> }));
 vi.mock("./components/InstallPrompt", () => ({
   InstallPrompt: ({ onDismiss }: { onDismiss: () => void }) => (
     <button type="button" data-testid="install-prompt" onClick={onDismiss}>
@@ -412,7 +417,7 @@ vi.mock("./components/TierOnboarding", () => ({
 }));
 
 // FirstRunHost-controllable async gates (mutable so each test drives them).
-let sessionValue: { role: string } | null = null;
+let sessionValue: { role: string; profileId?: string; isKid?: boolean } | null = null;
 vi.mock("./lib/ServerSessionContext", () => ({
   useServerSession: () => sessionValue,
   useServerProfiles: () => [],
@@ -482,6 +487,7 @@ function makeStore(over: Partial<StoreSlice> = {}): StoreSlice {
   return {
     route: "discover",
     navigate,
+    openSettingsSection,
     detailItem: null,
     browseContext: null,
     openDetail,
@@ -1285,7 +1291,7 @@ describe("WelcomeGuide auto-tour", () => {
     globalThis.localStorage.removeItem("ds_welcome_guide_seen");
     render(<App />);
     fireEvent.click(screen.getByTestId("welcome-guide-open-settings"));
-    expect(navigate).toHaveBeenCalledWith("settings");
+    expect(openSettingsSection).toHaveBeenCalledWith("debrid");
   });
 
   it("re-opens on the ds:open-welcome-guide window event", () => {
@@ -1312,6 +1318,32 @@ describe("hidden-screen redirect effect", () => {
     await waitFor(() =>
       expect(navigate).toHaveBeenCalledWith("discover", { replace: true }),
     );
+  });
+
+  it.each(["search", "calendar"])(
+    "takes a kids profile away from %s, which the server refuses it",
+    async (route) => {
+      serverModeValue = true;
+      sessionValue = { role: "owner", profileId: "kid", isKid: true };
+      store = makeStore({ route, simpleMode: false });
+      render(<App />);
+      await waitFor(() =>
+        expect(navigate).toHaveBeenCalledWith("discover", { replace: true }),
+      );
+    },
+  );
+
+  it("starts the screen again for the next viewer instead of keeping the last one's films", async () => {
+    serverModeValue = true;
+    sessionValue = { role: "owner", profileId: "adult" };
+    store = makeStore({ route: "discover" });
+    const view = render(<App />);
+    const before = await screen.findByTestId("screen-discover");
+
+    sessionValue = { role: "owner", profileId: "kid", isKid: true };
+    view.rerender(<App />);
+    await waitFor(() => expect(before).not.toBeInTheDocument());
+    expect(await screen.findByTestId("screen-discover")).toBeInTheDocument();
   });
 
   it("does not redirect when the current screen is visible", () => {
@@ -1441,6 +1473,27 @@ describe("modal overlays and event listeners", () => {
     const dismiss = await screen.findByTestId("setup-nudge-dismiss");
     fireEvent.click(dismiss);
     expect(screen.queryByTestId("setup-nudge-dismiss")).not.toBeInTheDocument();
+  });
+});
+
+describe("a TV that keeps playing", () => {
+  it("has its controls in the app once the player is closed, then shows the new place", async () => {
+    const refreshContinueWatching = vi.fn(async () => {});
+    store = { ...store, refreshContinueWatching } as typeof store;
+    const { container } = render(<App />);
+    expect(screen.queryByTestId("cast-dock")).toBeNull();
+
+    const closePlayer = registerPlayerMount();
+    act(() => setCastLive(true));
+    expect(screen.queryByTestId("cast-dock"), "the open player holds them").toBeNull();
+    act(() => closePlayer());
+    expect(await screen.findByTestId("cast-dock")).toBeInTheDocument();
+    expect(container.querySelector(".app")).toHaveAttribute("data-cast-dock");
+    expect(refreshContinueWatching).not.toHaveBeenCalled();
+
+    act(() => setCastLive(false));
+    expect(screen.queryByTestId("cast-dock")).toBeNull();
+    expect(refreshContinueWatching).toHaveBeenCalledTimes(1);
   });
 });
 

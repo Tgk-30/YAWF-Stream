@@ -18,6 +18,7 @@ import type { DebridRow, DebridLibraryState } from "../data/debridLibrary";
 // --- mutable mock state -----------------------------------------------------
 
 const navigate = vi.fn();
+const openSettingsSection = vi.fn();
 const deleteTorrent = vi.fn(async () => {});
 const reload = vi.fn();
 let mockTauri = true;
@@ -28,6 +29,7 @@ vi.mock("../store/AppStore", () => ({
   useAppStore: () => ({
     services: { debrid: mockDebrid },
     navigate,
+    openSettingsSection,
   }),
 }));
 
@@ -129,7 +131,7 @@ describe("DebridLibrary - gated states", () => {
     expect(screen.getByText("Configure a debrid service")).toBeInTheDocument();
     const open = screen.getByRole("button", { name: /open settings/i });
     await userEvent.click(open);
-    expect(navigate).toHaveBeenCalledWith("settings");
+    expect(openSettingsSection).toHaveBeenCalledWith("debrid");
   });
 });
 
@@ -240,6 +242,7 @@ describe("DebridLibrary - select-all + delete", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /delete selected/i }),
     );
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => {
       expect(deleteTorrent).toHaveBeenCalledTimes(2);
     });
@@ -275,6 +278,14 @@ describe("DebridLibrary - select-all + delete", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Delete Alpha" }),
     );
+    // Nothing leaves the account until the question is answered.
+    expect(deleteTorrent).not.toHaveBeenCalled();
+    const ask = screen.getByRole("alertdialog", { name: "Delete this torrent?" });
+    expect(ask).toHaveTextContent("Alpha will be removed from your debrid account");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(deleteTorrent).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Delete Alpha" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => {
       expect(deleteTorrent).toHaveBeenCalledTimes(1);
     });
@@ -289,9 +300,10 @@ describe("DebridLibrary - select-all + delete", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /delete selected/i }),
     );
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => {
       expect(
-        screen.getByText(/1 item\(s\) could not be deleted: nope/i),
+        screen.getByText(/1 item could not be deleted: nope/i),
       ).toBeInTheDocument();
     });
     expect(reload).toHaveBeenCalled();

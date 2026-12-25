@@ -40,6 +40,9 @@ vi.mock("../lib/appVersion", async () => {
   };
 });
 
+const isDesktopWorking = vi.fn<() => Promise<boolean>>();
+vi.mock("../lib/desktopWork", () => ({ isDesktopWorking: () => isDesktopWorking() }));
+
 // Icon renders an inline SVG that hard-depends on lucide-react; stub it to a
 // data-name span so the component tree is trivial to assert on.
 vi.mock("./Icon", () => ({
@@ -118,6 +121,8 @@ beforeEach(() => {
   checkForUpdates.mockReset();
   getNativeAppVersion.mockReset();
   getNativeAppVersion.mockResolvedValue(null);
+  isDesktopWorking.mockReset();
+  isDesktopWorking.mockResolvedValue(false);
   // A working in-memory localStorage so the weekly-check gate (markUpdateChecked
   // / updateCheckAgeMs) actually persists - the default test stub no-ops setItem.
   const store = new Map<string, string>();
@@ -202,9 +207,9 @@ describe("UpdateBanner", () => {
       />,
     );
 
-    await screen.findByText(/Desktop update v0\.9\.24 could not be installed/);
-    expect(screen.queryByText(/release feed could not be checked/)).toBeNull();
-    expect(screen.queryByText(/is published yet/)).toBeNull();
+    await screen.findByText(/v0\.9\.24 could not be installed/);
+    expect(screen.queryByText(/update could not be looked up/)).toBeNull();
+    expect(screen.queryByText(/is not out yet/)).toBeNull();
   });
 
   it("does not confuse the web bundle version with the audited desktop floor", async () => {
@@ -234,7 +239,7 @@ describe("UpdateBanner", () => {
 
     await screen.findByText("Desktop update required");
     expect(
-      screen.getByText(/No signed desktop update compatible with native floor v0\.9\.24 is published yet/),
+      screen.getByText(/and v0\.9\.24 or later is not out yet/),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
@@ -254,7 +259,7 @@ describe("UpdateBanner", () => {
     await screen.findByText("Desktop update required");
     expect(checkForUpdates).not.toHaveBeenCalled();
     expect(
-      screen.getByText(/blocked by Network Privacy mode/),
+      screen.getByText(/Network Privacy mode blocks update checks/),
     ).toBeInTheDocument();
   });
 
@@ -270,8 +275,8 @@ describe("UpdateBanner", () => {
       />,
     );
 
-    await screen.findByText(/signed desktop release feed could not be checked/);
-    expect(screen.queryByText(/is published yet/)).toBeNull();
+    await screen.findByText(/update could not be looked up/);
+    expect(screen.queryByText(/is not out yet/)).toBeNull();
   });
 
   it("rejects a published update that remains below the native floor", async () => {
@@ -286,7 +291,7 @@ describe("UpdateBanner", () => {
       />,
     );
 
-    await screen.findByText(/No signed desktop update compatible with native floor v0\.9\.24/);
+    await screen.findByText(/and v0\.9\.24 or later is not out yet/);
     expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
   });
 
@@ -598,6 +603,58 @@ describe("UpdateBanner", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not restart the app under a film, and installs once it is over", async () => {
+    const install = vi.fn(() => new Promise<void>(() => {}));
+    checkForUpdates.mockResolvedValue(availableUpdate("2.0.0", install));
+    const { rerender } = render(<UpdateBanner autoCheck autoInstall watching />);
+    expect(await screen.findByText(/once nothing is playing/)).toBeInTheDocument();
+    expect(install).not.toHaveBeenCalled();
+    rerender(<UpdateBanner autoCheck autoInstall watching={false} />);
+    await waitFor(() => expect(install).toHaveBeenCalledOnce());
+    expect(await screen.findByText(/Installing/)).toBeInTheDocument();
+  });
+
+  it("waits again when a film was started during the download", async () => {
+    let mayRestart: (() => Promise<boolean>) | undefined;
+    const install = vi.fn((_progress?: unknown, ask?: () => Promise<boolean>) => {
+      mayRestart = ask;
+      return new Promise<void>(() => {});
+    });
+    checkForUpdates.mockResolvedValue(availableUpdate("2.0.0", install));
+    const { rerender } = render(<UpdateBanner autoCheck autoInstall />);
+    await waitFor(() => expect(install).toHaveBeenCalledOnce());
+    rerender(<UpdateBanner autoCheck autoInstall watching />);
+    const answered = vi.fn();
+    void mayRestart!().then(answered);
+    expect(await screen.findByText(/once nothing is playing/)).toBeInTheDocument();
+    expect(answered).not.toHaveBeenCalled();
+    rerender(<UpdateBanner autoCheck autoInstall />);
+    await waitFor(() => expect(answered).toHaveBeenCalledWith(true));
+  });
+
+  it("leaves hosting and downloads alone until the user says now", async () => {
+    isDesktopWorking.mockResolvedValue(true);
+    const install = vi.fn(() => new Promise<void>(() => {}));
+    checkForUpdates.mockResolvedValue(availableUpdate("2.0.0", install));
+    render(<UpdateBanner autoCheck autoInstall />);
+    const now = await screen.findByRole("button", { name: "Install now" });
+    expect(install).not.toHaveBeenCalled();
+    await userEvent.click(now);
+    await waitFor(() => expect(install).toHaveBeenCalledOnce());
+  });
+
+  it("gives up waiting when the offer is dismissed", async () => {
+    const install = vi.fn(() => new Promise<void>(() => {}));
+    checkForUpdates.mockResolvedValue(availableUpdate("2.0.0", install));
+    const { rerender } = render(<UpdateBanner autoCheck autoInstall watching />);
+    await screen.findByText(/once nothing is playing/);
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss update notification" }));
+    rerender(<UpdateBanner autoCheck autoInstall />);
+    await act(async () => {});
+    expect(install).not.toHaveBeenCalled();
+    expect(screen.queryByText(/v2\.0\.0/)).toBeNull();
+  });
+
   it("ignores late update results after unmount", async () => {
     let resolve: ((value: UpdateCheckResult) => void) | undefined;
     const pending = new Promise<UpdateCheckResult>((r) => {
@@ -747,7 +804,7 @@ describe("UpdateBanner", () => {
     checkForUpdates.mockResolvedValueOnce({ status: "check-failed" })
       .mockResolvedValueOnce(availableUpdate("0.9.24", vi.fn()));
     render(<UpdateBanner autoCheck={false} autoInstall={false} nativeCompatibilityFloor="0.9.24" />);
-    await screen.findByText(/signed desktop release feed could not be checked/);
+    await screen.findByText(/update could not be looked up/);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await screen.findByText("Update v0.9.24 available");
     expect(checkForUpdates).toHaveBeenCalledTimes(2);
@@ -776,7 +833,7 @@ describe("UpdateBanner", () => {
         .mockResolvedValueOnce(availableUpdate("0.9.22", install));
       render(<UpdateBanner autoCheck autoInstall nativeCompatibilityFloor="0.9.24" />);
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      expect(screen.getByText(/signed desktop release feed could not be checked/)).toBeInTheDocument();
+      expect(screen.getByText(/update could not be looked up/)).toBeInTheDocument();
       fireEvent.focus(window);
       expect(checkForUpdates).toHaveBeenCalledTimes(1);
       if (trigger === "timer") {
@@ -788,7 +845,7 @@ describe("UpdateBanner", () => {
       expect(checkForUpdates).toHaveBeenCalledTimes(2);
       expect(install).not.toHaveBeenCalled();
       expect(screen.getByRole("alertdialog")).toBeInTheDocument();
-      expect(screen.getByText(/No signed desktop update compatible with native floor/)).toBeInTheDocument();
+      expect(screen.getByText(/or later is not out yet/)).toBeInTheDocument();
     } finally { vi.useRealTimers(); }
   });
 
@@ -798,7 +855,7 @@ describe("UpdateBanner", () => {
     checkForUpdates.mockResolvedValueOnce({ status: "check-failed" })
       .mockResolvedValueOnce(availableUpdate("0.9.22", install));
     render(<UpdateBanner autoCheck autoInstall nativeCompatibilityFloor="0.9.24" />);
-    await screen.findByText(/signed desktop release feed could not be checked/);
+    await screen.findByText(/update could not be looked up/);
     await act(async () => { fireEvent.focus(window); await Promise.resolve(); });
     expect(install).not.toHaveBeenCalled();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
@@ -818,7 +875,7 @@ describe("UpdateBanner", () => {
     expect(checkForUpdates).toHaveBeenCalledTimes(1);
     expect(install).not.toHaveBeenCalled();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
-    expect(screen.getByText(/No signed desktop update compatible with native floor/)).toBeInTheDocument();
+    expect(screen.getByText(/or later is not out yet/)).toBeInTheDocument();
   });
 
   it("retains a known native floor requirement if a later version lookup fails", async () => {
@@ -826,12 +883,12 @@ describe("UpdateBanner", () => {
     checkForUpdates.mockResolvedValueOnce({ status: "check-failed" })
       .mockResolvedValueOnce(availableUpdate("0.9.22", vi.fn()));
     const { rerender } = render(<UpdateBanner autoCheck={false} autoInstall nativeCompatibilityFloor="0.9.24" />);
-    await screen.findByText(/signed desktop release feed could not be checked/);
+    await screen.findByText(/update could not be looked up/);
     rerender(<UpdateBanner autoCheck={false} autoInstall nativeCompatibilityFloor="0.9.25" />);
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await screen.findByText(/No signed desktop update compatible with native floor v0.9.25/);
+    await screen.findByText(/and v0\.9\.25 or later is not out yet/);
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
@@ -863,7 +920,7 @@ describe("UpdateBanner", () => {
     checkForUpdates.mockResolvedValueOnce({ status: "check-failed" })
       .mockResolvedValueOnce(availableUpdate("0.9.24", vi.fn()));
     render(<UpdateBanner autoCheck autoInstall={false} nativeCompatibilityFloor="0.9.24" />);
-    await screen.findByText(/signed desktop release feed could not be checked/);
+    await screen.findByText(/update could not be looked up/);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await screen.findByText("Update v0.9.24 available");
     expect(checkForUpdates).toHaveBeenCalledTimes(2);
@@ -876,7 +933,7 @@ describe("UpdateBanner", () => {
     const { rerender } = render(<UpdateBanner autoCheck autoInstall={false} nativeCompatibilityFloor="0.9.20" />);
     await screen.findByText("Update v0.9.22 available");
     rerender(<UpdateBanner autoCheck autoInstall nativeCompatibilityFloor="0.9.24" />);
-    await screen.findByText(/No signed desktop update compatible with native floor v0.9.24/);
+    await screen.findByText(/and v0\.9\.24 or later is not out yet/);
     expect(install).not.toHaveBeenCalled();
     expect(checkForUpdates).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
@@ -891,7 +948,7 @@ describe("UpdateBanner", () => {
     await waitFor(() => expect(checkForUpdates).toHaveBeenCalledTimes(1));
     rerender(<UpdateBanner autoCheck autoInstall nativeCompatibilityFloor="0.9.24" />);
     await act(async () => { await Promise.resolve(); finish?.(availableUpdate("0.9.22", install)); await Promise.resolve(); });
-    await screen.findByText(/No signed desktop update compatible with native floor v0.9.24/);
+    await screen.findByText(/and v0\.9\.24 or later is not out yet/);
     expect(install).not.toHaveBeenCalled();
     expect(checkForUpdates).toHaveBeenCalledTimes(1);
   });
@@ -909,7 +966,7 @@ describe("UpdateBanner", () => {
     rerender(<NativeContinuationBoundary autoInstall floor="0.9.24" release={held.release} />);
     await act(async () => { await Promise.resolve(); });
     expect(install).not.toHaveBeenCalled();
-    expect(screen.getByText(/No signed desktop update compatible with native floor v0.9.24/)).toBeInTheDocument();
+    expect(screen.getByText(/and v0\.9\.24 or later is not out yet/)).toBeInTheDocument();
     expect(checkForUpdates).toHaveBeenCalledTimes(1);
   });
 
@@ -924,7 +981,7 @@ describe("UpdateBanner", () => {
     await act(async () => { await Promise.resolve(); });
     expect(install).not.toHaveBeenCalled();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
-    expect(screen.getByText(/No signed desktop update compatible with native floor v0.9.24/)).toBeInTheDocument();
+    expect(screen.getByText(/and v0\.9\.24 or later is not out yet/)).toBeInTheDocument();
   });
 
   it("R3 revalidates the current floor at queued manual plugin entry", async () => {
@@ -939,7 +996,7 @@ describe("UpdateBanner", () => {
     });
     await act(async () => { await Promise.resolve(); });
     expect(install).not.toHaveBeenCalled();
-    expect(screen.getByText(/No signed desktop update compatible with native floor v0.9.24/)).toBeInTheDocument();
+    expect(screen.getByText(/and v0\.9\.24 or later is not out yet/)).toBeInTheDocument();
   });
 
   it("R3 honors revoked automatic intent before an old cached continuation cleans up", async () => {

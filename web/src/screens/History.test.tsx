@@ -261,6 +261,22 @@ describe("History - Continue Watching rail", () => {
     expect(screen.getByText("card:Heat")).toBeInTheDocument();
   });
 
+  it("labels the full grid when the rail repeats a title above it", () => {
+    mockHistory = [preview("m1", "Heat")];
+    mockContinueWatching = [record("m1", "Heat", 1800, 3600)];
+    render(<History />);
+    expect(screen.getByText("rail:Heat")).toBeInTheDocument();
+    expect(screen.getByText("card:Heat")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Recently opened" })).toBeInTheDocument();
+  });
+
+  it("has no grid heading when there is no history", () => {
+    mockHistory = [];
+    mockContinueWatching = [];
+    render(<History />);
+    expect(screen.queryByRole("heading", { name: "Recently opened" })).toBeNull();
+  });
+
   it("passes episode labels for resumable series entries", () => {
     mockHistory = [preview("m1", "Heat")];
     mockContinueWatching = [

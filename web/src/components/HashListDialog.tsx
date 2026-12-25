@@ -12,6 +12,7 @@
 // opened from the Tauri-only Debrid Library screen) and gates gracefully on
 // missing services with clear copy. Imports services READ-ONLY via the store.
 
+import { copyText } from "../lib/copyText";
 import { useState } from "react";
 import { useAppStore } from "../store/AppStore";
 import { useModalA11y } from "./useModalA11y";
@@ -185,6 +186,19 @@ function ImportTab({
             {summary.succeeded} of {summary.total}.
             {summary.failed > 0 && ` ${summary.failed} failed.`}
           </p>
+          {summary.failed > 0 && (
+            <ul className="hl-failures t-secondary">
+              {summary.results
+                .filter((r) => !r.ok)
+                .slice(0, 3)
+                .map((r) => (
+                  <li key={r.infoHash}>
+                    {r.name ?? `${r.infoHash.slice(0, 12)}…`}: {r.error}
+                  </li>
+                ))}
+              {summary.failed > 3 && <li>and {summary.failed - 3} more</li>}
+            </ul>
+          )}
         </div>
       )}
     </div>
@@ -208,7 +222,7 @@ function ExportTab({ torrents }: { torrents: DebridTorrent[] }) {
   async function copy() {
     if (encoded == null) return;
     try {
-      await navigator.clipboard.writeText(encoded);
+      await copyText(encoded);
       setCopied(true);
     } catch {
       setCopied(false);
@@ -299,7 +313,7 @@ function GenerateTab() {
   async function copy() {
     if (encoded == null) return;
     try {
-      await navigator.clipboard.writeText(encoded);
+      await copyText(encoded);
       setCopied(true);
     } catch {
       setCopied(false);

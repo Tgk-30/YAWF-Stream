@@ -3,6 +3,7 @@
 // Clicking a card opens the title primed to resume (Detail auto-selects the
 // resume episode and the player seeks to the saved position on play).
 
+import { useLayoutEffect, useRef } from "react";
 import { MediaPreview } from "../models/media";
 import type { WatchHistoryRecord } from "../storage/models";
 import { watchProgressPercent } from "../storage/models";
@@ -33,13 +34,27 @@ function remainingLabel(
 }
 
 export function ContinueWatchingRail({ records, onResume }: Props) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const firstId = records[0]?.id ?? null;
+  const shownFirstIdRef = useRef(firstId);
+  // The track snaps cards, and a browser keeps the snapped card in place when
+  // the list changes. So a title that just became the most recent would be
+  // added off screen at the start. Show it, unless someone is moving through
+  // the cards.
+  useLayoutEffect(() => {
+    if (shownFirstIdRef.current === firstId) return;
+    shownFirstIdRef.current = firstId;
+    const track = trackRef.current;
+    if (track == null || track.contains(document.activeElement)) return;
+    track.scrollLeft = 0;
+  }, [firstId]);
   if (records.length === 0) return null;
   const shown = records.slice(0, 8);
 
   return (
     <section className="cw-rail" aria-label="Continue Watching">
       <h2 className="cw-rail-title">Continue Watching</h2>
-      <div className="cw-track">
+      <div className="cw-track" ref={trackRef}>
         {shown.map((r) => {
           const p = watchProgressPercent(r);
           const ep = parseEpisodeId(r.episodeId);

@@ -36,6 +36,12 @@ vi.mock("../store/AppStore", () => ({
   }),
 }));
 vi.mock("../lib/serverMode", () => ({ isServerMode: () => isServerMode }));
+let serverSession: { profileId: string; displayName: string } | null = null;
+let serverProfiles: Array<{ id: string; avatarColor: string | null }> = [];
+vi.mock("../lib/ServerSessionContext", () => ({
+  useServerSession: () => serverSession,
+  useServerProfiles: () => serverProfiles,
+}));
 vi.mock("../storage/ProfileRegistry", () => ({
   updateProfileRecord: (...args: Parameters<typeof updateProfileRecord>) =>
     Promise.resolve(updateProfileRecord(...args)),
@@ -54,6 +60,8 @@ beforeEach(() => {
   mockSettings = { userName: "", userAvatar: "" };
   isServerMode = false;
   activeProfile = { id: "profile-1" };
+  serverSession = null;
+  serverProfiles = [];
 });
 afterEach(() => cleanup());
 
@@ -64,6 +72,16 @@ async function openPopover() {
 }
 
 describe("ProfileMenu preset avatars", () => {
+  it("draws a local profile's emoji avatar as text, not as an image address", () => {
+    mockSettings = { userName: "Sam", userAvatar: "\u{1F989}" };
+    const { container } = render(<ProfileMenu />);
+    const button = screen.getByRole("button", { name: "Your profile" });
+    expect(button.textContent).toBe("\u{1F989}");
+    expect(container.querySelector("img")).toBeNull();
+    fireEvent.click(button);
+    expect(screen.getByRole("button", { name: "Add photo" })).toBeTruthy();
+  });
+
   it("renders all 8 presets in the popover", async () => {
     render(<ProfileMenu />);
     await openPopover();
@@ -147,6 +165,23 @@ describe("ProfileMenu preset avatars", () => {
     );
   });
 
+  it("shows the signed-in server profile's name instead of a local-only name field", async () => {
+    isServerMode = true;
+    mockSettings = { userName: "", userAvatar: "" };
+    serverSession = { profileId: "p-owner", displayName: "QA Owner" };
+    serverProfiles = [{ id: "p-owner", avatarColor: "#22c55e" }];
+    render(<ProfileMenu showSwitch onSwitchProfile={vi.fn()} />);
+
+    const avatar = screen.getByRole("button", { name: "Your profile" });
+    expect(avatar).toHaveTextContent("Q");
+    expect(avatar.querySelector(".profile-menu-initial")).toHaveStyle({ color: "#22c55e" });
+
+    await openPopover();
+    expect(screen.getByText("QA Owner")).toBeInTheDocument();
+    expect(screen.getByText("Rename profiles from Switch profile")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Your name" })).not.toBeInTheDocument();
+  });
+
   it("closes the popover when the scrim is clicked", async () => {
     render(<ProfileMenu />);
     await openPopover();
@@ -154,6 +189,22 @@ describe("ProfileMenu preset avatars", () => {
     expect(closeButton).toBeInTheDocument();
     await userEvent.click(closeButton);
     expect(screen.queryByRole("textbox", { name: "Your name" })).toBeNull();
+  });
+
+  it("closes when another page is chosen in the navigation, which the scrim does not cover", async () => {
+    const goTo = vi.fn();
+    render(
+      <>
+        <nav><button type="button" onClick={goTo}>Library</button></nav>
+        <ProfileMenu />
+      </>,
+    );
+    const user = await openPopover();
+    await user.click(screen.getByRole("button", { name: "Add photo" }));
+    expect(screen.getByRole("dialog", { name: "Profile" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Library" }));
+    expect(goTo).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog", { name: "Profile" })).toBeNull();
   });
 
   it("supports opening switch mode when requested", async () => {
@@ -375,7 +426,7 @@ describe("ProfileMenu responsive positioning contract", () => {
       /@media\s*\(max-width:\s*699px\),\s*\(max-width:\s*950px\)\s*and\s*\(max-height:\s*500px\)\s*\{\s*\.profile-menu\s*\{([^}]+)\}/,
     )?.[1] ?? "";
     expect(mobileRule).toMatch(/position:\s*fixed;/);
-    expect(mobileRule).toMatch(/top:\s*max\(var\(--sp-md\),\s*var\(--safe-area-top\)\);/);
+    expect(mobileRule).toMatch(/top:\s*calc\(var\(--safe-area-top\)\s*\+\s*var\(--sp-md\)\);/);
     expect(mobileRule).not.toContain("--app-content-safe-top-consumed");
     expect(mobileRule).not.toMatch(/(?:right|left|z-index):/);
   });

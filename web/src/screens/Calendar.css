@@ -218,7 +218,7 @@
 .cal-day.is-outside {
   background: rgba(0, 0, 0, 0.11);
 }
-.cal-day.is-outside .cal-day-number { opacity: 0.35; }
+.cal-day.is-outside .cal-day-number { opacity: 0.62; }
 /* Today is marked by the filled circle on the date alone (the calendar
    convention). A full inset ring on top of that read as a heavy selected-cell
    box; a faint wash is enough to carry the eye to the column. */
@@ -252,7 +252,7 @@
 .cal-day.is-today .cal-day-number {
   border-radius: 50%;
   background: rgb(var(--accent-rgb));
-  color: var(--on-accent, #fff);
+  color: var(--on-accent);
   font-weight: 700;
 }
 .cal-day-events {
@@ -317,6 +317,14 @@
   font-size: 0.625rem;
   opacity: 0.78;
   white-space: nowrap;
+}
+/* Seven columns are narrow, so the title gets the whole chip width and the
+   episode code sits under it. */
+@media (min-width: 761px) {
+  .cal-event {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }
 .cal-event--episode {
   background: rgba(var(--accent-rgb), 0.16);

@@ -116,6 +116,16 @@ describe("ErrorBoundary", () => {
     expect(refreshMocks.assertAllowed).toHaveBeenCalledTimes(1);
   });
 
+  it("highlights the button that fixes the problem", () => {
+    render(
+      <ErrorBoundary onGoHome={() => {}} homeLabel="Close">
+        <StaleAssetChild />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByRole("button", { name: "Reload app" })).toHaveClass("btn-prominent");
+    expect(screen.getByRole("button", { name: "Close" })).not.toHaveClass("btn-prominent");
+  });
+
   it("keeps a failed stale-asset recovery visible and retryable", async () => {
     refreshMocks.prepare.mockRejectedValue(new Error("offline"));
     render(

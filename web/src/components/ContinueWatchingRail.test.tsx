@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { WatchHistoryRecord } from "../storage/models";
@@ -132,5 +133,63 @@ describe("ContinueWatchingRail", () => {
     render(<ContinueWatchingRail records={[weirdProgress]} onResume={onResume} />);
 
     expect(screen.getByText("2m left")).toBeInTheDocument();
+  });
+
+  it("scrolls back to the start when another title becomes the most recent", () => {
+    const { container, rerender } = render(
+      <ContinueWatchingRail records={[record(1), record(2), record(3)]} onResume={onResume} />,
+    );
+    const track = container.querySelector(".cw-track") as HTMLDivElement;
+    // Snapping kept the old first card in view, so the new one starts hidden.
+    track.scrollLeft = 349;
+    rerender(
+      <ContinueWatchingRail records={[record(4), record(1), record(2), record(3)]} onResume={onResume} />,
+    );
+    expect(track.scrollLeft).toBe(0);
+
+    // Other changes leave someone's scrolling alone.
+    track.scrollLeft = 349;
+    rerender(
+      <ContinueWatchingRail records={[record(4), record(2), record(1)]} onResume={onResume} />,
+    );
+    expect(track.scrollLeft).toBe(349);
+  });
+
+  it("does not move the rail under someone moving through its cards", () => {
+    const { container, rerender } = render(
+      <ContinueWatchingRail records={[record(1), record(2), record(3)]} onResume={onResume} />,
+    );
+    const track = container.querySelector(".cw-track") as HTMLDivElement;
+    track.scrollLeft = 349;
+    screen.getByRole("button", { name: "Continue Title 3" }).focus();
+    rerender(
+      <ContinueWatchingRail records={[record(4), record(1), record(2), record(3)]} onResume={onResume} />,
+    );
+    expect(track.scrollLeft).toBe(349);
+  });
+});
+
+describe("ContinueWatchingRail card layout", () => {
+  const css = readFileSync("src/components/ContinueWatchingRail.css", "utf8");
+  const rule = (selector: string) => {
+    const at = css.indexOf(`${selector} {`);
+    expect(at).toBeGreaterThanOrEqual(0);
+    return css.slice(at, css.indexOf("}", at));
+  };
+
+  it("keeps the play button out of the title on short cards", () => {
+    // The button used to sit at the card's center on top of the title, which
+    // covered the title on small phones, short landscape and the TV.
+    const card = rule(".cw-card");
+    expect(card).toContain("display: flex;");
+    expect(card).toContain("flex-direction: column;");
+    expect(card).toContain("justify-content: flex-end;");
+    const play = rule(".cw-card-play");
+    expect(play).not.toContain("position: absolute;");
+    expect(play).toContain("margin: auto;");
+    expect(play).not.toContain("translate(");
+    const meta = rule(".cw-card-meta");
+    expect(meta).not.toContain("position: absolute;");
+    expect(meta).toContain("flex: none;");
   });
 });

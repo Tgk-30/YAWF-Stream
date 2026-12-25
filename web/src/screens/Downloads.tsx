@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { EmptyState } from "../components/EmptyState";
 import { Icon } from "../components/Icon";
+import { useConfirm } from "../components/useConfirm";
 import { getDownloadsBridge, type DownloadProgress } from "../lib/downloadsBridge";
 import { isDesktopTauri, revealInFileManager } from "../lib/tauri";
 import { getStore } from "../storage";
@@ -47,7 +48,9 @@ function formatEta(seconds: number): string {
     : `about ${hours} hr ${remainder} min`;
 }
 
-function progressLabel(record: DownloadRecord, speedBps?: number): string {
+function progressLabel(record: DownloadRecord, lastSpeedBps?: number): string {
+  // The last speed is still known after a download ends, but no longer true.
+  const speedBps = record.status === "downloading" ? lastSpeedBps : undefined;
   const progress = percent(record);
   if (record.status === "optimizing") {
     const sourceSize = formatBytes(record.bytesTotal ?? record.bytesDone);
@@ -215,7 +218,7 @@ export function DownloadShowBanner({ title, art }: { title: string; art?: Downlo
 }
 
 export function Downloads() {
-  const { services, navigate, activeProfile, playLocalFile } = useAppStore();
+  const { services, openSettingsSection, activeProfile, playLocalFile } = useAppStore();
   const tauri = isDesktopTauri();
   const [records, setRecords] = useState<DownloadRecord[]>([]);
   const [speeds, setSpeeds] = useState<Record<string, number>>({});
@@ -336,7 +339,7 @@ export function Downloads() {
             Downloads run on this desktop and continue in the background while the app is open.
           </p>
         </div>
-        <button type="button" className="btn" onClick={() => navigate("settings")}>
+        <button type="button" className="btn" onClick={() => openSettingsSection("playback")}>
           <Icon name="settings" size={15} />
           Folder settings
         </button>
@@ -429,6 +432,7 @@ function DownloadSection({
   artwork: DownloadArtworkMap;
   playLocalFile: (path: string, title: string) => void;
 }) {
+  const [ask, question] = useConfirm();
   return (
     <section className={`downloads-section${nested ? " is-nested" : ""}`}>
       {nested ? <h4 className="downloads-season-heading">{heading}</h4> : <h2 className="downloads-section-heading">{heading}</h2>}
@@ -479,7 +483,7 @@ function DownloadSection({
               </span>
               <span className="downloads-mode">
                 {record.mode === "optimized"
-                  ? `Optimized · ${record.optimizeProfile ?? "remux"}`
+                  ? record.optimizeProfile === "h265" ? "Smaller file" : "Repackaged"
                   : "Full size"}
               </span>
               {/* The bar itself now lives on the poster; this column keeps the
@@ -541,13 +545,18 @@ function DownloadSection({
                     type="button"
                     className="dl-icon-btn downloads-cancel"
                     onClick={() => {
-                      if (
-                        window.confirm(
-                          `Delete the downloaded file for ${record.title}? This cannot be undone.`,
-                        )
-                      ) {
-                        void manager.deleteCompletedFile(record.jobId);
-                      }
+                      void ask({
+                        title: "Delete this download?",
+                        body: (
+                          <>
+                            The file for <strong>{record.title}</strong> will be
+                            deleted from this computer. This can't be undone.
+                          </>
+                        ),
+                        action: "Delete file",
+                      }).then((answer) => {
+                        if (answer != null) void manager.deleteCompletedFile(record.jobId);
+                      });
                     }}
                     aria-label={`Delete downloaded file for ${record.title}`}
                     title="Delete file"
@@ -560,15 +569,22 @@ function DownloadSection({
                     type="button"
                     className="dl-icon-btn downloads-cancel"
                     onClick={() => {
-                      const progress = percent(record) ?? 0;
-                      if (
-                        progress < 10 ||
-                        window.confirm(
-                          `Stop ${record.title} and delete its partial file? This cannot be undone.`,
-                        )
-                      ) {
-                        void manager.forceStop(record.jobId);
-                      }
+                      const agreed =
+                        (percent(record) ?? 0) < 10
+                          ? Promise.resolve("")
+                          : ask({
+                              title: "Stop this download?",
+                              body: (
+                                <>
+                                  What has been downloaded so far for{" "}
+                                  <strong>{record.title}</strong> will be deleted.
+                                </>
+                              ),
+                              action: "Stop and delete",
+                            });
+                      void agreed.then((answer) => {
+                        if (answer != null) void manager.forceStop(record.jobId);
+                      });
                     }}
                     aria-label={`Stop ${record.title} and delete partial file`}
                     title="Stop & delete partial"
@@ -581,6 +597,7 @@ function DownloadSection({
           );
         })}
       </div>
+      {question}
     </section>
   );
 }

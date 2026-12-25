@@ -5,13 +5,12 @@
 // + Tauri webview); manual Trakt watchlist pull and push are available
 // in Local Mode when the user has connected Trakt in Settings.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useAppStore, useCachedResolutions } from "../store/AppStore";
 import { MediaCard } from "../components/MediaCard";
 import { VirtualMediaGrid } from "../components/MediaGrid";
 import { EmptyState } from "../components/EmptyState";
 import { Icon } from "../components/Icon";
-import { WatchlistImportDialog } from "../components/WatchlistImportDialog";
 import { watchProgressMap } from "../storage/models";
 import type { WatchlistFolderRecord } from "../storage/models";
 import { getStore } from "../storage";
@@ -27,8 +26,15 @@ import {
 } from "../data/traktConnection";
 import { TraktSyncService } from "../services/sync/TraktSyncService";
 import type { SyncState } from "../services/sync/models";
+import "../components/Select.css";
 import "./LibraryScreens.css";
 import "./Watchlist.css";
+
+// Import and export opens on demand, so its CSV parser and matching code stay
+// out of the startup bundle.
+const WatchlistImportDialog = lazy(() =>
+  import("../components/WatchlistImportDialog").then((m) => ({ default: m.WatchlistImportDialog })),
+);
 
 const ALL = "__all__";
 
@@ -359,11 +365,13 @@ export function Watchlist() {
       )}
 
       {importing && (
-        <WatchlistImportDialog
-          onClose={() => setImporting(false)}
-          onImported={() => void reloadOrganization()}
-          watchlist={watchlist}
-        />
+        <Suspense fallback={null}>
+          <WatchlistImportDialog
+            onClose={() => setImporting(false)}
+            onImported={() => void reloadOrganization()}
+            watchlist={watchlist}
+          />
+        </Suspense>
       )}
 
       {watchlist.length === 0 ? (
@@ -371,7 +379,7 @@ export function Watchlist() {
           icon="watchlist"
           title="Your watchlist is empty"
           subtitle="Open any title and tap Watchlist to keep it ready for later."
-          note="Stored on this device"
+          note="Saved to this profile"
           ambient="cinema"
           actions={
             <>

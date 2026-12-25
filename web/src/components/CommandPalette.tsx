@@ -3,12 +3,16 @@
 // settings + themes) without adding any always-on UI. Composes existing store
 // actions only (navigate / search / theme), so there is no new state to maintain.
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useAppStore } from "../store/AppStore";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useAppStore, useSimpleMode } from "../store/AppStore";
+import { useIsKidProfile } from "../lib/ServerSessionContext";
+import { isServerMode } from "../lib/serverMode";
+import { deviceKind } from "../lib/platform";
 import { THEMES } from "../theme/themes";
 import { Icon, type IconName } from "./Icon";
-import type { ScreenId } from "./NavRail";
+import { isScreenHidden, type ScreenId } from "./NavRail";
 import "./CommandPalette.css";
+import { useModalA11y } from "./useModalA11y";
 
 interface Command {
   id: string;
@@ -31,25 +35,31 @@ const NAV_TARGETS: Array<{ id: ScreenId; label: string; icon: IconName }> = [
 
 export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: boolean }) {
   const { navigate, search, settings, updateSettings } = useAppStore();
+  const simpleMode = useSimpleMode();
+  const isKid = useIsKidProfile();
   const [open, setOpen] = useState(initiallyOpen);
+  // The shortcut accepts either modifier; label the one this keyboard has.
+  const [modifier] = useState(() => (["mac", "ios"].includes(deviceKind()) ? "⌘" : "Ctrl"));
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const listId = useId();
 
-  // Global ⌘K / Ctrl+K toggles; Escape closes.
+  // Global ⌘K / Ctrl+K toggles.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
         e.preventDefault();
         setOpen((o) => !o);
-      } else if (e.key === "Escape") {
-        setOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // Declared before the effect below, so focus ends up in the search field.
+  const dialogRef = useModalA11y<HTMLDivElement>(() => setOpen(false), open);
 
   // Reset + focus whenever it opens.
   useEffect(() => {
@@ -63,7 +73,9 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
   const close = () => setOpen(false);
 
   const commands = useMemo<Command[]>(() => {
-    const list: Command[] = NAV_TARGETS.map((t) => ({
+    const list: Command[] = NAV_TARGETS.filter(
+      (t) => !isScreenHidden(t.id, { serverMode: isServerMode(), simpleMode, isKid }),
+    ).map((t) => ({
       id: `nav:${t.id}`,
       label: `Go to ${t.label}`,
       icon: t.icon,
@@ -86,16 +98,19 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
         },
       });
     }
-    list.push({
-      id: "setup-wizard",
-      label: "Run guided setup",
-      icon: "sliders",
-      keywords: "setup wizard configure onboarding get started first run debrid source",
-      run: () => {
-        window.dispatchEvent(new CustomEvent("ds:open-first-run"));
-        close();
-      },
-    });
+    // Every step of it changes something a kids profile may not.
+    if (!isKid) {
+      list.push({
+        id: "setup-wizard",
+        label: "Run guided setup",
+        icon: "sliders",
+        keywords: "setup wizard configure onboarding get started first run debrid source",
+        run: () => {
+          window.dispatchEvent(new CustomEvent("ds:open-first-run"));
+          close();
+        },
+      });
+    }
     list.push({
       id: "welcome-tour",
       label: "Show welcome tour",
@@ -127,7 +142,7 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
       },
     });
     return list;
-  }, [navigate, search, settings, updateSettings]);
+  }, [navigate, settings, updateSettings, simpleMode, isKid]);
 
   const filtered = useMemo<Command[]>(() => {
     const q = query.trim().toLowerCase();
@@ -138,7 +153,7 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
             (c.keywords ?? "").toLowerCase().includes(q),
         )
       : commands;
-    if (q) {
+    if (q && !isKid) {
       // A catalog search is always offered for the typed text, at the top.
       return [
         {
@@ -154,7 +169,7 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
       ];
     }
     return matches;
-  }, [commands, query, search]);
+  }, [commands, query, search, isKid]);
 
   // Keep the active index in range as the filtered set changes.
   useEffect(() => {
@@ -184,10 +199,12 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
 
   return (
     <div
+      ref={dialogRef}
       className="cmdk-scrim"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
+      tabIndex={-1}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) close();
       }}
@@ -206,20 +223,28 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
               setActive(0);
             }}
             onKeyDown={onInputKeyDown}
+            role="combobox"
             aria-label="Command palette search"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={
+              filtered[active] != null ? `${listId}-${active}` : undefined
+            }
             autoComplete="off"
             spellCheck={false}
           />
           <kbd className="cmdk-esc">esc</kbd>
         </div>
 
-        <ul className="cmdk-list" ref={listRef} role="listbox">
+        <ul className="cmdk-list" ref={listRef} role="listbox" id={listId}>
           {filtered.length === 0 ? (
             <li className="cmdk-empty">No matches</li>
           ) : (
             filtered.map((c, i) => (
               <li
                 key={c.id}
+                id={`${listId}-${i}`}
                 role="option"
                 aria-selected={i === active}
                 className={`cmdk-item${i === active ? " is-active" : ""}`}
@@ -246,7 +271,7 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
             <kbd>↵</kbd> open
           </span>
           <span>
-            <kbd>⌘</kbd>
+            <kbd>{modifier}</kbd>
             <kbd>K</kbd> toggle
           </span>
         </div>

@@ -4,7 +4,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-lg);
-  padding: var(--sp-xl);
+  /* Sideways, a phone's camera cut-out covers part of one edge. */
+  padding: var(--sp-xl) max(var(--sp-xl), var(--safe-area-right)) var(--sp-xl) max(var(--sp-xl), var(--safe-area-left));
   padding-top: calc(64px * var(--density-scale));
   max-width: 1280px;
 }
@@ -260,7 +261,7 @@
   color: var(--text-primary);
 }
 .search-sort-chip.is-active {
-  color: var(--on-accent, #fff);
+  color: var(--on-accent);
   background: rgb(var(--accent-rgb));
   border-color: transparent;
 }

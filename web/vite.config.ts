@@ -42,8 +42,12 @@ export default defineConfig({
     // Android 11's WebView 91 does not understand CSS media feature range
     // syntax. Keep both JS and CSS transforms on the five-year support floor
     // so the production minifier retains legacy min/max-width queries.
+    // Safari 14 is the WebKit floor of the macOS 11 desktop app. Lightning CSS
+    // keeps only one of `backdrop-filter` and `-webkit-backdrop-filter` when
+    // both are written, so stylesheets write the standard property alone and
+    // this target makes the minifier add the prefixed copy Safari needs.
     target: "chrome90",
-    cssTarget: "chrome90",
+    cssTarget: ["chrome90", "safari14"],
   },
   test: {
     globals: true,

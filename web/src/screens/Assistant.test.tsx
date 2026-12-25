@@ -19,6 +19,7 @@ import type {
 // --- mutable mock state -----------------------------------------------------
 
 const navigate = vi.fn();
+const openSettingsSection = vi.fn();
 const openDetail = vi.fn();
 const recommend = vi.fn();
 const recommendServerAI = vi.fn();
@@ -31,6 +32,7 @@ vi.mock("../store/AppStore", () => ({
   useAppStore: () => ({
     services: { ai: mockProvider, tmdb: { search: tmdbSearch } },
     navigate,
+    openSettingsSection,
     openDetail,
   }),
 }));
@@ -96,7 +98,7 @@ describe("Assistant - gated state", () => {
     expect(screen.getByText("Configure an AI provider")).toBeInTheDocument();
     expect(screen.queryByLabelText("Describe what to watch")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /open settings/i }));
-    expect(navigate).toHaveBeenCalledWith("settings");
+    expect(openSettingsSection).toHaveBeenCalledWith("assistant");
   });
 
   it("renders the prompt UI in Server Mode even without a local provider", () => {

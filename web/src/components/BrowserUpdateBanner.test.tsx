@@ -74,9 +74,9 @@ afterEach(() => {
 describe("BrowserUpdateBanner", () => {
   it("shows the loaded web version and never reloads before explicit action", async () => {
     view();
-    expect(await screen.findByRole("status")).toHaveTextContent("Web version 2.3.90 is open");
-    expect(screen.getByRole("status")).toHaveTextContent("different app build");
-    expect(screen.getByRole("status")).toHaveTextContent("Save any unsaved changes");
+    expect(await screen.findByRole("status")).toHaveTextContent("You’re on version 2.3.90");
+    expect(screen.getByRole("status")).toHaveTextContent("An app update is ready");
+    expect(screen.getByRole("status")).toHaveTextContent("save any changes first");
     expect(screen.getByRole("button", { name: "Update app" })).toBeEnabled();
     expect(prepareBrowserAppRefresh).not.toHaveBeenCalled();
     expect(reloadBrowserAppPage).not.toHaveBeenCalled();
@@ -187,7 +187,7 @@ describe("BrowserUpdateBanner", () => {
     vi.setSystemTime(new Date("2026-11-09T13:00:02Z"));
     fireEvent(window, new Event("pageshow"));
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(screen.getByRole("status")).toHaveTextContent("Different web app build available");
+    expect(screen.getByRole("status")).toHaveTextContent("An app update is ready");
     expect(checkBrowserAppUpdate).toHaveBeenCalledTimes(3);
   });
 
@@ -268,7 +268,7 @@ describe("BrowserUpdateBanner", () => {
     expect(screen.queryByRole("status")).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(30 * 60_000); });
     expect(checkBrowserAppUpdate).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("status")).toHaveTextContent("different app build");
+    expect(screen.getByRole("status")).toHaveTextContent("An app update is ready");
     expect(reloadBrowserAppPage).not.toHaveBeenCalled();
   });
 

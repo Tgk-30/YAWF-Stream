@@ -49,7 +49,7 @@ const desktopHoverInventory: readonly HoverRequirement[] = [
     declarations: {
       transform: "scale(1.08)",
       background: "rgba(var(--accent-rgb), 1)",
-      color: "#fff",
+      color: "var(--on-accent)",
       "box-shadow": "0 6px 20px rgba(var(--accent-rgb), 0.55)",
     },
   },

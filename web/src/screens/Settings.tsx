@@ -25,6 +25,8 @@ import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import { checkAndroidAppUpdates, hasLocalAndroidUpdater } from "../lib/androidUpdates";
 import { isAndroidAppUiContext } from "../lib/androidExternalPlayer";
+import { countOf } from "../lib/countOf";
+import { hasAndroidTVBridge } from "../lib/androidTV";
 import { isPlayerNavigationPending, useAppStore } from "../store/AppStore";
 import {
   useServerSession,
@@ -51,6 +53,7 @@ import {
   ServerHealthPanel,
   ServerUsagePanel,
   SessionsPanel,
+  ShortList,
   TotpPanel,
   formatShortDate,
   type ActiveStreamSession,
@@ -100,6 +103,7 @@ import {
 } from "../storage/ProfileRegistry";
 import { hashPassword } from "../lib/passwordHash";
 import type { StoredIndexerType } from "../storage/models";
+import { StickyNotice } from "./settings/StickyNotice";
 import { Icon } from "../components/Icon";
 import { AvatarPicker } from "../components/AvatarPicker";
 import {
@@ -109,6 +113,9 @@ import {
   isImageAvatar,
 } from "../data/profileAvatars";
 import { InfoTip } from "../components/InfoTip";
+import { copyText } from "../lib/copyText";
+import { useConfirm } from "../components/useConfirm";
+import { SAVED_AS, useSaveFile } from "../components/useSaveFile";
 import { AdvancedOnly } from "../components/AdvancedOnly";
 import { SettingsSearch } from "../components/SettingsSearch";
 import { CONCEPTS, signupUrl } from "../data/onboardingHelp";
@@ -117,9 +124,11 @@ import {
   deviceKind,
   isStandaloneDisplay,
 } from "../lib/platform";
+import { connectToServer } from "../lib/connectServer";
 import {
   configuredServerURL,
   configuredServerURLSource,
+  desktopLocalModeURL,
   isServerMode,
   saveServerURL,
 } from "../lib/serverMode";
@@ -147,7 +156,6 @@ import {
 } from "../lib/browserAppRefresh";
 import {
   buildDiagnosticsReport,
-  downloadDiagnosticsReport,
   recordDiagnostic,
 } from "../lib/diagnostics";
 import type {
@@ -177,6 +185,7 @@ import {
   type PortableBackup,
   type PortableProfileBundle,
 } from "../data/portableBackup";
+import "../components/Select.css";
 import "./Settings.css";
 
 /** The selectable external-source types. */
@@ -278,7 +287,12 @@ function sourceURLChoices(type: StoredIndexerType, current: string) {
     : base;
 }
 
-type Tab = SettingsSection;
+type Tab = Exclude<SettingsSection, "assistant">;
+
+/** The page that holds a section another screen asked for. */
+function tabForSection(section: SettingsSection): Tab {
+  return section === "assistant" ? "keys" : section;
+}
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "appearance", label: "Appearance" },
@@ -293,6 +307,61 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "debrid", label: "Providers" },
   { id: "sources", label: "Sources" },
 ];
+
+// A message and category to show again after a reload that applied an import
+// or a restore. Before this, the result appeared for a fraction of a second and
+// the reload landed on an unrelated category.
+/** Windows and Linux list players by the name of their program. */
+const PLAYER_NAMES: Record<string, string> = {
+  vlc: "VLC",
+  "mpc-hc64": "MPC-HC",
+  "mpc-hc": "MPC-HC",
+  PotPlayerMini64: "PotPlayer",
+};
+
+const RELOAD_NOTICE_KEY = "yawf_settings_reload_notice";
+const RELOAD_NOTICE_MAX_LENGTH = 1000;
+
+interface ReloadNotice {
+  tab: Tab;
+  message: string;
+}
+
+function rememberReloadNotice(notice: ReloadNotice): void {
+  try {
+    sessionStorage.setItem(RELOAD_NOTICE_KEY, JSON.stringify(notice));
+  } catch {
+    // Without storage the reload still applies the data; only the note is lost.
+  }
+}
+
+/** Reads the note without removing it, so a repeated render reads it again. */
+function peekReloadNotice(): ReloadNotice | null {
+  try {
+    const raw = sessionStorage.getItem(RELOAD_NOTICE_KEY);
+    if (raw == null) return null;
+    const parsed = JSON.parse(raw) as Partial<ReloadNotice> | null;
+    if (
+      parsed == null ||
+      !TABS.some((entry) => entry.id === parsed.tab) ||
+      typeof parsed.message !== "string" ||
+      parsed.message.length > RELOAD_NOTICE_MAX_LENGTH
+    ) {
+      return null;
+    }
+    return { tab: parsed.tab as Tab, message: parsed.message };
+  } catch {
+    return null;
+  }
+}
+
+function clearReloadNotice(): void {
+  try {
+    sessionStorage.removeItem(RELOAD_NOTICE_KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}
 
 const TAB_DESCRIPTIONS: Record<Tab, string> = {
   appearance: "Themes, layout, and visual comfort for this profile.",
@@ -323,12 +392,17 @@ const SIMPLE_TABS = new Set<Tab>([
   "updates",
 ]);
 
+// The server refuses every change on these from a kids profile.
+const KID_HIDDEN_TABS = new Set<Tab>(["keys", "debrid", "sources"]);
+
 /** Pure, testable tab filter for the current modes. */
 export function visibleTabs(opts: {
   serverMode: boolean;
   simpleMode: boolean;
+  isKid?: boolean;
 }): { id: Tab; label: string }[] {
   return TABS.filter((t) => {
+    if (opts.isKid === true && KID_HIDDEN_TABS.has(t.id)) return false;
     if (!opts.serverMode && t.id === "server") return false;
     if (opts.serverMode && t.id === "profiles") return false;
     if (opts.simpleMode && !SIMPLE_TABS.has(t.id)) return false;
@@ -357,11 +431,6 @@ interface ServerInvite {
   expiresAt: string;
   revokedAt: string | null;
   active: boolean;
-}
-
-interface HealthResponse {
-  ok: boolean;
-  setupRequired?: boolean;
 }
 
 type InstallPath = "device" | "connect" | "downloads" | "deploy";
@@ -524,6 +593,7 @@ export function Settings() {
   const setServerSession = useSetServerSession();
   const playerMounted = usePlayerMounted();
   const serverMode = isServerMode();
+  const isKid = serverMode && serverSession?.isKid === true;
   // Server Mode keeps its selected identity in the authenticated session, not
   // the Local Mode profile registry. Prefix the mode so equal local/server ids
   // cannot make one draft masquerade as the other during a mode change.
@@ -532,13 +602,26 @@ export function Settings() {
     : `local:${activeProfile?.id ?? "none"}`;
   // Land where the user's next step is: an unconfigured profile (no debrid
   // token yet) opens on Install & setup - the critical path - instead of the
-  // Appearance dial-park. Configured profiles keep the familiar default.
+  // Appearance dial-park. Configured profiles keep the familiar default. In
+  // Server Mode the provider credential lives on the server, so this profile's
+  // own token list says nothing about setup; it keeps the default too. After
+  // an import or restore reloads the page, the category it ran from reopens.
   const [tab, setTab] = useState<Tab>(() =>
-    pendingSettingsSection ??
-    (settings.debridTokens.some((t) => t.apiToken.trim().length > 0)
+    (pendingSettingsSection == null ? null : tabForSection(pendingSettingsSection)) ??
+    peekReloadNotice()?.tab ??
+    (serverMode || settings.debridTokens.some((t) => t.apiToken.trim().length > 0)
       ? "appearance"
       : "install"),
   );
+  // A category another screen asked for by name stays listed even when Simple
+  // mode would hide it, so "Open settings" from a missing-sources panel lands
+  // on Sources instead of Appearance. The ref lets the hidden-tab redirect
+  // below see the request in the same commit.
+  const [keyPanel, setKeyPanel] = useState<KeyPanel>(
+    pendingSettingsSection === "assistant" ? "assistant" : "catalog",
+  );
+  const [revealedTab, setRevealedTab] = useState<Tab | null>(null);
+  const revealedTabRef = useRef<Tab | null>(null);
   // Edit a local draft; "Save" commits it through the store.
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [saved, setSaved] = useState(false);
@@ -555,14 +638,22 @@ export function Settings() {
     // category (for example, Detail -> provider setup). Apply the request to
     // the live tab state, not only to the mount-time initializer. Hidden tabs
     // follow the existing visible-tab fallback instead of rendering blank.
-    const requestedTab = visibleTabs({ serverMode, simpleMode }).some(
-      (candidate) => candidate.id === pendingSettingsSection,
-    )
-      ? pendingSettingsSection
-      : "appearance";
+    const wanted = tabForSection(pendingSettingsSection);
+    const matches = (candidate: { id: Tab }) => candidate.id === wanted;
+    let requestedTab: Tab = "appearance";
+    if (visibleTabs({ serverMode, simpleMode, isKid }).some(matches)) {
+      requestedTab = wanted;
+    } else if (visibleTabs({ serverMode, simpleMode: false, isKid }).some(matches)) {
+      requestedTab = wanted;
+      revealedTabRef.current = wanted;
+      setRevealedTab(wanted);
+    }
+    if (wanted === "keys") {
+      setKeyPanel(pendingSettingsSection === "assistant" ? "assistant" : "catalog");
+    }
     setTab(requestedTab);
     clearPendingSettingsSection();
-  }, [clearPendingSettingsSection, pendingSettingsSection, serverMode, simpleMode]);
+  }, [clearPendingSettingsSection, isKid, pendingSettingsSection, serverMode, simpleMode]);
 
   // Every category is its own page-sized task. A long category must not hand
   // its scroll position to the next one, otherwise the next category opens in
@@ -820,15 +911,19 @@ export function Settings() {
     setSaved(true);
   }, [settings, updateSettings]);
 
-  const tabs = visibleTabs({ serverMode, simpleMode });
+  const modeTabs = visibleTabs({ serverMode, simpleMode, isKid });
+  const tabs = revealedTab != null && !modeTabs.some((t) => t.id === revealedTab) &&
+    visibleTabs({ serverMode, simpleMode: false, isKid }).some((t) => t.id === revealedTab)
+    ? TABS.filter((t) => t.id === revealedTab || modeTabs.some((m) => m.id === t.id))
+    : modeTabs;
 
   // Redirect off a now-hidden tab (e.g. after flipping to Simple while on
   // Server/Sources/Updates) so the user never lands on a blank pane.
   useEffect(() => {
-    if (!visibleTabs({ serverMode, simpleMode }).some((t) => t.id === tab)) {
-      setTab("appearance");
-    }
-  }, [serverMode, simpleMode, tab]);
+    const visible = visibleTabs({ serverMode, simpleMode, isKid }).some((t) => t.id === tab) ||
+      (tab === revealedTabRef.current && visibleTabs({ serverMode, simpleMode: false, isKid }).some((t) => t.id === tab));
+    if (!visible) setTab("appearance");
+  }, [serverMode, simpleMode, isKid, tab]);
 
   // Toggle the experience tier. Local Mode persists to AppSettings; Server Mode
   // PATCHes the profile's simple_mode and optimistically updates the session.
@@ -982,7 +1077,9 @@ export function Settings() {
         {tab === "server" && (
           <ServerTab key={serverSession?.profileId ?? "no-profile"} />
         )}
-        {tab === "keys" && <KeysTab draft={draft} patch={patch} />}
+        {tab === "keys" && (
+          <KeysTab draft={draft} patch={patch} keyPanel={keyPanel} setKeyPanel={setKeyPanel} />
+        )}
         {tab === "debrid" && <DebridTab draft={draft} patch={patch} providerStatusRevision={providerStatusRevision} profileId={serverMode ? serverSession?.profileId ?? null : activeProfile?.id ?? null} />}
         {tab === "sources" && <SourcesTab draft={draft} patch={patch} />}
         {tab === "profiles" && !serverMode && (
@@ -1026,7 +1123,8 @@ export function Settings() {
 const DEB_REMOVE_COMMAND = "sudo apt remove yawf-stream";
 
 function ResetAndUninstall() {
-  const android = isAndroidAppUiContext();
+  // The Android TV app is its own shell, without the phone app's bridges.
+  const android = isAndroidAppUiContext() || hasAndroidTVBridge();
   const desktop = isTauri() && !android;
   const serverMode = configuredServerURL() != null;
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -1080,7 +1178,7 @@ function ResetAndUninstall() {
     // region announces (an identical string re-set would be silent).
     setCopyStatus(null);
     try {
-      await navigator.clipboard.writeText(DEB_REMOVE_COMMAND);
+      await copyText(DEB_REMOVE_COMMAND);
       setCopyStatus("Command copied.");
     } catch {
       setCopyStatus("Copy is unavailable. Select the command and copy it manually.");
@@ -1472,9 +1570,16 @@ function UpdatesTab({
   const [smokeResults, setSmokeResults] = useState<ProviderSmokeResult[] | null>(null);
   const [smokeRunning, setSmokeRunning] = useState(false);
   const [diagnosticsStatus, setDiagnosticsStatus] = useState<string | null>(null);
+  const [save, saveDialog] = useSaveFile();
   const desktop = isDesktopTauri();
   const androidUpdater = hasLocalAndroidUpdater();
-  const browserRefresh = !isTauri() && !androidUpdater;
+  // Everything except the desktop app and the Android app's own bundled screens
+  // is delivered by the server, including the Android app when it shows a
+  // server's screens (that page has Tauri globals but no local updater).
+  const browserRefresh = !desktop && !androidUpdater;
+  const hostedAndroidApp = browserRefresh && isAndroidAppUiContext();
+  // The Android TV app always shows a server's screens and has no updater.
+  const androidTVApp = browserRefresh && !hostedAndroidApp && hasAndroidTVBridge();
   const [androidUpdateStatus, setAndroidUpdateStatus] = useState<string | null>(null);
   const [browserRefreshRunning, setBrowserRefreshRunning] = useState(false);
   const [browserRefreshStatus, setBrowserRefreshStatus] = useState<string | null>(null);
@@ -1596,7 +1701,7 @@ function UpdatesTab({
     }
   }
 
-  function exportDiagnostics() {
+  async function exportDiagnostics() {
     const report = buildDiagnosticsReport({
       appVersion,
       runtime: desktop ? "desktop" : "browser",
@@ -1604,12 +1709,22 @@ function UpdatesTab({
       serverMode: isServerMode(),
       settings: draft,
     });
-    downloadDiagnosticsReport(report);
-    setDiagnosticsStatus("Diagnostics saved. Credentials and private URLs were excluded.");
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const result = await save(
+      `${JSON.stringify(report, null, 2)}\n`,
+      `yawf-stream-diagnostics-${stamp}.json`,
+      "application/json",
+    );
+    setDiagnosticsStatus(
+      result === "none"
+        ? "The diagnostics were not saved."
+        : `Diagnostics ${SAVED_AS[result]}. Credentials and private URLs were excluded.`,
+    );
   }
 
   return (
     <div className="settings-fields">
+      {saveDialog}
       {androidUpdater ? (
         <section
           className="settings-section settings-install-card glass-rest"
@@ -1653,11 +1768,15 @@ function UpdatesTab({
           aria-labelledby="browser-app-refresh-title"
         >
           <div>
-            <h2 id="browser-app-refresh-title">Refresh browser app</h2>
+            <h2 id="browser-app-refresh-title">
+              {hostedAndroidApp || androidTVApp ? "Refresh app screens" : "Refresh browser app"}
+            </h2>
             <p className="settings-hint">
-              Browser and installed PWA screens are delivered by your configured
-              web server. Reloading asks an existing service worker to check first,
-              then reloads this same page. It does not install or confirm a newer build.
+              {hostedAndroidApp
+                ? "While connected to a server, these screens are delivered by that server. Reloading checks for the current screens, then reloads this page. It does not update the Android app, which offers its own updates when you open it."
+                : androidTVApp
+                  ? "These screens are delivered by your server. Reloading checks for the current screens, then reloads this page. It does not update the Android TV app itself."
+                  : "Browser and installed PWA screens are delivered by your configured web server. Reloading asks an existing service worker to check first, then reloads this same page. It does not install or confirm a newer build."}
             </p>
             <p className="settings-hint">
               {hasUnsavedChanges
@@ -1686,22 +1805,6 @@ function UpdatesTab({
           Desktop builds use signed release metadata from GitHub Releases.
         </SettingsInfo>
       )}
-
-      <section className="settings-section">
-        <h2>Credits</h2>
-        <a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer">
-          <img
-            src="/tmdb.svg"
-            alt="The Movie Database (TMDB)"
-            width="74"
-            height="54"
-          />
-        </a>
-        <p className="settings-hint">
-          This product uses the TMDB API but is not endorsed or certified by
-          TMDB.
-        </p>
-      </section>
 
       {desktop && <><label className="settings-toggle-row">
         <input
@@ -1733,7 +1836,10 @@ function UpdatesTab({
         />
         <span>
           <strong>Install signed desktop updates automatically</strong>
-          <span className="t-secondary"> Downloads, applies, and relaunches the app.</span>
+          <span className="t-secondary">
+            Waits until nothing is playing, downloading or being hosted, then
+            relaunches the app.
+          </span>
         </span>
       </label>
 
@@ -1756,7 +1862,7 @@ function UpdatesTab({
           >
             {smokeRunning ? "Checking providers…" : "Run provider smoke tests"}
           </button>
-          <button type="button" className="btn" onClick={exportDiagnostics}>
+          <button type="button" className="btn" onClick={() => void exportDiagnostics()}>
             Export diagnostics
           </button>
           <a
@@ -1801,6 +1907,22 @@ function UpdatesTab({
           {diagnosticsStatus ?? ""}
         </p>
       </section>
+
+      <section className="settings-section">
+        <h2>Credits</h2>
+        <a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer">
+          <img
+            src="/tmdb.svg"
+            alt="The Movie Database (TMDB)"
+            width="74"
+            height="54"
+          />
+        </a>
+        <p className="settings-hint">
+          This product uses the TMDB API but is not endorsed or certified by
+          TMDB.
+        </p>
+      </section>
     </div>
   );
 }
@@ -1811,9 +1933,17 @@ interface TabProps {
 }
 
 function PrivacyTab({ draft, patch }: TabProps) {
+  const [ask, question] = useConfirm();
+  const [save, saveDialog] = useSaveFile();
   const restoreInput = useRef<HTMLInputElement>(null);
   const serverImportInput = useRef<HTMLInputElement>(null);
-  const [backupStatus, setBackupStatus] = useState<string | null>(null);
+  const [backupStatus, setBackupStatus] = useState<string | null>(() => {
+    const notice = peekReloadNotice();
+    return notice?.tab === "privacy" ? notice.message : null;
+  });
+  useEffect(() => {
+    if (peekReloadNotice()?.tab === "privacy") clearReloadNotice();
+  }, []);
   const [serverImportMode, setServerImportMode] = useState<"merge" | "replace">(
     "merge",
   );
@@ -1844,36 +1974,35 @@ function PrivacyTab({ draft, patch }: TabProps) {
     {
       value: "fullLocal",
       label: "Full Local",
-      description: "Keep the media essentials, turn off extras.",
-      info: "Allows only TMDB, ratings, debrid, indexers, and subtitles, plus local AI and your server. It blocks app updates, external AI, trailers, telemetry, and other external connections.",
+      description: serverMode
+        ? "No trailers or update checks on this device."
+        : "Keep the media essentials, turn off extras.",
+      info: serverMode
+        ? "Limits what this device connects to by itself. Your server still looks up titles, streams, and AI picks for you."
+        : "Allows only TMDB, ratings, debrid, indexers, and subtitles, plus local AI and your server. It blocks app updates, external AI, trailers, telemetry, and other external connections.",
     },
     {
       value: "offline",
       label: "Offline",
-      description: "Use cached titles and downloaded files.",
-      info: "Nothing leaves this device. Browse cached titles and play downloads. Local AI and your own local server remain available.",
+      // With a server, this mode never stopped films from streaming.
+      description: serverMode
+        ? "This device only talks to your server."
+        : "Use cached titles and downloaded files.",
+      info: serverMode
+        ? "No artwork, trailers, or update checks on this device. Your server still looks up titles and streams them to you."
+        : "Nothing leaves this device. Browse cached titles and play downloads. Local AI and your own local server remain available.",
     },
   ];
 
   const downloadJSON = useCallback(
-    (value: unknown, filename: string) => {
-      const blob = new Blob([JSON.stringify(value, null, 2)], {
-        type: "application/json",
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename;
-      link.click();
-      URL.revokeObjectURL(url);
-    },
-    [],
+    (value: unknown, filename: string) =>
+      save(JSON.stringify(value, null, 2), filename, "application/json"),
+    [save],
   );
 
   const downloadBackup = useCallback(
-    (backup: PortableBackup, kind: "backup" | "pre-restore") => {
-      downloadJSON(backup, portableBackupFilename(kind));
-    },
+    (backup: PortableBackup, kind: "backup" | "pre-restore") =>
+      downloadJSON(backup, portableBackupFilename(kind)),
     [downloadJSON],
   );
 
@@ -1881,10 +2010,12 @@ function PrivacyTab({ draft, patch }: TabProps) {
     setBackupStatus("Preparing local backup…");
     try {
       const backup = await exportPortableBackup();
-      downloadBackup(backup, "backup");
+      const result = await downloadBackup(backup, "backup");
       setBackupStatus(
-        `Backup downloaded for ${backup.profiles.length} local profile(s). ` +
-          "Credentials, profile locks, stream URLs, and device paths were excluded.",
+        result === "none"
+          ? "The backup was not saved."
+          : `Backup ${SAVED_AS[result]} for ${countOf(backup.profiles.length, "local profile")}. ` +
+              "Credentials, profile locks, stream URLs, and device paths were excluded.",
       );
     } catch (error) {
       setBackupStatus(error instanceof Error ? error.message : String(error));
@@ -1900,15 +2031,21 @@ function PrivacyTab({ draft, patch }: TabProps) {
       try {
         const backup = parsePortableBackup(await file.text());
         const result = await restorePortableBackup(backup);
-        downloadBackup(result.preRestoreBackup, "pre-restore");
-        setBackupStatus(
-          `Restored ${result.restoredRows} record(s) across ` +
-            `${result.restoredProfiles} profile(s). ` +
-            (result.unlockedProfiles > 0
-              ? `${result.unlockedProfiles} new profile(s) were restored without a lock. `
-              : "") +
-            "Reloading with the restored data…",
-        );
+        const kept = await downloadBackup(result.preRestoreBackup, "pre-restore");
+        const restored =
+          `Restored ${countOf(result.restoredRows, "record")} across ` +
+          `${countOf(result.restoredProfiles, "profile")}. ` +
+          (result.unlockedProfiles > 0
+            ? `${countOf(result.unlockedProfiles, "new profile")} restored without a lock. `
+            : "");
+        setBackupStatus(`${restored}Reloading with the restored data…`);
+        rememberReloadNotice({
+          tab: "privacy",
+          message:
+            kept === "none"
+              ? restored.trim()
+              : `${restored}A copy of the data it replaced was ${SAVED_AS[kept]} first.`,
+        });
         window.setTimeout(() => window.location.reload(), 250);
       } catch (error) {
         setBackupStatus(error instanceof Error ? error.message : String(error));
@@ -1922,12 +2059,17 @@ function PrivacyTab({ draft, patch }: TabProps) {
     try {
       const bundle = await exportServerPortableProfile();
       const stamp = bundle.createdAt.replaceAll(":", "-").replaceAll(".", "-");
-      downloadJSON(bundle, `yawf-stream-server-profile-${stamp}.json`);
+      const result = await downloadJSON(bundle, `yawf-stream-server-profile-${stamp}.json`);
+      if (result === "none") {
+        setBackupStatus("The export was not saved.");
+        return;
+      }
       setBackupStatus(
-        `Exported ${bundle.watchlist.length} watchlist item(s), ` +
-          `${bundle.history.length} history entry or entries, and ` +
-          `${bundle.library.length} library item(s). Credentials, profile locks, ` +
-          "stream URLs, and server paths were excluded.",
+        `${result === "copied" ? "Copied" : "Exported"} your settings and everything in your watchlist ` +
+          `(${bundle.watchlist.length}), history (${bundle.history.length}) and library ` +
+          `(${bundle.library.length}). Credentials, profile locks, ` +
+          "stream URLs, and server paths were excluded." +
+          (result === "in Downloads" ? " The file is in your Downloads folder." : ""),
       );
     } catch (error) {
       setBackupStatus(error instanceof Error ? error.message : String(error));
@@ -1978,7 +2120,7 @@ function PrivacyTab({ draft, patch }: TabProps) {
             omissions: [],
           });
           setBackupStatus(
-            "Portable server profile verified. Review the import mode below.",
+            "Portable server profile verified. Check the import mode, then import it.",
           );
           return;
         }
@@ -2002,9 +2144,11 @@ function PrivacyTab({ draft, patch }: TabProps) {
     if (pendingServerImport == null) return;
     if (
       serverImportMode === "replace" &&
-      !window.confirm(
-        "Replace this server profile's portable settings, watchlist, history, folders, and library? Credentials and account security stay unchanged, but portable profile data not present in this file will be deleted.",
-      )
+      (await ask({
+        title: "Replace this profile's data?",
+        body: "Settings, watchlist, history, folders and library will be replaced by what is in this file, and anything the file doesn't have will be deleted. Sign-in details and API keys stay as they are.",
+        action: "Replace",
+      })) == null
     ) {
       return;
     }
@@ -2024,23 +2168,25 @@ function PrivacyTab({ draft, patch }: TabProps) {
         counts.library;
       const skipped =
         pendingServerImport.skippedRows > 0
-          ? ` ${pendingServerImport.skippedRows} invalid local row(s) were skipped.`
+          ? ` Skipped ${countOf(pendingServerImport.skippedRows, "damaged item")}.`
           : "";
       const omissions =
         pendingServerImport.omissions.length > 0
           ? ` ${pendingServerImport.omissions.join(" ")}`
           : "";
-      setBackupStatus(
-        `Imported ${imported} record(s) into this server profile.${skipped}${omissions} Reloading…`,
-      );
+      const summary = `Imported ${countOf(imported, "record")} into this server profile.${skipped}${omissions}`;
+      setBackupStatus(`${summary} Reloading…`);
+      rememberReloadNotice({ tab: "privacy", message: summary });
       window.setTimeout(() => window.location.reload(), 500);
     } catch (error) {
       setBackupStatus(error instanceof Error ? error.message : String(error));
     }
-  }, [pendingServerImport, serverImportMode]);
+  }, [ask, pendingServerImport, serverImportMode]);
 
   return (
     <div className="settings-fields">
+      {question}
+      {saveDialog}
       <SettingsInfo label="Privacy mode">
         Choose how this profile connects to services. The setting applies immediately when you save it.
       </SettingsInfo>
@@ -2150,7 +2296,7 @@ function PrivacyTab({ draft, patch }: TabProps) {
                 </div>
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-prominent"
                   onClick={() => void importServerData()}
                 >
                   Import {pendingServerImport.label}
@@ -2349,10 +2495,9 @@ function PlaybackTab({ draft, patch }: TabProps) {
           <span>
             <strong>Built-in player</strong>
             <InfoTip label="About the built-in player">
-              Play MKV and HEVC right inside the window with native libmpv. Turn
-              it off to open your chosen external player instead. It works on
-              released macOS and Linux builds. Windows remains held until its
-              signing gate passes.
+              Play MKV and HEVC right inside the window. Turn it off to open your
+              chosen external player instead. It works on released macOS and Linux
+              builds. Windows remains held until its signing gate passes.
             </InfoTip>
           </span>
         </label>
@@ -2363,9 +2508,8 @@ function PlaybackTab({ draft, patch }: TabProps) {
           <span className="settings-field-label">
             <strong>External player</strong>
             <span className="t-secondary">
-              {" "}
-              - which app opens MKV / 4K&nbsp;HEVC streams when the built-in
-              player is off (or as a fallback). Detected on this machine.
+              Opens MKV and 4K&nbsp;HEVC streams when the built-in player is off
+              or can't play them. Lists the players found on this computer.
             </span>
           </span>
           <select
@@ -2378,7 +2522,7 @@ function PlaybackTab({ draft, patch }: TabProps) {
             <option value="">Automatic (best available)</option>
             {players.map((p) => (
               <option key={p} value={p}>
-                {p}
+                {PLAYER_NAMES[p] ?? p}
               </option>
             ))}
           </select>
@@ -2517,16 +2661,18 @@ function PlaybackTab({ draft, patch }: TabProps) {
           label="Default volume"
           hint="Initial volume for a newly opened player."
         >
-          <input
-            aria-label="Default volume"
-            type="range"
-            min={0}
-            max={100}
-            step={1}
-            value={draft.defaultVolume ?? 100}
-            onChange={(event) => patch({ defaultVolume: Number(event.target.value) })}
-          />
-          <output>{draft.defaultVolume ?? 100}%</output>
+          <span className="settings-range-control">
+            <input
+              aria-label="Default volume"
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={draft.defaultVolume ?? 100}
+              onChange={(event) => patch({ defaultVolume: Number(event.target.value) })}
+            />
+            <output>{draft.defaultVolume ?? 100}%</output>
+          </span>
         </Field>
 
         <Field
@@ -2582,7 +2728,8 @@ function PlaybackTab({ draft, patch }: TabProps) {
         </span>
       </label>
 
-      <div className="settings-control-grid">
+      {/* The server has nowhere to keep ratings yet, so there is nothing to scale. */}
+      {!isServerMode() && <div className="settings-control-grid">
         <SegmentedControl
           label="Rating scale"
           value={draft.ratingScale}
@@ -2593,7 +2740,7 @@ function PlaybackTab({ draft, patch }: TabProps) {
           ]}
           onChange={(value) => patch({ ratingScale: value as RatingScale })}
         />
-      </div>
+      </div>}
 
       {/* Quality + size caps are power-user filters - hidden in Simple mode,
           which keeps "cached only" as the one safe, essential toggle. */}
@@ -2668,9 +2815,11 @@ function PlaybackTab({ draft, patch }: TabProps) {
 }
 
 /** Native downloads intentionally keep their folder independent from the
- * settings draft: changing it should not rebuild every streaming service. */
+ * settings draft: changing it should not rebuild every streaming service.
+ * A server has no downloads, and its profile would bring along the folder of
+ * another computer. */
 function DownloadsFolderSetting() {
-  const tauri = isDesktopTauri();
+  const tauri = isDesktopTauri() && !isServerMode();
   const [folder, setFolder] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -2731,7 +2880,9 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
   const [installPath, setInstallPath] = useState<InstallPath>("device");
   const kind = deviceKind();
   const nativeAndroidApp = isAndroidAppUiContext();
-  const installed = nativeAndroidApp || pwaInstalled;
+  // The Android TV app is its own shell: installed, but with no in-app updater.
+  const androidTVApp = !nativeAndroidApp && hasAndroidTVBridge();
+  const installed = nativeAndroidApp || androidTVApp || pwaInstalled;
 
   useEffect(() => {
     const onPrompt = (event: Event) => {
@@ -2787,14 +2938,18 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
       id: "device",
       label: nativeAndroidApp
         ? "Installed Android app"
-        : installed
-          ? "Installed app"
-          : primary.title,
+        : androidTVApp
+          ? "Installed Android TV app"
+          : installed
+            ? "Installed app"
+            : primary.title,
       summary: nativeAndroidApp
         ? "The signed Android app is installed on this device."
-        : installed
-          ? "This device already has launcher access."
-        : "Set up launcher access or desktop hosting on this device.",
+        : androidTVApp
+          ? "The Android TV app is installed on this TV."
+          : installed
+            ? "This device already has launcher access."
+            : "Set up launcher access or desktop hosting on this device.",
     },
     {
       id: "connect",
@@ -2861,16 +3016,20 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
                 <h3>
                   {nativeAndroidApp
                     ? "Android app installed"
-                    : installed
-                      ? "Installed"
-                      : primary.title}
+                    : androidTVApp
+                      ? "Android TV app installed"
+                      : installed
+                        ? "Installed"
+                        : primary.title}
                 </h3>
                 <p className="t-secondary">
                   {nativeAndroidApp
                     ? "YAWF Stream is installed. Open Help & updates to check for signed Android updates."
-                    : installed
-                    ? "This web app is already installed on this device."
-                    : primary.body}
+                    : androidTVApp
+                      ? "YAWF Stream is installed on this TV."
+                      : installed
+                        ? "This web app is already installed on this device."
+                        : primary.body}
                 </p>
               </div>
               {nativeAndroidApp && (
@@ -2938,6 +3097,7 @@ function DesktopHostPanel() {
     status?.share_url ?? status?.lan_urls[0] ?? status?.url ?? status?.urls[0] ?? null;
   const setupURL = status?.setup_url ?? null;
   const primaryURL = setupURL ?? shareURL;
+  const starting = status?.starting === true || (busy && status?.running !== true);
 
   useEffect(() => {
     if (!desktop) return;
@@ -2953,6 +3113,25 @@ function DesktopHostPanel() {
       cancelled = true;
     };
   }, [desktop]);
+
+  // Started from here earlier, before this screen was left and opened again.
+  useEffect(() => {
+    if (busy || status?.starting !== true) return;
+    const timer = setTimeout(() => {
+      void desktopServerStatus().then(setStatus).catch(() => {});
+    }, 1_000);
+    return () => clearTimeout(timer);
+  }, [busy, status]);
+
+  // The owner is created in a browser, or on a phone. From then on this shows the
+  // link for the household instead of the setup one.
+  useEffect(() => {
+    if (setupURL == null) return;
+    const timer = setInterval(() => {
+      void desktopServerStatus().then(setStatus).catch(() => {});
+    }, 4_000);
+    return () => clearInterval(timer);
+  }, [setupURL]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3018,7 +3197,7 @@ function DesktopHostPanel() {
     setError(null);
     setShareMessage(null);
     try {
-      await navigator.clipboard.writeText(url);
+      await copyText(url);
       setShareMessage("Copied.");
     } catch {
       setError("Clipboard is unavailable in this session.");
@@ -3063,9 +3242,9 @@ function DesktopHostPanel() {
           type="button"
           className="btn"
           onClick={() => void start()}
-          disabled={busy || status?.running === true}
+          disabled={busy || starting || status?.running === true}
         >
-          {busy && status?.running !== true ? "Starting" : "Start hosting"}
+          {starting ? "Starting" : "Start hosting"}
         </button>
         <button
           type="button"
@@ -3103,15 +3282,14 @@ function DesktopHostPanel() {
           )}
           <div className="settings-share-copy">
             <span className="settings-label">
-              {setupURL != null ? "One-time owner setup URL" : "Best setup URL"}
+              {setupURL != null ? "One-time owner setup URL" : "Link to your server"}
             </span>
             <code>{primaryURL}</code>
-            {setupURL != null && (
-              <span className="settings-hint t-secondary">
-                Use this first-run link to create the owner account. Normal
-                sharing links are listed below.
-              </span>
-            )}
+            <span className="settings-hint t-secondary">
+              {setupURL != null
+                ? "Open this first to create the owner account. After that, a normal link to share appears here."
+                : "Open it on a phone, tablet or another computer, then sign in."}
+            </span>
             <div className="settings-source-row">
               <button
                 type="button"
@@ -3148,13 +3326,17 @@ function DesktopHostPanel() {
         </div>
       )}
       {status != null && (
-        <p className="settings-hint t-secondary">{status.detail}</p>
+        <p className="settings-hint t-secondary" role="status">
+          {starting
+            ? "Starting. The first time takes longer, because this computer checks the new program before running it."
+            : status.detail}
+        </p>
       )}
       {status?.running === true && status.lan_urls.length === 0 && status.share_url == null && (
         <p className="settings-hint t-secondary">
-          I could not detect a LAN address. Set
-          <code> DEBRIDSTREAMER_DESKTOP_SHARE_URL</code> when launching the app
-          to show a Tailscale or tunnel URL here.
+          No home network address was found, so only this computer can open the
+          link. Join a network, or set <code>YAWF_DESKTOP_SHARE_URL</code> when
+          launching the app to show a Tailscale or tunnel address here.
         </p>
       )}
       {shareMessage && <p className="settings-status">{shareMessage}</p>}
@@ -3182,20 +3364,13 @@ function ServerConnectionPanel() {
     setStatus(null);
     setError(null);
     try {
-      const nextURL = inferServerURL(input);
-      const response = await fetch(`${nextURL}/api/health`, {
-        method: "GET",
-        credentials: "include",
-      });
-      const text = await response.text();
-      const parsed =
-        text.length > 0 ? (JSON.parse(text) as Partial<HealthResponse>) : {};
-      if (!response.ok || parsed.ok !== true) {
-        throw new Error(`Server check failed (${response.status}).`);
+      const next = await connectToServer(inferServerURL(input));
+      if (next === "opening") {
+        setStatus("Opening the server…");
+        return;
       }
-      saveServerURL(nextURL);
       setStatus(
-        parsed.setupRequired
+        next === "setup"
           ? "Connected. Owner setup will open next."
           : "Connected. Sign in will open next.",
       );
@@ -3207,12 +3382,21 @@ function ServerConnectionPanel() {
     }
   }
 
+  // The desktop app shows the server's own pages. Its way back is to open its
+  // own pages again.
+  const appPages = source === "same-origin" ? desktopLocalModeURL() : null;
+
   function disconnect() {
+    if (appPages != null) {
+      window.location.assign(appPages);
+      return;
+    }
     saveServerURL(null);
     window.location.reload();
   }
 
   const envLocked = source === "env" || source === "same-origin";
+  const canLeave = !envLocked || appPages != null;
 
   return (
     <div className="settings-source glass-rest settings-server-connect">
@@ -3246,11 +3430,13 @@ function ServerConnectionPanel() {
             type="button"
             className="chip"
             onClick={disconnect}
-            disabled={envLocked}
+            disabled={!canLeave}
             title={
-              envLocked
-                ? "This server URL was set by the app build configuration."
-                : "Return this device to Local Mode."
+              canLeave
+                ? "Return this device to Local Mode."
+                : source === "env"
+                  ? "This server URL was set by the app build configuration."
+                  : "This page belongs to the server."
             }
           >
             Use Local Mode
@@ -3267,7 +3453,7 @@ function ServerConnectionPanel() {
           ) : (
             <>
               This build is pinned to a server URL by
-              <code> VITE_DEBRIDSTREAMER_SERVER_URL</code>.
+              <code> VITE_YAWF_SERVER_URL</code>.
             </>
           )}
         </p>
@@ -3350,7 +3536,7 @@ function remoteAccessSteps(
       {
         title: "Use the URL here",
         detail:
-          "Paste the tailnet URL into Connect to a server above (or set DEBRIDSTREAMER_DESKTOP_SHARE_URL when launching the desktop host).",
+          "Paste the tailnet URL into Connect to a server above (or set YAWF_DESKTOP_SHARE_URL when launching the desktop host).",
       },
     ];
   }
@@ -3383,7 +3569,7 @@ function remoteAccessSteps(
     {
       title: "Use the URL here",
       detail:
-        "Paste https://stream.yourdomain.com into Connect to a server above (or set DEBRIDSTREAMER_DESKTOP_SHARE_URL for the desktop host).",
+        "Paste https://stream.yourdomain.com into Connect to a server above (or set YAWF_DESKTOP_SHARE_URL for the desktop host).",
     },
   ];
 }
@@ -3443,7 +3629,7 @@ function RemoteAccessPanel() {
 
   const copyRemoteURL = useCallback(async (label: string, url: string) => {
     try {
-      await navigator.clipboard.writeText(url);
+      await copyText(url);
       setCopyStatus(`${label} copied.`);
     } catch {
       setCopyStatus("Clipboard unavailable. Select the URL and copy it manually.");
@@ -3591,14 +3777,19 @@ function RemoteAccessPanel() {
       <p className="settings-hint t-secondary">
         Once you have the public URL, paste it into <strong>Connect to a
         server</strong> above. The desktop host can also show it automatically - 
-        launch with <code>DEBRIDSTREAMER_DESKTOP_SHARE_URL</code> set.
+        launch with <code>YAWF_DESKTOP_SHARE_URL</code> set.
       </p>
     </div>
   );
 }
 
 function ServerTab() {
+  const [ask, question] = useConfirm();
   const [loading, setLoading] = useState(true);
+  // Only the first load shows the skeleton. Swapping the whole panel out on the
+  // refresh after Approve, Deny or Terminate collapsed the page and dropped the
+  // admin back at the top, away from the list they were working through.
+  const [loadedOnce, setLoadedOnce] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [role, setRole] = useState<ServerRole>("member");
@@ -3753,6 +3944,7 @@ function ServerTab() {
       setInvites(invitesResponse.invites);
       setEffectiveCredentials(credentialsResponse.credentials);
       setAuditEvents(auditResponse.events);
+      setLoadedOnce(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -3886,6 +4078,15 @@ function ServerTab() {
   }
 
   async function revokeAllSessions() {
+    if (
+      (await ask({
+        title: "Sign out everywhere?",
+        body: "Every phone, TV, and browser signed in to this account will need the password again, including this one.",
+        action: "Sign out everywhere",
+      })) == null
+    ) {
+      return;
+    }
     setMessage(null);
     setError(null);
     try {
@@ -4045,9 +4246,11 @@ function ServerTab() {
   async function reissueInvite(invite: ServerInvite) {
     if (
       invite.active &&
-      !window.confirm(
-        "Reissue this invite? The current link will stop working immediately and a replacement link will be shown once.",
-      )
+      (await ask({
+        title: "Reissue this invite?",
+        body: "The current link stops working straight away. The new link is shown once.",
+        action: "Reissue",
+      })) == null
     ) {
       return;
     }
@@ -4091,7 +4294,7 @@ function ServerTab() {
     setMessage(null);
     setError(null);
     try {
-      await navigator.clipboard.writeText(createdInviteURL);
+      await copyText(createdInviteURL);
       setMessage("Invite link copied.");
     } catch {
       setError("Clipboard is unavailable in this session.");
@@ -4109,7 +4312,7 @@ function ServerTab() {
     }
   }
 
-  if (loading) {
+  if (loading && !loadedOnce) {
     return (
       <div
         className="settings-fields"
@@ -4127,9 +4330,16 @@ function ServerTab() {
   }
 
   return (
-    <div className="settings-fields">
-      {error && <p className="settings-status is-error">{error}</p>}
-      {message && <p className="settings-status">{message}</p>}
+    <div className="settings-fields" aria-busy={loading || undefined}>
+      {question}
+      <StickyNotice
+        message={message}
+        error={error}
+        onClear={() => {
+          setMessage(null);
+          setError(null);
+        }}
+      />
 
       <ServerConnectionPanel />
 
@@ -4303,32 +4513,36 @@ function ServerTab() {
                 <option value="restricted">Restricted</option>
                 {role === "owner" && <option value="admin">Admin</option>}
               </select>
-              <input
-                type="number"
-                min={1}
-                max={100}
-                value={inviteDraft.maxUses}
-                onChange={(event) =>
-                  setInviteDraft((current) => ({
-                    ...current,
-                    maxUses: Number(event.target.value) || 1,
-                  }))
-                }
-                aria-label="Maximum uses"
-              />
-              <input
-                type="number"
-                min={1}
-                max={30}
-                value={inviteDraft.expiresDays}
-                onChange={(event) =>
-                  setInviteDraft((current) => ({
-                    ...current,
-                    expiresDays: Number(event.target.value) || 1,
-                  }))
-                }
-                aria-label="Expires after days"
-              />
+              <label className="settings-number">
+                Uses
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={inviteDraft.maxUses}
+                  onChange={(event) =>
+                    setInviteDraft((current) => ({
+                      ...current,
+                      maxUses: Number(event.target.value) || 1,
+                    }))
+                  }
+                />
+              </label>
+              <label className="settings-number">
+                Days valid
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={inviteDraft.expiresDays}
+                  onChange={(event) =>
+                    setInviteDraft((current) => ({
+                      ...current,
+                      expiresDays: Number(event.target.value) || 1,
+                    }))
+                  }
+                />
+              </label>
               <label className="settings-source-active">
                 <input
                   type="checkbox"
@@ -4363,11 +4577,14 @@ function ServerTab() {
               </div>
             )}
             {invites.length > 0 && (
-              <div className="settings-usage-list">
-                {invites.slice(0, 6).map((invite) => (
+              <ShortList items={invites} noun="invites">
+                {(invite) => (
                   <div key={invite.id} className="settings-usage-row">
                     <span>
-                      <strong>{invite.label ?? invite.role}</strong>
+                      <strong>
+                        {invite.label ??
+                          `${invite.role.charAt(0).toUpperCase()}${invite.role.slice(1)} invite`}
+                      </strong>
                       <span className="t-secondary">
                         {" "}
                         {invite.usedCount}/{invite.maxUses} used · expires{" "}
@@ -4395,15 +4612,20 @@ function ServerTab() {
                       )}
                     </span>
                   </div>
-                ))}
-              </div>
+                )}
+              </ShortList>
             )}
           </div>
 
           <div className="settings-source glass-rest">
+            <div className="settings-sources-head">
+              <span className="settings-sources-title">New profile</span>
+            </div>
             <div className="settings-source-row">
               <input
                 type="text"
+                autoComplete="off"
+                autoCapitalize="none"
                 value={newProfile.username}
                 onChange={(event) =>
                   setNewProfile((current) => ({
@@ -4428,6 +4650,7 @@ function ServerTab() {
             <div className="settings-source-row">
               <input
                 type="password"
+                autoComplete="new-password"
                 value={newProfile.password}
                 onChange={(event) =>
                   setNewProfile((current) => ({
@@ -4475,6 +4698,9 @@ function ServerTab() {
           </div>
 
           <div className="settings-source glass-rest">
+            <div className="settings-sources-head">
+              <span className="settings-sources-title">Shared credential</span>
+            </div>
             <div className="settings-source-row">
               <select
                 aria-label="Shared credential provider"
@@ -4913,11 +5139,17 @@ function ModelSelectField({ draft, patch }: TabProps) {
   );
 }
 
-function KeysTab({ draft, patch }: TabProps) {
-  const [keyPanel, setKeyPanel] = useState<"catalog" | "assistant">("catalog");
+type KeyPanel = "catalog" | "assistant";
+
+function KeysTab({
+  draft,
+  patch,
+  keyPanel,
+  setKeyPanel,
+}: TabProps & { keyPanel: KeyPanel; setKeyPanel: (panel: KeyPanel) => void }) {
   const serverMode = isServerMode();
   const keyPanels: Array<{
-    id: "catalog" | "assistant";
+    id: KeyPanel;
     label: string;
     summary: string;
   }> = [
@@ -4946,7 +5178,7 @@ function KeysTab({ draft, patch }: TabProps) {
           <select
             value={keyPanel}
             onChange={(event) =>
-              setKeyPanel(event.target.value as "catalog" | "assistant")
+              setKeyPanel(event.target.value as KeyPanel)
             }
           >
             {keyPanels.map((panel) => (
@@ -5158,7 +5390,7 @@ function TraktConnectionSection({ draft, patch }: TabProps) {
         />
       </Field>
 
-      <div className="settings-model-row">
+      <div className="settings-model-row is-status">
         <span className="settings-model-msg t-secondary" aria-live="polite">
           {checking
             ? "Checking Trakt connection…"
@@ -5197,7 +5429,7 @@ function TraktConnectionSection({ draft, patch }: TabProps) {
         <span>
           <strong>Scrobble to Trakt</strong>
           <span className="t-secondary">
-            {" "}- mark what you watch as watching/watched on your Trakt profile.
+            Mark what you watch as watching or watched on your Trakt profile.
           </span>
         </span>
       </label>
@@ -5246,7 +5478,7 @@ function SecretInput({
       return;
     }
     try {
-      await navigator.clipboard.writeText(value);
+      await copyText(value);
       setMessage("Copied.");
     } catch {
       setMessage("Clipboard unavailable.");
@@ -5318,9 +5550,13 @@ function DebridTab({ draft, patch, providerStatusRevision, profileId }: TabProps
   const serverSession = useServerSession();
   const kidProfile = serverSession?.isKid === true;
   const serviceOptions = DebridServiceType.allCases();
+  // Start on a provider that is actually set up: the highest-priority saved
+  // token here, or (Server Mode) the first one the server reports, unless the
+  // user has already picked one.
   const [selectedService, setSelectedService] = useState<
     AppSettings["debridTokens"][number]["service"]
-  >(serviceOptions[0]);
+  >(() => draft.debridTokens[0]?.service ?? serviceOptions[0]);
+  const userPickedService = useRef(false);
   const [connectionState, setConnectionState] = useState<
     "idle" | "testing" | "valid" | "failed"
   >("idle");
@@ -5398,11 +5634,12 @@ function DebridTab({ draft, patch, providerStatusRevision, profileId }: TabProps
         <select
           aria-label="Debrid provider"
           value={selectedService}
-          onChange={(event) =>
+          onChange={(event) => {
+            userPickedService.current = true;
             setSelectedService(
               event.target.value as AppSettings["debridTokens"][number]["service"],
-            )
-          }
+            );
+          }}
         >
           {serviceOptions.map((service) => (
             <option key={service} value={service}>
@@ -5420,6 +5657,11 @@ function DebridTab({ draft, patch, providerStatusRevision, profileId }: TabProps
         isKid={kidProfile}
         loadStatus={loadSavedProviderStatus}
         refreshVersion={providerStatusRevision}
+        onLoaded={(statuses) => {
+          if (userPickedService.current) return;
+          const configured = serviceOptions.find((service) => statuses[service] !== "missing");
+          if (configured != null) setSelectedService(configured);
+        }}
       >
         <Field
           label={`${DebridServiceType.displayName(selectedService)} token`}
@@ -5471,7 +5713,10 @@ function DebridTab({ draft, patch, providerStatusRevision, profileId }: TabProps
                 key={token.service}
                 type="button"
                 className="chip"
-                onClick={() => setSelectedService(token.service)}
+                onClick={() => {
+                  userPickedService.current = true;
+                  setSelectedService(token.service);
+                }}
               >
                 {index + 1}. {DebridServiceType.displayName(token.service)}
               </button>
@@ -5485,6 +5730,20 @@ function DebridTab({ draft, patch, providerStatusRevision, profileId }: TabProps
 
 function SourcesTab({ draft, patch }: TabProps) {
   const [selectedPresetId, setSelectedPresetId] = useState(SOURCE_PRESETS[0].id);
+  // Sources whose URL field the user opened by choosing "Custom URL", even
+  // while the URL still matches a preset.
+  const [customUrlSourceIds, setCustomUrlSourceIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  function setCustomUrl(id: string, custom: boolean) {
+    setCustomUrlSourceIds((current) => {
+      if (current.has(id) === custom) return current;
+      const next = new Set(current);
+      if (custom) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
 
   function addSource() {
     const preset = sourcePreset(selectedPresetId);
@@ -5505,6 +5764,7 @@ function SourcesTab({ draft, patch }: TabProps) {
     });
   }
   function removeSource(id: string) {
+    setCustomUrl(id, false);
     patch({ sources: draft.sources.filter((s) => s.id !== id) });
   }
   /** Reorder a source (priority = list order, lower index = higher priority). */
@@ -5519,6 +5779,7 @@ function SourcesTab({ draft, patch }: TabProps) {
   }
   function changeSourceType(source: SourceEntry, type: StoredIndexerType) {
     const preset = defaultSourcePreset(type);
+    setCustomUrl(source.id, false);
     updateSource(source.id, {
       type,
       baseURL: preset.baseURL,
@@ -5543,10 +5804,12 @@ function SourcesTab({ draft, patch }: TabProps) {
         />
         <span>
           <strong>Built-in scrapers</strong>
-          <span className="settings-built-in-list t-secondary">
+          <span className="t-secondary">
             Torrentio, APIBay, YTS, EZTV
           </span>
-          <span className="settings-pill">Off until you opt in</span>
+          {!draft.builtInIndexersEnabled && (
+            <span className="settings-pill">Off until you opt in</span>
+          )}
         </span>
       </label>
 
@@ -5571,7 +5834,7 @@ function SourcesTab({ draft, patch }: TabProps) {
             className="btn btn-prominent settings-add-source-btn"
             onClick={addSource}
           >
-            <Icon name="check" size={13} /> Add source
+            Add source
           </button>
         </div>
       </div>
@@ -5584,10 +5847,15 @@ function SourcesTab({ draft, patch }: TabProps) {
       ) : (
         draft.sources.map((s, i) => {
           const choices = sourceURLChoices(s.type, s.baseURL);
-          const urlSelectValue = choices.some((choice) => choice.value === s.baseURL)
-            ? s.baseURL
-            : CUSTOM_SOURCE_URL;
-          const selectedChoice = choices.find((choice) => choice.value === s.baseURL);
+          const urlSelectValue =
+            !customUrlSourceIds.has(s.id) &&
+            choices.some((choice) => choice.value === s.baseURL)
+              ? s.baseURL
+              : CUSTOM_SOURCE_URL;
+          const selectedChoice =
+            urlSelectValue === CUSTOM_SOURCE_URL
+              ? undefined
+              : choices.find((choice) => choice.value === s.baseURL);
           const preset = defaultSourcePreset(s.type);
 
           return (
@@ -5678,7 +5946,9 @@ function SourcesTab({ draft, patch }: TabProps) {
                     className="settings-source-url-select"
                     value={urlSelectValue}
                     onChange={(event) => {
-                      if (event.target.value !== CUSTOM_SOURCE_URL) {
+                      const custom = event.target.value === CUSTOM_SOURCE_URL;
+                      setCustomUrl(s.id, custom);
+                      if (!custom) {
                         updateSource(s.id, { baseURL: event.target.value });
                       }
                     }}

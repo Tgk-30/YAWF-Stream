@@ -1,5 +1,5 @@
 .watch-stats {
-  border-radius: var(--radius-lg, calc(14px * var(--radius-scale)));
+  border-radius: var(--r-md);
   padding: var(--sp-md);
   display: flex;
   flex-direction: column;
@@ -26,9 +26,9 @@
   flex-direction: column;
   gap: calc(2px * var(--density-scale));
   padding: var(--sp-sm);
-  border-radius: var(--radius-md, calc(10px * var(--radius-scale)));
-  background: var(--glass-rest, rgba(255, 255, 255, 0.05));
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  border-radius: var(--r-sm);
+  background: var(--glass-tint-control);
+  border: 1px solid var(--border-subtle);
 }
 .watch-stats-tile-value {
   font-size: 1.25rem;
@@ -74,7 +74,7 @@
 .watch-stats-bar-track {
   height: 8px;
   border-radius: calc(999px * var(--radius-scale));
-  background: var(--glass-rest, rgba(255, 255, 255, 0.08));
+  background: rgba(var(--accent-rgb), 0.18);
   overflow: hidden;
 }
 .watch-stats-bar-fill {

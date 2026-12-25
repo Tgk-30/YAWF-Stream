@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AVATAR_GROUPS } from "../data/profileAvatars";
+import "./Select.css";
 import "./AvatarPicker.css";
 
 export function AvatarPicker({

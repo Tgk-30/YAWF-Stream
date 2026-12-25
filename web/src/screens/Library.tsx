@@ -21,6 +21,7 @@ import type { MediaPreview } from "../models/media";
 import { isServerMode } from "../lib/serverMode";
 import { listRequested } from "../lib/serverApi";
 import { useWatchedIds } from "../data/useWatchedIds";
+import "../components/Select.css";
 import "../components/MediaGrid.css";
 import "./LibraryScreens.css";
 
@@ -227,6 +228,7 @@ export function Library() {
         <button
           type="button"
           className={`lib-folder-chip chip${selectedFolder === ALL ? " is-active" : ""}`}
+          aria-pressed={selectedFolder === ALL}
           onClick={() => setSelectedFolder(ALL)}
         >
           All saved
@@ -236,6 +238,7 @@ export function Library() {
             key={f.id}
             type="button"
             className={`lib-folder-chip chip${selectedFolder === f.id ? " is-active" : ""}`}
+            aria-pressed={selectedFolder === f.id}
             onClick={() => setSelectedFolder(f.id)}
           >
             {f.name}

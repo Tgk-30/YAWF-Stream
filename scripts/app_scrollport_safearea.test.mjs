@@ -184,15 +184,33 @@ test("library subtracts consumed inset without changing the floating-row bound o
 test("browser fine pointer phone and short landscape retain their existing scrollport", () => {
   for (const viewport of [{ ...tablet, standalone: false }, { ...tablet, coarse: false }, { ...tablet, width: 412, height: 915 }, { ...tablet, width: 699 }, { ...tablet, width: 700, height: 500 }, { ...tablet, width: 950, height: 500 }]) {
     const rule = declarations(app, ".app-content", viewport);
-    const vars = { ...variables(32), ...rule };
+    // Browsers have no native status-bar inset; only the Android app sets it.
+    const vars = { ...variables(32), "--native-safe-area-top": "0px", ...rule };
     assert.equal(pixels(rule["margin-top"] ?? "0px", vars, viewport), 0, JSON.stringify(viewport));
     assert.equal(pixels(rule.height, vars, viewport), viewport.height);
     assert.equal(pixels(rule[consumed] ?? "0px", vars, viewport), 0);
     if (viewport.width <= 699 || (viewport.width <= 950 && viewport.height <= 500)) {
-      assert.equal(rule["padding-top"], "var(--safe-area-top)");
+      assert.equal(pixels(rule["padding-top"], vars, viewport), 32);
+      assert.equal(pixels(rule["scroll-padding-top"], vars, viewport), 32);
       assert.equal(rule["padding-bottom"], "var(--mobile-nav-reserve)");
       assert.equal(rule["scroll-padding-bottom"], "var(--mobile-nav-reserve)");
       assert.equal(declarations(search, ".global-search", viewport).position, "sticky");
+    }
+  }
+});
+
+test("Android app phone scrollport starts below the native status bar and consumes it once", () => {
+  for (const viewport of [{ ...tablet, coarse: true, standalone: false, width: 393, height: 830 }, { ...tablet, coarse: true, standalone: false, width: 830, height: 393 }]) {
+    const rule = declarations(app, ".app-content", viewport);
+    for (const native of [24, 0]) {
+      // The app reports the bar as a native inset; --safe-area-top is at least that.
+      const vars = { ...variables(native), "--native-safe-area-top": `${native}px`, ...rule };
+      const top = pixels(rule["margin-top"] ?? "0px", vars, viewport);
+      assert.equal(top, native, `scrollport top ${viewport.width}x${viewport.height}, inset ${native}`);
+      assert.equal(top + pixels(rule.height, vars, viewport), viewport.height, "bottom stays in viewport");
+      assert.equal(pixels(rule["padding-top"], vars, viewport), 0, "the inset is not added again as padding");
+      assert.equal(pixels(rule["scroll-padding-top"], vars, viewport), 0);
+      assert.equal(rule["padding-bottom"], "var(--mobile-nav-reserve)");
     }
   }
 });

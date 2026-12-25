@@ -4,7 +4,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-md);
-  padding: var(--sp-xl);
+  /* Sideways, a phone's camera cut-out covers part of one edge. */
+  padding: var(--sp-xl) max(var(--sp-xl), var(--safe-area-right)) var(--sp-xl) max(var(--sp-xl), var(--safe-area-left));
   padding-top: calc(64px * var(--density-scale));
   max-width: 880px;
 }

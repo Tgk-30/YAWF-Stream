@@ -70,7 +70,8 @@
   padding: calc(10px * var(--density-scale)) calc(14px * var(--density-scale));
   border-radius: var(--r-sm);
   color: var(--text-primary);
-  background: var(--bg-elevated, #171926);
+  /* --bg-2 is defined by every theme and pairs with --text-primary. */
+  background: var(--bg-2);
   border: 1px solid var(--accent);
 }
 .skip-to-content:focus {
@@ -129,16 +130,29 @@
     /* Keep one full viewport scrollport. The bottom padding is the single nav
        reserve; subtracting it from height as well cuts usable space twice and
        makes short phones and landscape layouts look vertically broken. */
-    height: 100vh;
-    height: 100dvh;
+    /* The Android app draws under a translucent status bar and reports it as
+       a native inset. Move the scrollport itself below that bar, as the tablet
+       rule above does, so scrolled content never runs under the clock.
+       Browsers report 0px here and keep the padding-only safe-area inset. */
+    --app-content-safe-top-consumed: var(--native-safe-area-top);
+    margin-top: var(--app-content-safe-top-consumed);
+    height: calc(100vh - var(--app-content-safe-top-consumed));
     min-height: 0;
     overflow-y: auto;
-    padding-top: var(--safe-area-top);
-    scroll-padding-top: var(--safe-area-top);
+    padding-top: calc(var(--safe-area-top) - var(--app-content-safe-top-consumed));
+    scroll-padding-top: calc(var(--safe-area-top) - var(--app-content-safe-top-consumed));
     padding-bottom: var(--mobile-nav-reserve);
     scroll-padding-bottom: var(--mobile-nav-reserve);
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
+  }
+
+  /* As in the tablet rule, gate the dynamic unit so an older WebView cannot
+     invalidate the whole calc at computed-value time. */
+  @supports (height: 100dvh) {
+    .app-content {
+      height: calc(100dvh - var(--app-content-safe-top-consumed));
+    }
   }
 
   /* Only the floating install prompt adds to the single navigation reserve. */
@@ -163,7 +177,7 @@
 
 @media (min-width: 700px) and (max-width: 1199px) {
   .app {
-    --nav-rail-width: 152px;
+    --nav-rail-width: 164px;
   }
 }
 
@@ -210,7 +224,7 @@
 
 /* Short landscape phones use the bottom nav even when their CSS width exceeds
    the portrait breakpoint. Reassert a zero side gutter after the tablet rules,
-   otherwise both the 152px desktop rail inset and the mobile bar apply. */
+   otherwise both the desktop rail inset and the mobile bar apply. */
 @media (min-width: 700px) and (max-width: 950px) and (max-height: 500px) {
   .app,
   :root[data-nav-collapsed="true"] .app {
@@ -227,4 +241,64 @@
   gap: var(--sp-sm);
   width: min(680px, calc(100vw - 2 * var(--sp-lg)));
   transform: translateX(-50%);
+}
+
+/* A Home Screen app on iPhone and iPad (iOS 27) lays the page out as if the
+   status bar took room, although the page already runs under it. That leaves an
+   empty strip as tall as the status bar below the navigation. A page as tall as
+   the largest viewport makes it use the whole screen. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    html { min-height: 100lvh; }
+  }
+}
+
+/* The iPad Home Screen app has a real strip behind the clock. Start the
+   sidebar below it, and leave a gap between it and the search row. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    @media (min-width: 951px), (min-width: 700px) and (min-height: 501px) {
+      .nav-rail { margin-top: var(--safe-area-top); }
+      :root[data-nav-position="bottom"] .nav-rail { margin-top: 0; }
+      .global-search,
+      .profile-menu,
+      .lib-screen,
+      .discover > .discover-body:first-child { margin-top: var(--sp-md); }
+    }
+  }
+}
+
+/* iPhone and iPad tint the strip behind the clock with the page colour. In a
+   light theme that is a pale band across the top of a film. */
+@supports (-webkit-touch-callout: none) {
+  html:has(> body > .player-backdrop) { background: #000; }
+}
+
+/* What Safari on iPhone and iPad reads for the strips behind the clock and
+   behind its own toolbar; see lib/safariEdges.ts. Measured on iOS 27: it skips
+   anything 10px high or less, or less than a tenth opaque. */
+.safari-edge { display: none; }
+
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: browser) {
+    .safari-edge {
+      display: block;
+      position: fixed;
+      inset: 0 0 auto;
+      z-index: 2147483647;
+      height: 12px;
+      background: var(--bg-1);
+      opacity: 0.11;
+      pointer-events: none;
+    }
+
+    .safari-edge.is-bottom { inset: auto 0 0; }
+
+    html:has(> body > .player-backdrop) .safari-edge { background: #000; }
+
+    /* Full pages with a dark background of their own. */
+    html:has(.server-gate, .first-run, .profile-picker, .tier-onboarding) .safari-edge {
+      display: none;
+    }
+  }
 }

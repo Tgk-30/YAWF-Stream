@@ -1,6 +1,6 @@
 /*
  * Design tokens ported 1:1 from
- * Sources/DebridStreamer/Views/Components/AppTheme.swift.
+ * Sources/YAWFStream/Views/Components/AppTheme.swift.
  *
  * The native app is adaptive (light/dark) but cinematic dark-first; this web
  * shell ports the DARK appearance values (the ones used for screenshots /
@@ -24,6 +24,8 @@
   --warning: rgb(214, 170, 100);
   --danger: rgb(220, 110, 110);
   --info: var(--accent-secondary);
+  /* Text and icons drawn on solid --accent. */
+  --on-accent: rgb(10, 11, 22);
 
   /* RGB channels (for rgba() composition in glows/tints) */
   --accent-rgb: 120, 176, 224;
@@ -35,6 +37,8 @@
 
   /* ---- Glass edges (AppTheme.glassBorder / glassHighlight, dark) ---- */
   --glass-border: rgba(255, 255, 255, 0.1);
+  /* Hairlines inside a panel (calendar grid, toolbars). */
+  --border-subtle: var(--glass-border);
   --glass-highlight: rgba(255, 255, 255, 0.16);
 
   /* ---- Text ---- */
@@ -278,15 +282,16 @@
   color-scheme: light;
 
   --accent: rgb(82, 73, 208);
-  --accent-secondary: rgb(36, 150, 214);
-  --accent-tertiary: rgb(214, 74, 150);
-  --success: rgb(34, 160, 94);
-  --warning: rgb(196, 124, 24);
+  --accent-secondary: rgb(0, 104, 158);
+  --accent-tertiary: rgb(184, 30, 110);
+  --on-accent: #fff;
+  --success: rgb(20, 112, 64);
+  --warning: rgb(140, 84, 8);
   --danger: rgb(206, 64, 64);
 
   --accent-rgb: 82, 73, 208;
-  --accent-secondary-rgb: 36, 150, 214;
-  --accent-tertiary-rgb: 214, 74, 150;
+  --accent-secondary-rgb: 0, 104, 158;
+  --accent-tertiary-rgb: 184, 30, 110;
   --warning-rgb: 196, 124, 24;
   --success-rgb: 34, 160, 94;
   --danger-rgb: 206, 64, 64;
@@ -296,7 +301,7 @@
 
   --text-primary: rgba(22, 25, 42, 0.94);
   --text-secondary: rgba(22, 25, 42, 0.72);
-  --text-tertiary: rgba(22, 25, 42, 0.56);
+  --text-tertiary: rgba(22, 25, 42, 0.66);
 
   /* Dark thumb so the scrollbar stays visible on the pale surface. */
   --scrollbar-thumb: rgba(22, 25, 42, 0.22);
@@ -313,8 +318,8 @@
   --glass-tint-control-hover: rgba(255, 255, 255, 0.85);
   --nav-rail-bg: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.62),
-    rgba(238, 243, 252, 0.74)
+    rgba(255, 255, 255, 0.8),
+    rgba(238, 243, 252, 0.88)
   );
   --nav-rail-border: rgba(34, 40, 68, 0.16);
   --nav-rail-highlight: rgba(255, 255, 255, 0.92);
@@ -424,8 +429,8 @@
   --glass-tint-control-hover: rgba(255, 255, 255, 0.72);
   --nav-rail-bg: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.46),
-    rgba(239, 244, 253, 0.58)
+    rgba(255, 255, 255, 0.7),
+    rgba(239, 244, 253, 0.78)
   );
   --nav-rail-border: rgba(34, 40, 68, 0.13);
   --nav-rail-highlight: rgba(255, 255, 255, 0.88);
@@ -486,11 +491,48 @@
   --nav-mobile-active-border: rgba(var(--accent-rgb), 0.58);
 }
 
+/* The shared dark tints are blue-black; Sunset keeps its warm side menu. */
+:root[data-theme="sunset"] {
+  --nav-rail-bg: linear-gradient(
+    180deg,
+    rgba(48, 28, 34, 0.56),
+    rgba(22, 12, 16, 0.64)
+  );
+}
+:root[data-theme="sunset"][data-chrome="translucent"] {
+  --nav-rail-bg: linear-gradient(
+    180deg,
+    rgba(48, 28, 34, 0.42),
+    rgba(22, 12, 16, 0.56)
+  );
+}
+:root[data-theme="sunset"][data-chrome="solid"] {
+  --nav-rail-bg: linear-gradient(
+    180deg,
+    rgba(48, 28, 34, 0.88),
+    rgba(22, 12, 16, 0.94)
+  );
+}
+:root[data-theme="sunset"][data-nav-tint="airy"] {
+  --nav-rail-bg: linear-gradient(
+    180deg,
+    rgba(48, 28, 34, 0.42),
+    rgba(22, 12, 16, 0.55)
+  );
+}
+:root[data-theme="sunset"][data-nav-tint="solid"] {
+  --nav-rail-bg: linear-gradient(
+    180deg,
+    rgba(48, 28, 34, 0.92),
+    rgba(22, 12, 16, 0.98)
+  );
+}
+
 :root[data-theme="light"][data-nav-tint="airy"] {
   --nav-rail-bg: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.58),
-    rgba(244, 248, 255, 0.72)
+    rgba(255, 255, 255, 0.7),
+    rgba(244, 248, 255, 0.78)
   );
   --nav-rail-border: rgba(34, 40, 68, 0.14);
   --nav-rail-highlight: rgba(255, 255, 255, 0.9);
@@ -576,6 +618,25 @@
   box-sizing: border-box;
 }
 
+/* Desktop Chrome and Edge give form controls Arial of their own, and Safari
+   on iPhone and iPad draws their text at 11px. */
+:where(button, input, select, textarea) {
+  font-family: inherit;
+  font-size: var(--fs-meta);
+}
+
+/* Safari on iPhone and iPad zooms the page into any text box whose text is
+   under 16px and stays there, cutting off the left of the screen. Only those
+   browsers know this property. */
+@supports (-webkit-touch-callout: none) {
+  input,
+  select,
+  textarea {
+    --safari-field-size: max(16px, 1rem);
+    font-size: var(--safari-field-size) !important;
+  }
+}
+
 html,
 body,
 #root {
@@ -590,6 +651,10 @@ html {
      - the "wrong background color on launch" bug. html.mpv-active re-punches
      this transparent while the player runs (EmbeddedPlayer.css, !important). */
   background-color: var(--bg-1);
+  /* Sideways on an iPhone, Safari would enlarge some lines and not others.
+     Leave out the plain name: with both, the build keeps only that one, which
+     Safari does not know. */
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
@@ -770,7 +835,6 @@ textarea::placeholder {
 .glass-rest {
   background: var(--glass-tint-rest);
   backdrop-filter: blur(var(--glass-blur-rest)) saturate(1.4);
-  -webkit-backdrop-filter: blur(var(--glass-blur-rest)) saturate(1.4);
   border: 0.75px solid var(--glass-border);
   border-radius: var(--r-md);
   box-shadow: 0 3px 7px rgba(0, 0, 0, 0.1);
@@ -778,7 +842,6 @@ textarea::placeholder {
 .glass-raised {
   background: var(--glass-tint-raised);
   backdrop-filter: blur(var(--glass-blur-raised)) saturate(1.6);
-  -webkit-backdrop-filter: blur(var(--glass-blur-raised)) saturate(1.6);
   border: 1px solid var(--glass-border);
   border-radius: var(--r-md);
   box-shadow: 0 10px 16px rgba(0, 0, 0, 0.2);
@@ -786,7 +849,6 @@ textarea::placeholder {
 .glass-hero {
   background: var(--glass-tint-hero);
   backdrop-filter: blur(var(--glass-blur-hero)) saturate(1.8);
-  -webkit-backdrop-filter: blur(var(--glass-blur-hero)) saturate(1.8);
   border: 1.25px solid var(--glass-border);
   border-radius: var(--r-lg);
   box-shadow: 0 18px 28px rgba(0, 0, 0, 0.28);
@@ -826,6 +888,8 @@ textarea::placeholder {
 .btn {
   display: inline-flex;
   align-items: center;
+  /* Stretched buttons (grids, full-width rows) keep their label centred. */
+  justify-content: center;
   gap: var(--sp-sm);
   min-height: 44px;
   font-size: 0.875rem;
@@ -834,9 +898,10 @@ textarea::placeholder {
   border-radius: var(--r-pill);
   cursor: pointer;
   color: var(--text-primary);
+  /* Links styled as buttons drop the browser's link underline. */
+  text-decoration: none;
   background: var(--glass-tint-control);
   backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--glass-border);
   transition:
     transform 0.12s ease-out,
@@ -863,13 +928,14 @@ textarea::placeholder {
 }
 .btn-prominent {
   position: relative;
-  color: #fff;
+  color: var(--on-accent);
   border: none;
+  /* Solid stops, so the page behind can't lower the text's contrast. */
   background: linear-gradient(
     135deg,
-    rgba(var(--accent-rgb), 0.98),
-    rgba(var(--accent-secondary-rgb), 0.88),
-    rgba(var(--accent-tertiary-rgb), 0.72)
+    rgb(var(--accent-rgb)),
+    rgb(var(--accent-secondary-rgb)),
+    rgb(var(--accent-tertiary-rgb))
   );
   box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.4),
     inset 0 1px 0 rgba(255, 255, 255, 0.28);
@@ -900,7 +966,6 @@ textarea::placeholder {
   border-radius: var(--r-pill);
   background: var(--glass-tint-control);
   backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border: 0.75px solid var(--glass-border);
   color: var(--text-primary);
   cursor: pointer;
@@ -937,7 +1002,6 @@ textarea::placeholder {
   outline: none;
   color: var(--text-primary);
   font-size: 0.875rem;
-  font-family: inherit;
 }
 .field input::placeholder {
   color: var(--text-tertiary);
@@ -952,6 +1016,11 @@ textarea::placeholder {
 }
 .t-warning {
   color: var(--warning);
+}
+/* Stars and alert icons also sit on dark artwork, where Daylight's text amber
+   turns brown. This one stays visible on both. */
+:root[data-theme="light"] svg.t-warning {
+  color: rgb(196, 124, 24);
 }
 
 /* Thin scrollbars on horizontal rails. */

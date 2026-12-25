@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { AmbientVideo, type AmbientVideoName } from "./AmbientVideo";
 import { useBuildProfile, type BuildProfile } from "../lib/ServerSessionContext";
+import { useModalA11y } from "./useModalA11y";
 import "./TierOnboarding.css";
 
 interface Step {
@@ -63,15 +64,32 @@ const FLOWS: Record<BuildProfile, Step[]> = {
   ],
 };
 
-export function TierOnboarding({ onDone }: { onDone: () => void }) {
+export function TierOnboarding({
+  onDone,
+  replay = false,
+}: {
+  onDone: () => void;
+  /** Shown again over the running app, where the phone's Back closes it. On a
+   *  first launch there is nothing under it, so Back leaves the app. */
+  replay?: boolean;
+}) {
   const profile = useBuildProfile();
   const steps = FLOWS[profile];
   const [step, setStep] = useState(0);
   const current = steps[step];
   const last = step === steps.length - 1;
+  const back = () => (step > 0 ? setStep(step - 1) : onDone());
+  const ref = useModalA11y<HTMLDivElement>(back, true, false, !replay);
 
   return (
-    <div className="tier-onboarding" role="dialog" aria-modal="true" aria-label="Welcome">
+    <div
+      ref={ref}
+      className="tier-onboarding"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Welcome"
+      tabIndex={-1}
+    >
       <AmbientVideo name={current.video} opacity={0.55} className="tier-onboarding-bg" />
       <div className="tier-onboarding-scrim" />
       <div className="tier-onboarding-card">
@@ -93,7 +111,7 @@ export function TierOnboarding({ onDone }: { onDone: () => void }) {
           </button>
           <div className="tier-onboarding-nav">
             {step > 0 && (
-              <button type="button" className="btn" onClick={() => setStep((s) => s - 1)}>
+              <button type="button" className="btn" onClick={back}>
                 Back
               </button>
             )}

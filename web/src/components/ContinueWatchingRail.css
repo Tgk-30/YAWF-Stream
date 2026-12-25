@@ -1,4 +1,5 @@
-/* Continue Watching - wide 16:9 banner cards with a centered play button. */
+/* Continue Watching - wide 16:9 banner cards with a play button centered in
+   the picture above the title. */
 
 .cw-rail {
   display: flex;
@@ -19,10 +20,16 @@
   gap: var(--sp-lg);
   overflow-x: auto;
   scroll-snap-type: x mandatory;
-  padding-bottom: calc(4px * var(--density-scale));
-  /* Let the hover lift + shadow breathe without clipping. */
+  /* Let the hover lift + shadow breathe without clipping. The snap padding
+     matches, or mandatory snapping scrolls the first card flush to the edge
+     and the room at the start is lost. */
   margin: calc(-1 * var(--sp-sm));
   padding: var(--sp-sm);
+  /* The cards' shadows fall well below them. Cut off at the row's edge, they
+     showed as a grey strip under the row in the light theme. */
+  margin-bottom: calc(-1 * (var(--sp-sm) + 40px * var(--density-scale)));
+  padding-bottom: calc(var(--sp-sm) + 40px * var(--density-scale));
+  scroll-padding-inline: var(--sp-sm);
   scrollbar-width: none;
 }
 .cw-track::-webkit-scrollbar {
@@ -40,6 +47,13 @@
   overflow: hidden;
   cursor: pointer;
   scroll-snap-align: start;
+  /* The play button and title stack in a column, so the button never paints
+     over the title on short cards (small phones, landscape, TV text sizes).
+     If a very large text size leaves no room, the button gives way at the
+     top and the title stays readable. */
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   background: rgba(0, 0, 0, 0.4);
   box-shadow: 0 10px 26px -12px rgba(0, 0, 0, 0.6),
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
@@ -83,12 +97,13 @@
   );
 }
 
-/* Centered play button - the card's signature affordance. */
+/* Play button - the card's signature affordance, centered in the space
+   above the title. */
 .cw-card-play {
-  position: absolute;
-  top: 50%;
-  left: 50%;
+  position: relative;
   z-index: 2;
+  flex: none;
+  margin: auto;
   display: grid;
   place-items: center;
   width: 56px;
@@ -97,7 +112,6 @@
   color: #0a0b16;
   background: rgba(255, 255, 255, 0.94);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
-  transform: translate(-50%, -50%);
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background 0.2s;
 }
 .cw-card-play svg {
@@ -106,22 +120,22 @@
 }
 .cw-card:hover .cw-card-play,
 .cw-card:focus-visible .cw-card-play {
-  transform: translate(-50%, -50%) scale(1.1);
+  transform: scale(1.1);
   background: rgba(var(--accent-rgb), 1);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .cw-card-meta {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
   z-index: 2;
+  flex: none;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
   gap: calc(3px * var(--density-scale));
-  padding: var(--sp-md) var(--sp-md) calc(var(--sp-md) + calc(4px * var(--density-scale)));
+  padding: var(--sp-xs) var(--sp-md) calc(var(--sp-md) + calc(4px * var(--density-scale)));
   pointer-events: none;
+  text-align: start;
 }
 .cw-card-name {
   font-size: 0.9375rem;
@@ -179,4 +193,8 @@
 .cw-card-action {
   color: rgba(var(--accent-rgb), 1);
   font-weight: 800;
+}
+/* Daylight's accent is a deep violet that disappears on the dark artwork. */
+:root[data-theme="light"] .cw-card-action {
+  color: rgb(196, 190, 255);
 }

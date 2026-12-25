@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 
 // --- mocks for every external dependency the component imports ---------------
 
+const openSettingsSection = vi.fn();
 const updateSettings = vi.fn();
 const navigate = vi.fn();
 const settings = {
@@ -27,7 +28,7 @@ const settings = {
 let tmdbService: unknown = null;
 
 vi.mock("../store/AppStore", () => ({
-  useAppStore: () => ({ settings, services: { tmdb: tmdbService }, updateSettings, navigate }),
+  useAppStore: () => ({ settings, services: { tmdb: tmdbService }, updateSettings, navigate, openSettingsSection }),
 }));
 
 const markOnboardingComplete = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
@@ -156,6 +157,9 @@ describe("FirstRunWizard", () => {
     expect(screen.getByRole("button", { name: "Skip for now" })).toBeInTheDocument();
     expect(screen.getByText("Just watch on this device").closest("button")).toHaveClass("is-recommended");
     expect(screen.getByText("Quick setup").closest("button")).not.toHaveClass("is-recommended");
+    // The warning badge used the same accent as "Recommended".
+    expect(screen.getByText("Not recommended")).toHaveClass("is-caution");
+    expect(screen.getByText("Recommended")).not.toHaveClass("is-caution");
   });
 
   it.each([
@@ -198,7 +202,7 @@ describe("FirstRunWizard", () => {
     expect(onDone).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Open Settings" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
-    expect(navigate).toHaveBeenCalledWith("settings");
+    expect(openSettingsSection).toHaveBeenCalledWith("install");
   });
 
   it("leaves a stale hosting step when the desktop capability is no longer available", async () => {
@@ -623,6 +627,61 @@ describe("FirstRunWizard", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([
+    ["192.168.1.5:43110", "http://192.168.1.5:43110"],
+    ["10.0.0.4", "http://10.0.0.4"],
+    ["172.20.1.1:43110/invite", "http://172.20.1.1:43110/invite"],
+    ["100.101.102.103:43110", "http://100.101.102.103:43110"],
+    ["localhost:43110", "http://localhost:43110"],
+    ["nas:43110", "http://nas:43110"],
+    ["films.local", "http://films.local"],
+    ["[fd00::5]:43110", "http://[fd00::5]:43110"],
+    ["https://192.168.1.5", "https://192.168.1.5"],
+    ["8.8.8.8:43110", "https://8.8.8.8:43110"],
+    ["172.32.0.1", "https://172.32.0.1"],
+    ["stream.example.com:8443", "https://stream.example.com:8443"],
+    ["10.example.com", "https://10.example.com"],
+  ])("opens %s as %s", async (typed, opened) => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { assign });
+    render(<FirstRunWizard onDone={() => {}} />);
+    fireEvent.click(screen.getByText("Connect to a server"));
+    fireEvent.change(screen.getByLabelText("Server address"), { target: { value: typed } });
+    fireEvent.click(screen.getByRole("button", { name: "Open server" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(opened));
+    vi.unstubAllGlobals();
+  });
+
+  it("says so when the server never answers, and lets the address be corrected", async () => {
+    vi.useFakeTimers();
+    const assign = vi.fn();
+    const stop = vi.spyOn(window, "stop").mockImplementation(() => {});
+    vi.stubGlobal("location", { assign });
+    try {
+      render(<FirstRunWizard onDone={() => {}} />);
+      fireEvent.click(screen.getByText("Connect to a server"));
+      const address = screen.getByLabelText("Server address");
+      fireEvent.change(address, { target: { value: "192.168.1.5:9" } });
+      fireEvent.click(screen.getByRole("button", { name: "Open server" }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(7_900); });
+      expect(screen.getByRole("button", { name: "Opening…" })).toBeDisabled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(screen.getByText(/That server didn't answer/)).toBeInTheDocument();
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(address).toHaveValue("192.168.1.5:9");
+      expect(saveServerURL).toHaveBeenLastCalledWith("http://192.168.1.5:9", { follow: false });
+      fireEvent.change(address, { target: { value: "192.168.1.5:43110" } });
+      fireEvent.click(screen.getByRole("button", { name: "Open server" }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(assign).toHaveBeenLastCalledWith("http://192.168.1.5:43110");
+      expect(screen.queryByText(/That server didn't answer/)).toBeNull();
+    } finally {
+      stop.mockRestore();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("recovers a started Connect navigation after Safari restores the page from bfcache", async () => {
     const user = userEvent.setup();
     const assign = vi.fn();
@@ -634,7 +693,7 @@ describe("FirstRunWizard", () => {
     await user.click(screen.getByRole("button", { name: "Open server" }));
 
     await waitFor(() =>
-      expect(assign).toHaveBeenCalledWith("https://not-a-valid-server"),
+      expect(assign).toHaveBeenCalledWith("http://not-a-valid-server"),
     );
     expect(screen.getByRole("button", { name: "Opening…" })).toBeDisabled();
 
@@ -647,7 +706,7 @@ describe("FirstRunWizard", () => {
     );
     expect(screen.getByRole("button", { name: "Open server" })).toBeEnabled();
     expect(saveServerURL).toHaveBeenLastCalledWith(
-      "https://not-a-valid-server",
+      "http://not-a-valid-server",
       { follow: false },
     );
     expect(markOnboardingComplete).toHaveBeenCalledTimes(1);
@@ -943,7 +1002,7 @@ describe("FirstRunWizard", () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 
-  it("host step Continue finishes simple + navigates to settings", async () => {
+  it("host step Continue finishes simple + opens the hosting settings", async () => {
     configureRuntime({ native: true });
     const user = userEvent.setup();
     const onDone = vi.fn();
@@ -954,7 +1013,7 @@ describe("FirstRunWizard", () => {
     expect(updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({ simpleMode: true }),
     );
-    expect(navigate).toHaveBeenCalledWith("settings");
+    expect(openSettingsSection).toHaveBeenCalledWith("install");
   });
 
   it("host step Back returns to the choose screen", async () => {
@@ -966,6 +1025,44 @@ describe("FirstRunWizard", () => {
     expect(
       screen.getByText("How do you want to use YAWF Stream?"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("FirstRunWizard - opened over the running app", () => {
+  it("is a dialog that keeps Tab inside and leaves a step at a time", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const onDone = vi.fn();
+    render(
+      <>
+        <button type="button">Behind it</button>
+        <FirstRunWizard onDone={onDone} onClose={onClose} />
+      </>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Set up YAWF Stream" });
+    expect(dialog).toHaveFocus();
+    const controls = dialog.querySelectorAll("button").length;
+    for (let i = 0; i <= controls; i++) {
+      await user.tab();
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    }
+    await user.click(screen.getByRole("button", { name: /Just watch on this device/ }));
+    expect(screen.getByText("Connect your catalog")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.getByText("How do you want to use YAWF Stream?")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("has nothing to close on a genuine first launch", async () => {
+    const user = userEvent.setup();
+    const onDone = vi.fn();
+    render(<FirstRunWizard onDone={onDone} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(onDone).not.toHaveBeenCalled();
   });
 });
 
@@ -1133,7 +1230,10 @@ describe("FirstRunWizard - forced advanced/host route through keys", () => {
     const onDone = vi.fn();
     render(<FirstRunWizard forced onDone={onDone} />);
     await user.click(screen.getByText("Host for my family"));
-    await user.click(screen.getByRole("button", { name: "Open Settings" }));
+    // The button says what comes next, which isn't Settings yet.
+    expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
+    expect(screen.getByText(/First add this computer's own keys/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
     // Still inside the wizard - keys come first.
     expect(
       screen.getByRole("heading", { name: "Connect your catalog" }),
@@ -1144,7 +1244,7 @@ describe("FirstRunWizard - forced advanced/host route through keys", () => {
     expect(updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({ simpleMode: true, tmdbKey: "tmdb-key-1" }),
     );
-    expect(navigate).toHaveBeenCalledWith("settings");
+    expect(openSettingsSection).toHaveBeenCalledWith("install");
   });
 });
 

@@ -397,7 +397,7 @@ export function ProfilePicker({ onClose }: { onClose: () => void }) {
       <div className="profile-picker-inner">
         <h1 className="profile-picker-title">Who&rsquo;s watching?</h1>
 
-        <ul className="profile-grid">
+        <ul className={`profile-grid${editing ? " is-editing" : ""}`}>
           {profiles.map((profile) => (
             <li key={profile.id}>
               <button
@@ -720,7 +720,8 @@ function PinSettingsForm({
       <div className="profile-picker-inner profile-form">
         <h1 className="profile-picker-title">{changing ? "Change PIN" : "Set PIN"}</h1>
         <p className="profile-unlock-copy">
-          A household gate - it asks for a PIN to switch into this profile. It is not encryption and does not protect your data files.
+          The app asks for this PIN before anyone can switch to <strong>{target.displayName}</strong>.
+          It keeps people in the house honest, but it doesn't encrypt anything.
         </p>
         <label className="profile-field">
           New PIN (4-6 digits)
@@ -858,7 +859,7 @@ function QuotaSettingsForm({
 }) {
   const initialGiB =
     target.bandwidthCapBytes != null
-      ? String(target.bandwidthCapBytes / 1024 ** 3)
+      ? String(Number((target.bandwidthCapBytes / 1024 ** 3).toFixed(2)))
       : "";
   const [gigabytes, setGigabytes] = useState(initialGiB);
   const [busy, setBusy] = useState(false);
@@ -888,7 +889,8 @@ function QuotaSettingsForm({
       <div className="profile-picker-inner profile-form">
         <h1 className="profile-picker-title">Monthly bandwidth cap</h1>
         <p className="profile-unlock-copy">
-          Warn-only household guidance. Reaching or exceeding this cap never cuts off playback.
+          <strong>{target.displayName}</strong> sees a warning close to this limit and past it.
+          Films keep playing either way.
         </p>
         <label className="profile-field">
           Monthly cap (GB)

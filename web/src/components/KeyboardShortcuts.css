@@ -13,7 +13,6 @@
     max(var(--sp-xl), var(--safe-area-left));
   background: rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
 }
 
 .ksh-dialog {
@@ -24,6 +23,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-md);
+}
+
+/* Solid in the light theme: light glass over the dark scrim turned grey. */
+:root[data-theme="light"] .ksh-dialog {
+  background: linear-gradient(var(--glass-tint-hero), var(--glass-tint-hero)), var(--bg-2);
 }
 
 .ksh-head {

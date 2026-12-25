@@ -1,4 +1,4 @@
-// Port of Sources/DebridStreamer/Views/Catalog/MoodDiscoveryView.swift.
+// Port of Sources/YAWFStream/Views/Catalog/MoodDiscoveryView.swift.
 //
 // Header (wand glyph + "Describe a vibe" + subtitle), a prompt field with a
 // Curate button, and starter suggestion chips. The parent decides which

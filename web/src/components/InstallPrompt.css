@@ -2,7 +2,8 @@
    SetupNudge). Bottom offset respects the iOS Safari toolbar safe area. */
 .install-prompt {
   position: fixed;
-  left: 50%;
+  /* Centred in the space beside the navigation, never over it. */
+  left: calc(50% + var(--nav-safe-left, 0px) / 2);
   bottom: calc(var(--sp-lg) + var(--safe-area-bottom));
   transform: translateX(-50%);
   z-index: 40;
@@ -10,9 +11,14 @@
   align-items: flex-start;
   flex-wrap: wrap;
   gap: var(--sp-md);
-  width: min(560px, calc(100% - var(--sp-xl)));
+  width: min(560px, calc(100% - var(--nav-safe-left, 0px) - var(--sp-xl)));
   padding: var(--sp-md) var(--sp-lg);
   border-radius: var(--r-lg, calc(18px * var(--radius-scale)));
+}
+/* It floats over posters, so the steps need a solid surface. */
+.install-prompt.glass-hero {
+  background: var(--bg-2);
+  backdrop-filter: none;
 }
 .install-prompt-icon {
   display: grid;
@@ -71,6 +77,14 @@
   color: var(--text-primary);
 }
 
+@media (pointer: coarse) {
+  .install-prompt-dismiss {
+    width: 44px;
+    height: 44px;
+    margin: calc(-8px * var(--density-scale));
+  }
+}
+
 @media (max-width: 699px), (max-width: 950px) and (max-height: 500px) {
   .install-prompt {
     z-index: 29;
@@ -91,6 +105,7 @@
 
   .install-prompt-dismiss {
     position: absolute;
+    margin: 0;
     width: 44px;
     height: 44px;
     top: var(--sp-sm);

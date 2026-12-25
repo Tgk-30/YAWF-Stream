@@ -102,7 +102,7 @@ function SearchSkeleton() {
 export function Search() {
   const {
     services,
-    navigate,
+    openSettingsSection,
     pendingSearch,
     consumePendingSearch,
     openDetail,
@@ -163,7 +163,7 @@ export function Search() {
           return;
         }
         setMoodResults(items);
-        setMoodStatus(`${items.length} titles matched.`);
+        setMoodStatus(`${items.length} ${items.length === 1 ? "title" : "titles"} matched.`);
       } catch (err) {
         setMoodError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -204,7 +204,7 @@ export function Search() {
         return;
       }
       setMoodResults(items);
-      setMoodStatus(`${items.length} titles matched.`);
+      setMoodStatus(`${items.length} ${items.length === 1 ? "title" : "titles"} matched.`);
     } catch (err) {
       setMoodError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -367,7 +367,7 @@ export function Search() {
               categories, trending titles, and search results.
             </p>
           </div>
-          <button type="button" className="btn" onClick={() => navigate("settings")}>
+          <button type="button" className="btn" onClick={() => openSettingsSection("keys")}>
             Open metadata settings
           </button>
         </section>
@@ -379,7 +379,7 @@ export function Search() {
             <strong>Catalog key needed</strong>
             <p>Search needs a TMDB key. Bundled sample titles are never returned as live results.</p>
           </div>
-          <button type="button" className="btn" onClick={() => navigate("settings")}>
+          <button type="button" className="btn" onClick={() => openSettingsSection("keys")}>
             Add a TMDB key
           </button>
         </section>
@@ -471,7 +471,8 @@ export function Search() {
             onSelect={openDetail}
             showPosterRatings={settings?.showPosterRatings ?? false}
             empty={
-              !loading ? (
+              // After a failed search nothing is known about what matches.
+              !loading && error == null ? (
                 <EmptyState
                   icon="search"
                   title={catalogKeyRequired ? "Catalog key needed" : "No results"}

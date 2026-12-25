@@ -71,6 +71,12 @@
       0
       max(var(--sp-lg), var(--safe-area-left));
   }
+
+  /* Keep content legible as it scrolls beneath the sticky search field. */
+  .global-search.glass-raised {
+    background: var(--bg-2);
+    backdrop-filter: none;
+  }
 }
 
 @media (min-width: 700px) and (max-width: 1199px) and (min-height: 501px) {

@@ -10,6 +10,7 @@ import {
   type CalendarEntry,
   useMovieReleaseCalendar,
 } from "../data/calendar";
+import { rememberEpisodeSelection } from "../lib/episodeOverrides";
 import { MediaPreview as MediaPreviewNS } from "../models/media";
 import { useAppStore } from "../store/AppStore";
 import "./LibraryScreens.css";
@@ -285,7 +286,13 @@ export function Calendar() {
     day.focus();
   }, [days, selectedDate]);
 
-  const openEntry = (entry: CalendarEntry) => openDetail(entry.media);
+  const openEntry = (entry: CalendarEntry) => {
+    // Open the series on the chosen episode rather than its default season.
+    if (entry.kind === "episode" && entry.episode != null) {
+      rememberEpisodeSelection(entry.media.id, entry.episode);
+    }
+    openDetail(entry.media);
+  };
   const openApiSettings = () => openSettingsSection("keys");
   const retryCalendar = () => {
     refreshCalendar();
@@ -535,6 +542,9 @@ export function Calendar() {
                       }}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
+                          // On a release inside the day, Enter opens that
+                          // release; selecting the day would cancel its click.
+                          if (event.target !== event.currentTarget) return;
                           event.preventDefault();
                           setSelectedDate(day.date);
                           return;

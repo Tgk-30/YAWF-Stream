@@ -221,6 +221,9 @@ describe("Watchlist - empty", () => {
   it("renders the empty-state with Browse + Search CTAs", async () => {
     render(<Watchlist />);
     expect(screen.getByText("Your watchlist is empty")).toBeInTheDocument();
+    // Server Mode keeps the watchlist on the server, so don't claim "this device".
+    expect(screen.getByText("Saved to this profile")).toBeInTheDocument();
+    expect(screen.queryByText(/this device/)).not.toBeInTheDocument();
     expect(screen.queryByText(/card:/)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /browse trending/i }));
@@ -244,7 +247,7 @@ describe("Watchlist - empty", () => {
     render(<Watchlist />);
 
     await user.click(screen.getByRole("button", { name: /Import list/i }));
-    expect(screen.getByTestId("watchlist-import-dialog")).toBeInTheDocument();
+    expect(await screen.findByTestId("watchlist-import-dialog")).toBeInTheDocument();
   });
 
   it("resolves organization reload after import completes", async () => {
@@ -252,7 +255,7 @@ describe("Watchlist - empty", () => {
     render(<Watchlist />);
 
     await user.click(screen.getByRole("button", { name: /Import list/i }));
-    expect(screen.getByTestId("watchlist-import-dialog")).toBeInTheDocument();
+    expect(await screen.findByTestId("watchlist-import-dialog")).toBeInTheDocument();
 
     listWatchlistFolders.mockResolvedValue([{ id: "folder-a", name: "Imported" }]);
     listWatchlistRows.mockResolvedValue([]);
@@ -289,7 +292,7 @@ describe("Watchlist - populated", () => {
     mockWatchlist = [preview("m1", "Tenet")];
     render(<Watchlist />);
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
-    expect(screen.getByTestId("watchlist-import-dialog")).toBeInTheDocument();
+    expect(await screen.findByTestId("watchlist-import-dialog")).toBeInTheDocument();
     expect(watchlistImportOnClose).toBeInstanceOf(Function);
     await userEvent.click(screen.getByRole("button", { name: "Close import dialog" }));
     expect(screen.queryByTestId("watchlist-import-dialog")).not.toBeInTheDocument();

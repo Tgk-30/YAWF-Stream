@@ -4,11 +4,18 @@
 // Back/Next gating, the progress counter/dots, keyboard navigation, and every
 // dismissal path (Skip button, Escape, Get started on the last step).
 
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
-import { WelcomeGuide } from "./WelcomeGuide";
+import { WelcomeGuide, tourInput, tourSteps } from "./WelcomeGuide";
+
+function asDevice(userAgent: string, platform: string) {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+  vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+}
+const MAC = ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "MacIntel"] as const;
+const ANDROID = ["Mozilla/5.0 (Linux; Android 11; Pixel 4) AppleWebKit/537.36", "Linux aarch64"] as const;
 
 const TOTAL = 7;
 
@@ -60,6 +67,7 @@ describe("WelcomeGuide", () => {
   });
 
   it("renders keycap chips on the shortcut step", async () => {
+    asDevice(...MAC);
     const user = userEvent.setup();
     render(<WelcomeGuide onClose={() => {}} />);
     // Step 5 (index 4) carries the ⌘ K keys.
@@ -206,5 +214,79 @@ describe("WelcomeGuide", () => {
     render(<WelcomeGuide onClose={() => {}} />);
     await user.keyboard("{Tab}");
     expect(screen.getByText(`1 / ${TOTAL}`)).toBeInTheDocument();
+  });
+});
+
+describe("WelcomeGuide names controls the device has", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it.each([
+    [...MAC, "mac"],
+    ["Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Win32", "ctrl"],
+    ["Mozilla/5.0 (X11; Linux x86_64)", "Linux x86_64", "ctrl"],
+    [...ANDROID, "touch"],
+    ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", "iPhone", "touch"],
+  ])("reads %s on %s as %s", (userAgent, platform, input) => {
+    asDevice(userAgent, platform);
+    expect(tourInput()).toBe(input);
+  });
+
+  it("uses the remote on the TV screen even though TV runs Android", () => {
+    asDevice(...ANDROID);
+    window.history.replaceState(null, "", "/tv");
+    expect(tourInput()).toBe("tv");
+  });
+
+  it.each(["touch", "tv"] as const)("never asks %s users to press a keyboard shortcut", (input) => {
+    for (const step of tourSteps(input)) {
+      expect(step.keys).toBeUndefined();
+      expect(step.body).not.toMatch(/⌘|Ctrl|press \?/);
+    }
+  });
+
+  it("labels the Ctrl shortcut on Windows and Linux", () => {
+    const steps = tourSteps("ctrl");
+    const moveFast = steps.find((step) => step.title === "Move fast");
+    expect(moveFast?.keys).toEqual(["Ctrl", "K"]);
+    expect(moveFast?.body).toContain("Ctrl K");
+    expect(steps.at(-1)?.body).toContain("one click (or Ctrl K) away");
+    expect(JSON.stringify(steps)).not.toContain("⌘");
+  });
+
+  it("shows the touch copy without keycaps on an Android phone", async () => {
+    asDevice(...ANDROID);
+    const user = userEvent.setup();
+    render(<WelcomeGuide onClose={() => {}} />);
+    for (let i = 0; i < 4; i++) {
+      await user.click(screen.getByRole("button", { name: "Next" }));
+    }
+    expect(await screen.findByText("Move fast")).toBeInTheDocument();
+    expect(screen.getByText(/tap More for audio, subtitles, and display settings/)).toBeInTheDocument();
+    expect(screen.queryByText("⌘")).toBeNull();
+    for (let i = 0; i < 2; i++) {
+      await user.click(screen.getByRole("button", { name: "Next" }));
+    }
+    expect(screen.getByText(/anything here is one tap away/)).toBeInTheDocument();
+  });
+
+  it("keeps Tab inside and closes once on Escape", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <>
+        <button type="button">Behind it</button>
+        <WelcomeGuide onClose={onClose} />
+      </>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Welcome tour" });
+    for (let i = 0; i < 5; i++) {
+      await user.tab();
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    }
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,10 +1,10 @@
-import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import type { DebridServiceType } from "../../services/debrid/models";
 
 type ServerRole = "owner" | "admin" | "member" | "restricted" | null;
 type ProviderScope = "profile" | "server" | "missing";
 
-type SavedProviderStatus = Record<DebridServiceType, ProviderScope>;
+export type SavedProviderStatus = Record<DebridServiceType, ProviderScope>;
 
 const DEBRID_PROVIDERS: readonly DebridServiceType[] = [
   "real_debrid",
@@ -120,6 +120,7 @@ export function ServerProviderStatus({
   isKid,
   loadStatus,
   refreshVersion = 0,
+  onLoaded,
   children,
 }: {
   enabled: boolean;
@@ -129,11 +130,17 @@ export function ServerProviderStatus({
   isKid: boolean;
   loadStatus: () => Promise<unknown>;
   refreshVersion?: number;
+  /** Called with each successfully loaded status for the current profile. */
+  onLoaded?: (statuses: SavedProviderStatus) => void;
   children: ReactNode;
 }) {
   const [state, setState] = useState<LoadState>({ profileId: null, phase: "loading" });
   const [retryVersion, retry] = useReducer((version: number) => version + 1, 0);
   const requestVersion = useRef(0);
+  const onLoadedRef = useRef(onLoaded);
+  useLayoutEffect(() => {
+    onLoadedRef.current = onLoaded;
+  });
 
   useEffect(() => {
     if (!enabled || profileId == null) return;
@@ -151,6 +158,7 @@ export function ServerProviderStatus({
             ? { profileId, phase: "error" }
             : { profileId, phase: "success", statuses },
         );
+        if (statuses != null) onLoadedRef.current?.(statuses);
       },
       () => {
         if (!active || request !== requestVersion.current) return;

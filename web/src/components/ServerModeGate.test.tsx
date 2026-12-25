@@ -20,9 +20,11 @@ import userEvent from "@testing-library/user-event";
 const configuredServerURL = vi.fn<() => string | null>(() => "https://srv.test");
 const configuredServerURLSource = vi.fn(() => "saved");
 const saveServerURL = vi.fn();
+const desktopHome = vi.hoisted(() => ({ url: null as string | null }));
 vi.mock("../lib/serverMode", () => ({
   configuredServerURL: () => configuredServerURL(),
   configuredServerURLSource: () => configuredServerURLSource(),
+  desktopLocalModeURL: () => desktopHome.url,
   saveServerURL: (value: string | null) => saveServerURL(value),
 }));
 
@@ -115,7 +117,7 @@ beforeEach(() => {
   // Keep the URL clean between tests (invite/setup token readers parse it).
   window.history.replaceState({}, "", "/");
   // Drop any global setup token leakage.
-  (globalThis as { __DEBRIDSTREAMER_SETUP_TOKEN__?: string | null }).__DEBRIDSTREAMER_SETUP_TOKEN__ = null;
+  (globalThis as { __YAWF_SETUP_TOKEN__?: string | null }).__YAWF_SETUP_TOKEN__ = null;
 });
 
 afterEach(() => {
@@ -147,6 +149,8 @@ describe("ServerModeGate", () => {
       screen.getByText("Checking the YAWF Stream server."),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("app")).not.toBeInTheDocument();
+    // The reload check follows the saved theme rather than the dark sign-in look.
+    expect(screen.getByText("Connecting").closest(".server-gate")).toHaveClass("is-themed");
   });
 
   it("mounts the app and forwards bootstrap session/flags when a session exists", async () => {
@@ -318,6 +322,21 @@ describe("ServerModeGate", () => {
 
     expect(await screen.findByTestId("app")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["the desktop app on a server's own pages", "same-origin", "tauri://localhost/#yawf-local-mode", true],
+    ["an app connected from Settings", "saved", null, true],
+    ["a browser on the server's address", "same-origin", null, false],
+  ] as const)("offers Local Mode on the sign-in page in %s", async (_where, source, home, offered) => {
+    configuredServerURLSource.mockReturnValue(source);
+    desktopHome.url = home;
+    fetchMock.mockResolvedValueOnce(jsonResponse({ setupRequired: false, session: null }));
+    render(<ServerModeGate>{CHILD}</ServerModeGate>);
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use Local Mode" }) != null).toBe(offered);
+    desktopHome.url = null;
+    configuredServerURLSource.mockReturnValue("saved");
   });
 
   it("uses a generic error message when the rejection is not an Error", async () => {
@@ -696,6 +715,13 @@ describe("ServerModeGate", () => {
       expect(alert).not.toHaveTextContent("too_small");
     });
 
+    it("asks for the password when an app lets an empty form through", async () => {
+      const alert = await submitRejectedLogin(
+        JSON.stringify([{ code: "too_small", path: ["password"], message: "arbitrary" }]),
+      );
+      expect(alert).toHaveTextContent(/^Enter your password\.$/);
+    });
+
     it("uses a safe fallback for unknown auth fields and issue codes", async () => {
       const rawError = JSON.stringify([
         { code: "too_small", path: ["apiToken"], message: "private token rule" },
@@ -813,6 +839,20 @@ describe("ServerModeGate", () => {
       expect(clearServerSession).toHaveBeenCalledTimes(1);
       expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
       expect(screen.queryByTestId("app")).not.toBeInTheDocument();
+      // Says why, and keeps saying it if another request fails the same way.
+      const why = "You were signed out on this device. Sign in again to carry on.";
+      expect(screen.getByText(why)).toBeInTheDocument();
+      act(() => unauthorizedHandler!());
+      expect(screen.getByText(why)).toBeInTheDocument();
+    });
+
+    it("does not claim a sign-out to someone who was never signed in", async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ setupRequired: false, session: null }));
+      render(<ServerModeGate>{CHILD}</ServerModeGate>);
+      expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+      act(() => unauthorizedHandler!());
+      expect(screen.getByText("Use your YAWF Stream server profile.")).toBeInTheDocument();
+      expect(screen.queryByText(/You were signed out/)).toBeNull();
     });
   });
 
@@ -851,7 +891,7 @@ describe("ServerModeGate", () => {
     });
 
     it("reads the setup token from the injected global when the URL has none", async () => {
-      (globalThis as { __DEBRIDSTREAMER_SETUP_TOKEN__?: string | null }).__DEBRIDSTREAMER_SETUP_TOKEN__ =
+      (globalThis as { __YAWF_SETUP_TOKEN__?: string | null }).__YAWF_SETUP_TOKEN__ =
         "tok-global";
       fetchMock.mockResolvedValueOnce(
         jsonResponse({ setupRequired: true, setupTokenRequired: true, session: null }),

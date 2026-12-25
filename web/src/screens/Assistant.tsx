@@ -27,7 +27,7 @@ const SUGGESTIONS = [
 ];
 
 export function Assistant() {
-  const { services, navigate, openDetail } = useAppStore();
+  const { services, openSettingsSection, openDetail } = useAppStore();
 
   const [prompt, setPrompt] = useState("");
   const [loading, setLoading] = useState(false);
@@ -93,7 +93,7 @@ export function Assistant() {
             <button
               type="button"
               className="btn btn-prominent"
-              onClick={() => navigate("settings")}
+              onClick={() => openSettingsSection("assistant")}
             >
               <Icon name="settings" size={15} />
               Open settings

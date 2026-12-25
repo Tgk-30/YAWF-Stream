@@ -29,10 +29,11 @@ import {
   requiresDesktopNativeUpdate,
 } from "../lib/appVersion";
 import { isDesktopTauri, isTauri } from "../lib/tauri";
+import { isDesktopWorking } from "../lib/desktopWork";
 import { Icon } from "./Icon";
 import "./UpdateBanner.css";
 
-type Phase = "checking" | "idle" | "installing" | "error";
+type Phase = "checking" | "idle" | "waiting" | "installing" | "error";
 
 type CompatibilityRequirement = {
   currentVersion: string;
@@ -51,16 +52,21 @@ type FailureReason =
 // the week has passed - it does not itself hit the network every 6h.
 const UPDATE_POLL_MS = 6 * 60 * 60 * 1000;
 const FAILED_CHECK_RETRY_MS = 15 * 60 * 1000;
+// Hosting and downloads end without telling this screen, so look again.
+const BUSY_RECHECK_MS = 30 * 1000;
 
 export function UpdateBanner({
   autoCheck,
   autoInstall,
   networkMode = "standard",
+  watching = false,
   nativeCompatibilityFloor = DESKTOP_NATIVE_COMPATIBILITY_FLOOR,
 }: {
   autoCheck: boolean;
   autoInstall: boolean;
   networkMode?: NetworkMode;
+  /** Something is playing, here or on a TV. Installing closes the app. */
+  watching?: boolean;
   /** Audited native ABI floor, independent from the rendered UI version. */
   nativeCompatibilityFloor?: string;
 }) {
@@ -103,14 +109,24 @@ export function UpdateBanner({
   networkModeRef.current = networkMode;
   const autoInstallRef = useRef(autoInstall);
   autoInstallRef.current = autoInstall;
+  const watchingRef = useRef(watching);
+  watchingRef.current = watching;
+  // Ends the current wait for a quiet moment: look again, go ahead because the
+  // user said so, or give up.
+  const endWaitRef = useRef<((next: "look" | "go" | "stop") => void) | null>(null);
   const mountedRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      endWaitRef.current?.("stop");
     };
   }, []);
+
+  useEffect(() => {
+    if (!watching) endWaitRef.current?.("look");
+  }, [watching]);
 
   const currentRequirement = (
     fallback: CompatibilityRequirement | null,
@@ -125,9 +141,37 @@ export function UpdateBanner({
   const beginInstall = (
     pending: PendingUpdate,
     initialRequirement: CompatibilityRequirement | null,
-    intent: "automatic" | "manual",
+    startedBy: "automatic" | "manual",
   ) => {
     if (installPromiseRef.current != null) return installPromiseRef.current;
+    let intent = startedBy;
+    // Nobody asked for an automatic restart, so it also waits for hosting and
+    // downloads. One the user asked for only waits for what they are watching.
+    const isBusy = async () =>
+      watchingRef.current ||
+      (intent === "automatic" && (await isDesktopWorking())) ||
+      watchingRef.current;
+    const untilQuiet = async (): Promise<boolean> => {
+      while (await isBusy()) {
+        if (!mountedRef.current) return false;
+        setPhase("waiting");
+        const next = await new Promise<"look" | "go" | "stop">((resolve) => {
+          const timer = setTimeout(() => resolve("look"), BUSY_RECHECK_MS);
+          endWaitRef.current = (reason) => {
+            clearTimeout(timer);
+            resolve(reason);
+          };
+        });
+        endWaitRef.current = null;
+        if (next === "stop") return false;
+        if (next === "go") {
+          intent = "manual";
+          break;
+        }
+      }
+      if (mountedRef.current) setPhase("installing");
+      return mountedRef.current;
+    };
     let requirement = currentRequirement(initialRequirement);
     const suspendForPrivacy = () => {
       pendingRef.current = false;
@@ -165,16 +209,18 @@ export function UpdateBanner({
     };
     if (!admitInstall()) return Promise.resolve();
     setFailureReason(null);
-    setPhase("installing");
+    setPhase(intent === "automatic" && watchingRef.current ? "waiting" : "installing");
     setProgress(0);
     const operation = Promise.resolve().then(async () => {
+      // Streaming needs the connection too, so do not even download yet.
+      if (intent === "automatic" && !(await untilQuiet())) return;
       // Re-check immediately before entering the updater plugin. This closes
       // the gap between a click/auto-install decision and its queued microtask.
       if (!admitInstall()) return;
       installStartedRef.current = true;
       await pending.install((fraction) => {
         if (mountedRef.current) setProgress(fraction);
-      });
+      }, untilQuiet);
     });
     installPromiseRef.current = operation;
     void operation
@@ -209,6 +255,7 @@ export function UpdateBanner({
     ) {
       return;
     }
+    endWaitRef.current?.("stop");
     pendingRef.current = false;
     setUpdate(null);
     if (compatibility == null) {
@@ -411,6 +458,7 @@ export function UpdateBanner({
   if (update == null && compatibility == null) return null;
 
   const checking = phase === "checking";
+  const waiting = phase === "waiting";
   const installing = phase === "installing";
   const errored = phase === "error";
   // A determinate bar when we have a fraction; otherwise an indeterminate sweep.
@@ -422,15 +470,15 @@ export function UpdateBanner({
     }
     switch (failureReason) {
       case "no-compatible-release":
-        return `No signed desktop update compatible with native floor v${compatibility.compatibilityFloor} is published yet. Desktop v${compatibility.currentVersion} remains blocked.`;
+        return `This app (v${compatibility.currentVersion}) is too old for your server, and v${compatibility.compatibilityFloor} or later is not out yet. Until then, open your server in a browser.`;
       case "privacy-blocked":
-        return "Desktop update checks are blocked by Network Privacy mode. Allow update checks, then retry.";
+        return "This app is too old for your server, but Network Privacy mode blocks update checks. Allow them, then try again.";
       case "check-failed":
-        return "The signed desktop release feed could not be checked. Check your network, then retry.";
+        return "The update could not be looked up. Check your internet connection, then try again.";
       case "install-failed":
-        return `Desktop update v${update?.version} could not be installed. Retry the signed update.`;
+        return `v${update?.version} could not be installed. Try again.`;
       default:
-        return `Desktop v${compatibility.currentVersion} is below the required native compatibility floor v${compatibility.compatibilityFloor}.`;
+        return `This app (v${compatibility.currentVersion}) is too old for your server.`;
     }
   })();
 
@@ -449,10 +497,9 @@ export function UpdateBanner({
       <div className="update-banner-body">
         {checking ? (
           <>
-            <span className="update-banner-title">Checking desktop update…</span>
+            <span className="update-banner-title">Looking for an update…</span>
             <span className="update-banner-sub t-secondary">
-              Desktop v{compatibility?.currentVersion} is below native
-              compatibility floor v{compatibility?.compatibilityFloor}.
+              This app (v{compatibility?.currentVersion}) is too old for your server.
             </span>
           </>
         ) : errored ? (
@@ -488,9 +535,11 @@ export function UpdateBanner({
               Update v{update?.version} available
             </span>
             <span className="update-banner-sub t-secondary">
-              {compatibility != null
-                ? `Install this signed update to meet native compatibility floor v${compatibility.compatibilityFloor}.`
-                : "A new version of YAWF Stream is ready to install."}
+              {waiting
+                ? "It installs itself once nothing is playing, downloading or being hosted."
+                : compatibility != null
+                  ? `This app (v${compatibility.currentVersion}) is too old for your server. Install the update to carry on.`
+                  : "A new version of YAWF Stream is ready to install."}
             </span>
           </>
         )}
@@ -519,10 +568,11 @@ export function UpdateBanner({
               type="button"
               className="btn btn-prominent update-banner-install"
               onClick={() => {
-                if (update != null) void beginInstall(update, compatibility, "manual");
+                if (endWaitRef.current != null) endWaitRef.current("go");
+                else if (update != null) void beginInstall(update, compatibility, "manual");
               }}
             >
-              Install
+              {waiting ? "Install now" : "Install"}
             </button>
           )
         )}
@@ -535,6 +585,7 @@ export function UpdateBanner({
               // Remember this version so the weekly poll won't re-surface it, and
               // free the poll to look for a later one.
               dismissedVersionRef.current = update?.version ?? null;
+              endWaitRef.current?.("stop");
               pendingRef.current = false;
               setUpdate(null);
             }}

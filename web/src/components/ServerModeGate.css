@@ -89,6 +89,12 @@
   font: inherit;
 }
 
+/* This screen is dark in every theme; the light theme's hint colour is not
+   readable on it. */
+.server-gate-field input::placeholder {
+  color: rgba(248, 250, 252, 0.62);
+}
+
 .server-gate-field input:focus-visible {
   outline: 2px solid var(--focus-ring-color);
   outline-offset: 2px;
@@ -101,6 +107,7 @@
   border-radius: calc(8px * var(--radius-scale));
   background: #e5f0ff;
   color: #08111f;
+  font-size: 1rem;
   font-weight: 700;
   cursor: pointer;
 }
@@ -132,4 +139,23 @@
   word-break: break-all;
   color: rgba(248, 250, 252, 0.54);
   font-size: 0.78rem;
+}
+
+/* The brief Connecting check that runs on every reload follows the saved
+   theme, so a signed-in Daylight user does not see the dark sign-in look
+   flash before the app appears. Sign-in and setup keep the dark design. */
+.server-gate.is-themed {
+  background: var(--bg-1);
+  color: var(--text-primary);
+}
+.server-gate.is-themed .server-gate-card {
+  border-color: var(--glass-border);
+  background: var(--bg-2);
+  box-shadow: none;
+}
+.server-gate.is-themed .server-gate-copy {
+  color: var(--text-secondary);
+}
+.server-gate.is-themed .server-gate-meta {
+  color: var(--text-tertiary);
 }

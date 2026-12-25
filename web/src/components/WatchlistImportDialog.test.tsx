@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { MediaPreview, MediaType } from "../models/media";
 import { IMDbCSVSyncService } from "../services/sync/IMDbCSVSyncService";
 
@@ -12,6 +12,8 @@ const importToWatchlist =
 const createWatchlistFolder = vi.fn();
 const assignWatchlistFolder = vi.fn();
 const importPerformance = vi.hoisted(() => ({ parseCalls: 0 }));
+/** Stands in for the app's own saving; null leaves the real download in place. */
+const app = vi.hoisted(() => ({ save: null as null | ReturnType<typeof vi.fn> }));
 let serverMode = false;
 let tmdb: { search: typeof search } | null = { search };
 
@@ -37,6 +39,16 @@ vi.mock("../lib/serverApi", () => ({
 vi.mock("../storage", () => ({
   getStore: () => ({ createWatchlistFolder, assignWatchlistFolder }),
 }));
+vi.mock("./useSaveFile", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./useSaveFile")>();
+  return {
+    ...actual,
+    useSaveFile: () => {
+      const real = actual.useSaveFile();
+      return app.save ? [app.save, null] : real;
+    },
+  };
+});
 vi.mock("./useModalA11y", () => ({ useModalA11y: () => ({ current: null }) }));
 vi.mock("./Icon", () => ({ Icon: ({ name }: { name: string }) => <i data-icon={name} /> }));
 
@@ -49,6 +61,7 @@ function preview(id: string, over: Partial<MediaPreview> = {}): MediaPreview {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  app.save = null;
   serverMode = false;
   tmdb = { search };
   createWatchlistFolder.mockResolvedValue({ id: "folder-imdb", name: "IMDb import" });
@@ -172,6 +185,25 @@ describe("WatchlistImportDialog", () => {
         revokeObjectURL: { configurable: true, value: originalRevokeObjectURL },
       });
     }
+  });
+
+  it("says where the file went only when an app saved it itself", async () => {
+    const save = vi.fn().mockResolvedValueOnce("saved").mockResolvedValueOnce("in Downloads");
+    app.save = save;
+    render(<WatchlistImportDialog onClose={() => {}} watchlist={[preview("tt0133093")]} />);
+    const status = screen.getByRole("status");
+    const button = screen.getByRole("button", { name: "Export for IMDb" });
+
+    await act(async () => fireEvent.click(button));
+    expect(save).toHaveBeenLastCalledWith(
+      expect.stringContaining("tt0133093"),
+      "yawf-stream-watchlist.csv",
+      "text/csv",
+    );
+    expect(status).toBeEmptyDOMElement();
+
+    await act(async () => fireEvent.click(button));
+    expect(status).toHaveTextContent("Saved to your Downloads folder.");
   });
 
   it("hides Export for IMDb when the watchlist is empty", () => {

@@ -17,6 +17,7 @@ const desktopQueue = vi.hoisted(() => ({
     pause: vi.fn(async () => {}),
     resume: vi.fn(async () => {}),
     forceStop: vi.fn(async () => {}),
+    deleteCompletedFile: vi.fn(async () => {}),
   },
 }));
 const downloadsFfmpegAvailable = vi.hoisted(() => vi.fn(async () => true));
@@ -136,6 +137,48 @@ describe("Downloads desktop queue progress", () => {
     await waitFor(() => {
       expect(revealInFileManager).toHaveBeenCalledWith("/Downloads/Movie.mkv");
     });
+  });
+
+  it("asks before deleting a file or a part-finished download", async () => {
+    tauriState.on = true;
+    tauriState.desktop = true;
+    desktopQueue.records = [
+      record({ jobId: "done", title: "Done", status: "completed", destPath: "/m/done.mkv" }),
+      record({ jobId: "half", title: "Half", status: "downloading", bytesDone: 5, bytesTotal: 10 }),
+    ];
+    render(<Downloads />);
+
+    const remove = await screen.findByRole("button", { name: "Delete downloaded file for Done" });
+    fireEvent.click(remove);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(desktopQueue.manager.deleteCompletedFile).not.toHaveBeenCalled();
+    fireEvent.click(remove);
+    fireEvent.click(screen.getByRole("button", { name: "Delete file" }));
+    await waitFor(() =>
+      expect(desktopQueue.manager.deleteCompletedFile).toHaveBeenCalledWith("done"),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop Half and delete partial file" }));
+    expect(desktopQueue.manager.forceStop).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Stop and delete" }));
+    await waitFor(() => expect(desktopQueue.manager.forceStop).toHaveBeenCalledWith("half"));
+  });
+
+  it("shows speed and time left only while downloading", async () => {
+    tauriState.on = true;
+    tauriState.desktop = true;
+    desktopQueue.manager.speedFor.mockReturnValue(5_000_000 as never);
+    const half = { bytesDone: 5_000_000, bytesTotal: 10_000_000 };
+    desktopQueue.records = [
+      record({ jobId: "live", title: "Live", status: "downloading", ...half }),
+      record({ jobId: "gone", title: "Gone", status: "canceled", ...half }),
+      record({ jobId: "rest", title: "Rest", status: "paused", ...half }),
+    ];
+    render(<Downloads />);
+    await screen.findByText("Live");
+    expect(screen.getAllByText(/\/s|left$/)).toHaveLength(1);
+    desktopQueue.manager.speedFor.mockReturnValue(undefined);
   });
 
   it("renders the known source denominator as a determinate progress bar", async () => {
