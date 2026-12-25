@@ -102,6 +102,7 @@ describe("Downloads honest desktop gate", () => {
     tauriState.on = true;
     render(<Downloads />);
     expect(screen.getByText("Open the desktop app to download")).toBeInTheDocument();
+    expect(screen.queryByText(/browser/i)).not.toBeInTheDocument();
     expect(downloadsFfmpegAvailable).not.toHaveBeenCalled();
   });
 });
@@ -137,6 +138,24 @@ describe("Downloads desktop queue progress", () => {
     await waitFor(() => {
       expect(revealInFileManager).toHaveBeenCalledWith("/Downloads/Movie.mkv");
     });
+  });
+
+  it("says why a file can't be shown in its folder", async () => {
+    tauriState.on = true;
+    tauriState.desktop = true;
+    desktopQueue.records = [
+      record({ jobId: "gone", title: "Gone", status: "completed", destPath: "/m/gone.mkv" }),
+    ];
+    revealInFileManager.mockRejectedValueOnce("The file is no longer in that folder.");
+    render(<Downloads />);
+    const reveal = await screen.findByRole("button", { name: "Reveal Gone in folder" });
+    fireEvent.click(reveal);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not show the file. The file is no longer in that folder.",
+    );
+    // It goes away once it works.
+    fireEvent.click(reveal);
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 
   it("asks before deleting a file or a part-finished download", async () => {

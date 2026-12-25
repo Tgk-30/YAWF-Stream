@@ -52,6 +52,10 @@
   color: var(--accent);
   background: rgba(var(--accent-rgb), 0.1);
 }
+/* Inside the button: on Discover a rail cuts off what reaches past its edge. */
+.rail-see-all:focus-visible {
+  outline-offset: -2px;
+}
 .rail-see-all-arrow {
   margin-left: calc(1px * var(--density-scale));
   font-size: 0.9375rem;

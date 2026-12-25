@@ -13,12 +13,14 @@ import { MediaCard } from "../components/MediaCard";
 import { VirtualMediaGrid } from "../components/MediaGrid";
 import { Rail } from "../components/Rail";
 import { EmptyState } from "../components/EmptyState";
+import { useIsKidProfile } from "../lib/ServerSessionContext";
 import { Icon } from "../components/Icon";
 import { getStore } from "../storage";
 import { MediaPreview as MediaPreviewNS } from "../models/media";
 import type { LibraryEntryRecord, LibraryFolderRecord } from "../storage/models";
 import type { MediaPreview } from "../models/media";
 import { isServerMode } from "../lib/serverMode";
+import { useQuietRetry, useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import { listRequested } from "../lib/serverApi";
 import { useWatchedIds } from "../data/useWatchedIds";
 import "../components/Select.css";
@@ -28,6 +30,7 @@ import "./LibraryScreens.css";
 const ALL = "__all__";
 
 export function Library() {
+  const isKid = useIsKidProfile();
   const { watchlist, openDetail, openBrowse, navigate, settings } = useAppStore();
   const [folders, setFolders] = useState<LibraryFolderRecord[]>([]);
   const [entries, setEntries] = useState<LibraryEntryRecord[]>([]);
@@ -63,6 +66,7 @@ export function Library() {
     setEntries(favEntries);
   }, []);
 
+  const [loadAttempt, setLoadAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -80,10 +84,17 @@ export function Library() {
     return () => {
       cancelled = true;
     };
-  }, [load]);
+  }, [load, loadAttempt]);
+
+  const loadAgain = () => {
+    setLoading(true);
+    setLoadAttempt((n) => n + 1);
+  };
+  useRetryWhenServerReturns(error != null, loadAgain);
 
   // The shared "Requested" rail surfaces APPROVED titles to the whole household.
   // Server Mode only; failures degrade silently to a hidden (empty) rail.
+  const [round, missed] = useQuietRetry();
   useEffect(() => {
     if (!isServerMode()) return;
     let cancelled = false;
@@ -92,23 +103,29 @@ export function Library() {
         const { items } = await listRequested();
         if (!cancelled) setRequested(items.map((r) => r.preview));
       } catch {
-        if (!cancelled) setRequested([]);
+        if (!cancelled) {
+          setRequested([]);
+          missed();
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [round, missed]);
 
   // ── folder writes ──────────────────────────────────────────────────────────
-  async function runWrite(fn: () => Promise<void>) {
+  /** False when it failed: the field you typed in then stays open. */
+  async function runWrite(fn: () => Promise<void>): Promise<boolean> {
     setBusy(true);
     try {
       await fn();
       await load();
       setError(null);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -117,10 +134,11 @@ export function Library() {
   async function createFolder() {
     const name = newName.trim();
     if (name.length === 0) return;
-    await runWrite(async () => {
+    const made = await runWrite(async () => {
       const folder = await getStore().createFolder(name, "favorites", null);
       setSelectedFolder(folder.id);
     });
+    if (!made) return;
     setNewName("");
     setCreating(false);
   }
@@ -130,13 +148,14 @@ export function Library() {
     if (renamingId == null || name.length === 0) return;
     const folder = folders.find((f) => f.id === renamingId);
     if (folder == null) return;
-    await runWrite(async () => {
+    const renamed = await runWrite(async () => {
       await getStore().saveFolder({
         ...folder,
         name,
         updatedAt: new Date().toISOString(),
       });
     });
+    if (!renamed) return;
     setRenamingId(null);
     setRenameName("");
   }
@@ -379,8 +398,17 @@ export function Library() {
         <EmptyState
           icon="library"
           title="Couldn't load your library"
-          subtitle="Something went wrong reading your saved titles from this device. Try reopening the app."
+          subtitle={
+            isServerMode()
+              ? "Your saved titles are kept on the server, and it did not answer. Check that it is running, then try again."
+              : "Something went wrong reading your saved titles from this device."
+          }
           note={error}
+          actions={
+            <button type="button" className="btn btn-prominent" onClick={loadAgain}>
+              Try again
+            </button>
+          }
         />
       ) : showingEmptyFolder ? (
         <EmptyState
@@ -417,9 +445,12 @@ export function Library() {
               >
                 Browse trending
               </button>
-              <button type="button" className="btn" onClick={() => navigate("search")}>
-                Search catalog
-              </button>
+              {/* Search is off on a kids profile. */}
+              {!isKid && (
+                <button type="button" className="btn" onClick={() => navigate("search")}>
+                  Search catalog
+                </button>
+              )}
             </>
           }
         />

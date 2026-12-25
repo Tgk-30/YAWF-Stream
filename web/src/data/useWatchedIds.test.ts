@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { WatchHistoryRecord } from "../storage/models";
 import { useDetailWatchedState, useWatchedIds } from "./useWatchedIds";
 
@@ -118,5 +118,19 @@ describe("useDetailWatchedState", () => {
 
     await waitFor(() => expect(result.current).toEqual({ episodeIds: new Set<string>(), movieWatched: false, records: [] }));
     expect(result.current.episodeIds.size).toBe(0);
+  });
+
+  it("marks watched titles and episodes again when the server is back", async () => {
+    const watched = [record({ id: "e1", mediaId: "m-1", episodeId: "s1e1", completed: true })];
+    listHistory.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(watched);
+    listHistoryForMedia.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(watched);
+    const ids = renderHook(() => useWatchedIds());
+    const detail = renderHook(() => useDetailWatchedState("m-1", "series"));
+    await act(async () => {});
+    expect(ids.result.current.size).toBe(0);
+
+    act(() => void window.dispatchEvent(new Event("yawf:server-returned")));
+    await waitFor(() => expect(ids.result.current.has("m-1")).toBe(true));
+    await waitFor(() => expect(detail.result.current.episodeIds.has("s1e1")).toBe(true));
   });
 });

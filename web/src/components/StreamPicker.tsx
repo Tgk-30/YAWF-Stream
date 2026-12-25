@@ -98,9 +98,14 @@ interface StreamPickerProps {
   onPlay: (stream: StreamInfo, source: TorrentResult) => void;
   /** Why a source the app opened by itself (the next episode) did not start. */
   openError?: string | null;
+  /** The same, when nothing failed: the provider doesn't say what is ready. */
+  openNote?: string | null;
   /** Opens Settings on the section that fixes the panel the user is looking at. */
   onOpenSettings?: (section: SettingsSection) => void;
+  /** Offered when a release could not be started. */
   onCheckProvider?: () => void;
+  /** Searches again after the search itself failed. */
+  onRetry?: () => void;
   /** "S2 E5" when a series episode is selected - shown in the header so the
    *  user can see WHY the list is episode-scoped. Null for movies. */
   episodeLabel?: string | null;
@@ -121,8 +126,10 @@ export function StreamPicker({
   resolveStream,
   onPlay,
   openError = null,
+  openNote = null,
   onOpenSettings,
   onCheckProvider,
+  onRetry,
   episodeLabel = null,
   episodeContext = null,
   runtimeMinutes = null,
@@ -305,7 +312,7 @@ export function StreamPicker({
               {!state.hasDebrid
                 ? `${state.rows.length} source${state.rows.length === 1 ? "" : "s"} total`
                 : cacheCheckUnavailable
-                  ? `Cache check unavailable · ${state.rows.length} total`
+                  ? `${state.rows.length} total`
                   : `${cachedCount} instant · ${state.rows.length} total`}
               {visibleRows.length < rows.length ? ` · ${visibleRows.length} shown` : ""}
             </span>
@@ -358,25 +365,22 @@ export function StreamPicker({
 
       {(resolveError ?? openError) && (
         <ErrorNote as="div" className="streams-error">
-          {resolveError ?? openError}
+          <span>{resolveError ?? openError}</span>
+          {state.hasDebrid && onCheckProvider && (
+            <button type="button" className="btn" onClick={onCheckProvider}>
+              Check provider
+            </button>
+          )}
         </ErrorNote>
       )}
 
       {question}
 
       {cacheCheckUnavailable && (
-        <div className="streams-cache-warning" role="status">
-          <Icon name="info" size={16} />
-          <span>
-            Your provider did not return cache status. The releases are still
-            available, but instant availability could not be verified.
-          </span>
-          {onCheckProvider && (
-            <button type="button" className="btn" onClick={onCheckProvider}>
-              Check provider
-            </button>
-          )}
-        </div>
+        // Nothing is wrong: Real-Debrid no longer tells this to anybody.
+        <p className="streams-cache-note t-secondary" role="status">
+          {openNote ?? "Your provider doesn't say which releases are ready. One that isn't takes longer to start."}
+        </p>
       )}
 
       <StreamBody
@@ -406,6 +410,7 @@ export function StreamPicker({
         }}
         onShowMore={() => setVisibleCount((count) => count + 20)}
         onOpenSettings={onOpenSettings}
+        onRetry={onRetry}
         episodeLabel={episodeLabel}
         episodeContext={episodeContext}
       />
@@ -428,6 +433,7 @@ function StreamBody({
   onClearChips,
   onShowMore,
   onOpenSettings,
+  onRetry,
   episodeLabel = null,
   episodeContext = null,
 }: {
@@ -446,6 +452,7 @@ function StreamBody({
   onShowMore: () => void;
   /** Opens Settings on the section that fixes the panel the user is looking at. */
   onOpenSettings?: (section: SettingsSection) => void;
+  onRetry?: () => void;
   episodeLabel?: string | null;
   episodeContext?: { season: number; episode: number } | null;
 }) {
@@ -474,7 +481,9 @@ function StreamBody({
       <div className="streams-empty glass-rest">
         <p className="streams-empty-title">Streaming is off in Offline mode</p>
         <p className="t-secondary streams-empty-sub">
-          Titles you've downloaded still play from Downloads.
+          {isDesktopTauri()
+            ? "Titles you've downloaded still play from Downloads."
+            : "You can turn it off in Settings, under Privacy."}
         </p>
         {onOpenSettings && (
           <div className="streams-empty-actions">
@@ -521,6 +530,11 @@ function StreamBody({
       <div className="streams-empty glass-rest">
         <p className="streams-empty-title">Couldn't search streams</p>
         <p className="t-secondary streams-empty-sub">{state.error}</p>
+        {onRetry != null && (
+          <button type="button" className="btn" onClick={onRetry}>
+            Try again
+          </button>
+        )}
       </div>
     );
   }
@@ -560,6 +574,7 @@ function StreamBody({
     const noPlaybackBackend = !state.hasDebrid && !directTorrentAvailable;
     // The same site can be asked twice (built in, and added by hand).
     const failedSources = [...new Set(state.sourceErrors.map((e) => e.indexer))];
+    const canRetry = !noPlaybackBackend && failedSources.length > 0 && onRetry != null;
 
     return (
       <div className="streams-empty glass-rest">
@@ -606,6 +621,12 @@ function StreamBody({
               Run guided setup
             </button>
           )}
+          {canRetry && (
+            <button type="button" className="btn btn-prominent" onClick={onRetry}>
+              <Icon name="refresh" size={15} />
+              Try again
+            </button>
+          )}
           {chipsEmpty && (
             <button type="button" className="btn" onClick={onClearChips}>
               Clear filters
@@ -619,7 +640,7 @@ function StreamBody({
           {onOpenSettings && (
             <button
               type="button"
-              className={cachedOnlyEmpty || noPlaybackBackend ? "btn" : "btn btn-prominent"}
+              className={cachedOnlyEmpty || noPlaybackBackend || canRetry ? "btn" : "btn btn-prominent"}
               onClick={() => onOpenSettings(noPlaybackBackend ? "debrid" : "sources")}
             >
               <Icon name="settings" size={15} />

@@ -29,6 +29,7 @@ import { VirtualMediaGrid } from "../components/MediaGrid";
 import { EmptyState } from "../components/EmptyState";
 import { Icon } from "../components/Icon";
 import { useModalA11y } from "../components/useModalA11y";
+import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import "./Browse.css";
 
 // The advanced filter panel is code-split out of the Browse chunk; it only
@@ -97,6 +98,7 @@ function BrowseInner({
 }: BrowseInnerProps) {
   const { services, settings, detailItem } = useAppStore();
   const state = useBrowse(services.tmdb, ctx);
+  useRetryWhenServerReturns(state.error != null, state.retry);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   // The nested filter dialog owns keyboard focus and Escape while it is open.
   // A Detail overlay can also stack over Browse (open a title from a "See all"
@@ -200,7 +202,19 @@ function BrowseInner({
           </button>
         </header>
 
-        {state.source === "fixtures" && ctx.kind === "genre" && (
+        {state.error != null && (
+          <div className="browse-fixture-note is-failed t-secondary" role="status">
+            <p>
+              This list could not be loaded: {state.error}
+              {state.items.length > 0 && " Showing sample titles instead."}
+            </p>
+            <button type="button" className="btn btn-sm" onClick={state.retry}>
+              Try again
+            </button>
+          </div>
+        )}
+
+        {state.error == null && state.source === "fixtures" && ctx.kind === "genre" && (
           <p className="browse-fixture-note t-secondary">
             Showing sample titles - genre filtering needs a TMDB key (Settings →
             API keys).
@@ -251,7 +265,7 @@ function BrowseInner({
 
         {state.loading ? (
           <BrowseSkeleton />
-        ) : state.items.length === 0 ? (
+        ) : state.items.length === 0 ? state.error == null && (
           <EmptyState
             icon="search"
             title="Nothing here"

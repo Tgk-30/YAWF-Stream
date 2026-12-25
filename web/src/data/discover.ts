@@ -9,7 +9,7 @@
 // IMPORTANT: imports the ported service/models READ-ONLY. Nothing under
 // services/ or models/ is modified.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { MediaPreview } from "../models/media";
 import { MediaPreview as MediaPreviewNS } from "../models/media";
 import { TMDBService } from "../services/metadata/TMDBService";
@@ -110,7 +110,7 @@ export function loadFixtureDiscover(): DiscoverData {
 }
 
 const OFFLINE_DISCOVER_MSG =
-  "You are offline. Connect to browse new titles. Your downloaded titles still play from Downloads.";
+  "Offline mode is on, so there are no new titles. You can turn it off in Settings, under Privacy.";
 
 /** True when a Discover fetch failed BECAUSE the privacy gate blocked it (or the
  *  app is simply in Offline mode) - as opposed to a bad key or a real outage. */
@@ -136,7 +136,9 @@ function offlineDiscoverState(): DiscoverState {
  * live failure (bad key, offline) also falls back to fixtures so the UI never
  * dead-ends during this design phase.
  */
-export function useDiscover(tmdb: TMDBService | null): DiscoverState {
+export function useDiscover(tmdb: TMDBService | null): DiscoverState & { retry: () => void } {
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const [state, setState] = useState<DiscoverState>({
     data: null,
     loading: true,
@@ -276,7 +278,7 @@ export function useDiscover(tmdb: TMDBService | null): DiscoverState {
     return () => {
       cancelled = true;
     };
-  }, [tmdb]);
+  }, [tmdb, attempt]);
 
-  return state.data ? state : { ...state, data: state.data ?? EMPTY };
+  return { ...state, data: state.data ?? EMPTY, retry };
 }

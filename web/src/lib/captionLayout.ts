@@ -18,6 +18,11 @@ export interface CaptionLayoutInput {
   fontScale: number;
   zoom: number;
   text: string;
+  /**
+   * Chromium has no `lineAlign`. It puts the point `line` percent down the cue
+   * box at `line` percent of the video, so the box hangs below its anchor.
+   */
+  ignoresLineAlign?: boolean;
 }
 
 export interface CaptionLayout {
@@ -116,8 +121,11 @@ export function captionLayout(input: CaptionLayoutInput): CaptionLayout | null {
       anchor = below;
     }
   }
+  const box = input.ignoresLineAlign ? Math.min(height, video.height / 2) : 0;
+  const offset = anchor - video.top - (end ? box : 0);
+  const span = video.height - box;
   return {
-    line: clamp((anchor - video.top) / video.height * 100, 0, 100),
+    line: clamp(offset / span * 100, 0, 100),
     lineAlign: end ? "end" : "start",
     position: clamp((visible.left + visible.width / 2 - video.left) / video.width * 100, 0, 100),
     size: clamp(width / video.width * 100, 0, 100),

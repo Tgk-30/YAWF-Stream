@@ -25,13 +25,10 @@
   max-width: 360px;
 }
 .empty-state-note {
-  margin-top: var(--sp-sm);
-  cursor: default;
-  color: var(--accent);
-  border-color: rgba(var(--accent-rgb), 0.4);
-}
-.empty-state-note:hover {
-  background: rgba(var(--accent-rgb), 0.1);
+  margin: 0;
+  max-width: 360px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
 }
 .empty-state-actions {
   display: flex;

@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from "react";
 import { getStore } from "../storage";
+import { useQuietRetry } from "../lib/useRetryWhenServerReturns";
 import { computeWatchStats, type WatchStats } from "./watchStats";
 
 export function useWatchStats(
@@ -16,6 +17,7 @@ export function useWatchStats(
   deps: readonly unknown[] = [],
 ): WatchStats | null {
   const [stats, setStats] = useState<WatchStats | null>(null);
+  const [round, missed] = useQuietRetry();
 
   useEffect(() => {
     if (!enabled) {
@@ -33,7 +35,10 @@ export function useWatchStats(
         ]);
         if (!cancelled) setStats(computeWatchStats(records, events));
       } catch {
-        if (!cancelled) setStats(null);
+        if (!cancelled) {
+          setStats(null);
+          missed();
+        }
       }
     })();
     return () => {
@@ -42,7 +47,7 @@ export function useWatchStats(
     // Spread the caller's stable deps so identity changes (not just length) drive
     // a refresh. Their count is fixed per call site.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, ...deps]);
+  }, [enabled, round, ...deps]);
 
   return stats;
 }

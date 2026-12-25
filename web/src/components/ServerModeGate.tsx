@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "re
 import {
   configuredServerURL,
   configuredServerURLSource,
-  desktopLocalModeURL,
+  appLocalModeURL,
   saveServerURL,
 } from "../lib/serverMode";
 import {
@@ -342,8 +342,12 @@ export function ServerModeGate({ children }: { children: ReactNode }) {
           if (!cancelled) setState({ kind: "cloudflare-access", baseURL });
           return;
         }
-        const message = error instanceof Error ? error.message : "Cannot reach server.";
-        recordDiagnostic("network", "server.bootstrap_failed", "error", message);
+        recordDiagnostic("network", "server.bootstrap_failed", "error", String(error));
+        // The browser's own words for a server that is away are "Failed to fetch".
+        const message =
+          error instanceof Error && !(error instanceof TypeError)
+            ? error.message
+            : "The server could not be reached.";
         setState({ kind: "error", baseURL, message });
       });
     return () => {
@@ -529,7 +533,7 @@ export function ServerModeGate({ children }: { children: ReactNode }) {
 
 /** How this device can leave the server for Local Mode, when it can. */
 function wayBackToLocalMode(): (() => void) | undefined {
-  const appPages = desktopLocalModeURL();
+  const appPages = appLocalModeURL();
   if (appPages != null) return () => window.location.assign(appPages);
   if (configuredServerURLSource() !== "saved") return undefined;
   return () => {
@@ -705,6 +709,8 @@ function AuthForm({
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               autoComplete={includeDisplayName ? "new-password" : "current-password"}
+              // Few accounts have a code; without this the key only moves there.
+              enterKeyHint={includeDisplayName ? undefined : "go"}
               required
               minLength={includeDisplayName ? 8 : 1}
             />

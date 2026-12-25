@@ -320,6 +320,18 @@ describe("real transcoder source probe", () => {
     });
   });
 
+  it("reads the language of the first subtitle track, the one the stream carries", async () => {
+    await expect(completeProbe({ streams: [
+      { codec_type: "video", height: 480 },
+      { codec_type: "subtitle", tags: { language: "eng", title: "English" } },
+      { codec_type: "subtitle", tags: { language: "fre" } },
+    ] })).resolves.toMatchObject({ subtitle: true, subtitleLanguage: "eng" });
+    await expect(completeProbe({ streams: [{ codec_type: "subtitle" }] }))
+      .resolves.toMatchObject({ subtitle: true, subtitleLanguage: null });
+    await expect(completeProbe({ streams: [{ codec_type: "video" }] }))
+      .resolves.toMatchObject({ subtitle: false, subtitleLanguage: null });
+  });
+
   it.each([
     ["missing", undefined],
     ["invalid", "unknown"],

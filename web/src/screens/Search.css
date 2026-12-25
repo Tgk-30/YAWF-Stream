@@ -85,7 +85,7 @@
 }
 
 .search-catalog-notice.is-error {
-  border-color: color-mix(in srgb, var(--danger) 58%, transparent);
+  border-color: rgba(var(--danger-rgb), 0.58);
 }
 
 .search-catalog-notice strong {

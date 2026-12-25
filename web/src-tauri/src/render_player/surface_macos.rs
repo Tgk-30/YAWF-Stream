@@ -35,13 +35,14 @@ use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, M
 use objc2_app_kit::{
     NSColor, NSView, NSWindow, NSWindowDidEnterFullScreenNotification,
     NSWindowDidExitFullScreenNotification, NSWindowOrderingMode, NSWindowStyleMask,
-    NSWindowWillCloseNotification, NSWindowWillEnterFullScreenNotification,
-    NSWindowWillExitFullScreenNotification,
+    NSWindowTitleVisibility, NSWindowWillCloseNotification,
+    NSWindowWillEnterFullScreenNotification, NSWindowWillExitFullScreenNotification,
 };
 use objc2_core_foundation::CFTimeInterval;
 use objc2_core_video::CVTimeStamp;
 use objc2_foundation::{
     ns_string, NSNotification, NSNotificationCenter, NSNumber, NSObject, NSPoint, NSRect, NSSize,
+    NSString,
 };
 use objc2_open_gl::{
     CGLChoosePixelFormat, CGLContextObj, CGLCreateContext, CGLError, CGLGetCurrentContext,
@@ -238,10 +239,6 @@ fn effective_contents_scale(
     } else {
         safe_backing_scale
     }
-}
-
-fn render_update_has_frame(flags: u64) -> bool {
-    flags & u64::from(libmpv2_sys::mpv_render_update_flag_MPV_RENDER_UPDATE_FRAME) != 0
 }
 
 fn should_queue_callback_redraw(
@@ -702,6 +699,49 @@ impl SurfaceState {
     }
 }
 
+/// The page reads this to keep the player's top buttons clear of the window's
+/// own buttons. The film fills the whole window, title bar included, so only
+/// the native side knows how tall that strip is on this macOS version.
+fn film_title_bar_script(height: f64) -> String {
+    let height = if height.is_finite() {
+        height.clamp(0.0, 100.0).round()
+    } else {
+        0.0
+    };
+    format!("document.documentElement.style.setProperty('--film-title-bar','{height}px')")
+}
+
+/// While a film plays it fills the window, including the strip under the title
+/// bar. macOS paints that strip grey once the page behind it has been scrolled,
+/// which hid the top of the picture. A clear title bar shows all of it. AppKit
+/// owns the window during fullscreen, so a change that falls in that time waits
+/// for the next reconciliation after fullscreen ends.
+fn set_film_title_bar_on_main(surface: &SurfaceState, film: bool) {
+    if surface.window_ptr == 0 || surface.webview_ptr == 0 {
+        return;
+    }
+    let window: &NSWindow = unsafe { &*(surface.window_ptr as *const NSWindow) };
+    if window.titlebarAppearsTransparent() == film
+        || !window_property_mutation_allowed_on_main(surface, window)
+    {
+        return;
+    }
+    let height = if film {
+        window.frame().size.height - window.contentLayoutRect().size.height
+    } else {
+        0.0
+    };
+    window.setTitlebarAppearsTransparent(film);
+    window.setTitleVisibility(if film {
+        NSWindowTitleVisibility::Hidden
+    } else {
+        NSWindowTitleVisibility::Visible
+    });
+    let webview: &WKWebView = unsafe { &*(surface.webview_ptr as *const WKWebView) };
+    let script = NSString::from_str(&film_title_bar_script(height));
+    unsafe { webview.evaluateJavaScript_completionHandler(&script, None) };
+}
+
 fn claim_webview_transparency(surface: &SurfaceState) -> bool {
     !surface.webview_transparent.swap(true, Ordering::AcqRel)
 }
@@ -716,6 +756,7 @@ fn make_webview_transparent_on_main(surface: &SurfaceState) -> bool {
     }
     let webview: &WKWebView = unsafe { &*(surface.webview_ptr as *const WKWebView) };
     set_webview_opaque(webview, false);
+    set_film_title_bar_on_main(surface, true);
     rp_log(&format!(
         "RPGEO event=webview-opacity engine=native-mpv opaque=false window=0x{:x}",
         surface.window_ptr
@@ -729,6 +770,7 @@ fn restore_webview_opacity_on_main(surface: &SurfaceState, reason: &str) -> bool
     }
     let webview: &WKWebView = unsafe { &*(surface.webview_ptr as *const WKWebView) };
     set_webview_opaque(webview, true);
+    set_film_title_bar_on_main(surface, false);
     rp_log(&format!(
         "RPGEO event=webview-opacity engine=native-mpv opaque=true reason={reason} window=0x{:x}",
         surface.window_ptr
@@ -1139,66 +1181,69 @@ define_class!(
                 return;
             }
 
-            let forced = ivars.callback.force_render.swap(false, Ordering::AcqRel);
+            ivars.callback.force_render.store(false, Ordering::Release);
             let had_update = ivars.callback.update_pending.swap(false, Ordering::AcqRel);
-            let mut should_render = forced;
             if had_update {
                 if let Some(sr) = render_slot.as_ref() {
-                    should_render |= render_update_has_frame(sr.update());
+                    sr.update();
                 }
             }
 
-            if should_render {
-                // CALayer bounds are points; contentsScale maps them to the
-                // backing store's capped pixels. GL_VIEWPORT is mutable drawing
-                // state, not framebuffer-size metadata, so never feed it back as
-                // the drawable size after mpv has changed it.
-                let bounds = self.bounds();
-                let scale = self.contentsScale();
-                let w = safe_render_dimension(bounds.size.width * scale);
-                let h = safe_render_dimension(bounds.size.height * scale);
-                let fbo = gl_get_int(GL_FRAMEBUFFER_BINDING);
-                let previous_w = ivars
+            // Paint every time, also when mpv has no new frame: it repeats the
+            // current one. Whatever is in the drawable after this call goes on
+            // screen, and after a change of size Core Animation can ask twice
+            // and hand over an empty one the second time. Skipping that call
+            // turned a paused film black.
+            //
+            // CALayer bounds are points; contentsScale maps them to the
+            // backing store's capped pixels. GL_VIEWPORT is mutable drawing
+            // state, not framebuffer-size metadata, so never feed it back as
+            // the drawable size after mpv has changed it.
+            let bounds = self.bounds();
+            let scale = self.contentsScale();
+            let w = safe_render_dimension(bounds.size.width * scale);
+            let h = safe_render_dimension(bounds.size.height * scale);
+            let fbo = gl_get_int(GL_FRAMEBUFFER_BINDING);
+            let previous_w = ivars
+                .surface
+                .last_draw_width
+                .swap(i64::from(w), Ordering::AcqRel);
+            let previous_h = ivars
+                .surface
+                .last_draw_height
+                .swap(i64::from(h), Ordering::AcqRel);
+            let first_draw = !ivars
+                .surface
+                .first_draw_logged
+                .swap(true, Ordering::AcqRel);
+            if first_draw && rp_debug_enabled() {
+                let cached = ivars
                     .surface
-                    .last_draw_width
-                    .swap(i64::from(w), Ordering::AcqRel);
-                let previous_h = ivars
-                    .surface
-                    .last_draw_height
-                    .swap(i64::from(h), Ordering::AcqRel);
-                let first_draw = !ivars
-                    .surface
-                    .first_draw_logged
-                    .swap(true, Ordering::AcqRel);
-                if first_draw && rp_debug_enabled() {
-                    let cached = ivars
-                        .surface
-                        .last_main_geometry
-                        .lock()
-                        .map(|v| v.clone())
-                        .unwrap_or_default();
-                    let frame = self.frame();
-                    let (dwidth, dheight) = ivars.surface.dimension_text();
-                    rp_log(&format!(
-                        "RPGEO event=first-draw engine=native-mpv {cached} draw.layer.frame={} draw.layer.bounds={} draw.contentsScale={scale:.3} mpv_target_px={w}x{h} fbo={fbo} dwidth={dwidth} dheight={dheight} correction_check=queued",
-                        rect_text(frame),
-                        rect_text(bounds),
-                    ));
-                }
-                // AppKit can resize the fullscreen content hierarchy after the
-                // first frame. Re-arm the main-thread check whenever the target
-                // handed to mpv changes. Transition draws coalesce into one check.
-                if first_draw
-                    || previous_w != i64::from(w)
-                    || previous_h != i64::from(h)
-                {
-                    queue_geometry_check(ivars.surface.clone(), first_draw);
-                }
-                gl_set_viewport(w, h);
-                if let Some(sr) = render_slot.as_ref() {
-                    if let Err(e) = sr.render(fbo, w, h, true) {
-                        rp_log(&format!("VideoLayer.draw: render failed: {e}"));
-                    }
+                    .last_main_geometry
+                    .lock()
+                    .map(|v| v.clone())
+                    .unwrap_or_default();
+                let frame = self.frame();
+                let (dwidth, dheight) = ivars.surface.dimension_text();
+                rp_log(&format!(
+                    "RPGEO event=first-draw engine=native-mpv {cached} draw.layer.frame={} draw.layer.bounds={} draw.contentsScale={scale:.3} mpv_target_px={w}x{h} fbo={fbo} dwidth={dwidth} dheight={dheight} correction_check=queued",
+                    rect_text(frame),
+                    rect_text(bounds),
+                ));
+            }
+            // AppKit can resize the fullscreen content hierarchy after the
+            // first frame. Re-arm the main-thread check whenever the target
+            // handed to mpv changes. Transition draws coalesce into one check.
+            if first_draw
+                || previous_w != i64::from(w)
+                || previous_h != i64::from(h)
+            {
+                queue_geometry_check(ivars.surface.clone(), first_draw);
+            }
+            gl_set_viewport(w, h);
+            if let Some(sr) = render_slot.as_ref() {
+                if let Err(e) = sr.render(fbo, w, h, true) {
+                    rp_log(&format!("VideoLayer.draw: render failed: {e}"));
                 }
             }
             drop(render_slot);
@@ -2259,6 +2304,10 @@ fn reconcile_window_wrap_on_main(surface: &Arc<SurfaceState>) {
         if in_fullscreen_or_transition_on_main(surface, window) {
             return;
         }
+        // Catches a film that was opened while the window was in fullscreen.
+        if surface.webview_transparent.load(Ordering::Acquire) {
+            set_film_title_bar_on_main(surface, true);
+        }
         let restore_pending = surface.wrap_restore_pending.load(Ordering::Acquire);
         if restore_pending {
             clear_window_aspect_on_main(surface, "playback-ended");
@@ -3001,14 +3050,25 @@ fn setup_on_main(
 mod tests {
     use super::{
         capped_render_target_dimensions, claim_webview_opacity_restore, claim_webview_transparency,
-        first_wrap_size, fullscreen_blocks_window_mutation, layer_context_action,
-        render_context_matches_creation, render_update_has_frame, resume_wrap_decision,
+        film_title_bar_script, first_wrap_size, fullscreen_blocks_window_mutation,
+        layer_context_action, render_context_matches_creation, resume_wrap_decision,
         should_queue_callback_redraw, should_requeue_after_draw, wrap_postcondition_decision,
         CallbackLifecycle, LayerContextAction, RenderCallbackState, ResumeWrapDecision,
         SurfaceState, WrapPostconditionDecision,
     };
     use objc2_foundation::NSSize;
     use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+
+    #[test]
+    fn film_title_bar_height_reaches_the_page_as_whole_pixels() {
+        assert!(film_title_bar_script(32.0).ends_with("'--film-title-bar','32px')"));
+        assert!(film_title_bar_script(27.6).ends_with("'28px')"));
+        // Nothing the window reports may push the player's buttons off screen.
+        for odd in [-5.0, f64::NAN, f64::INFINITY] {
+            assert!(film_title_bar_script(odd).ends_with("'0px')"));
+        }
+        assert!(film_title_bar_script(4000.0).ends_with("'100px')"));
+    }
 
     #[test]
     fn render_target_pixel_budget_preserves_window_aspect() {
@@ -3039,12 +3099,7 @@ mod tests {
     }
 
     #[test]
-    fn render_update_flags_and_update_redraws_are_coalesced() {
-        assert!(!render_update_has_frame(0));
-        let frame = u64::from(libmpv2_sys::mpv_render_update_flag_MPV_RENDER_UPDATE_FRAME);
-        assert!(render_update_has_frame(frame));
-        assert!(render_update_has_frame(frame | 0x80));
-
+    fn update_redraws_are_coalesced() {
         assert!(should_queue_callback_redraw(
             CallbackLifecycle::Live,
             true,

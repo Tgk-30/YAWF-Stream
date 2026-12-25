@@ -457,9 +457,11 @@ interface BrowseState {
   canLoadMore: boolean;
   /** Append the next page (no-op when none remain or already loading). */
   loadMore: () => void;
+  /** Load the list again after it failed. */
+  retry: () => void;
 }
 
-const EMPTY_STATE: Omit<BrowseState, "loadMore"> = {
+const EMPTY_STATE: Omit<BrowseState, "loadMore" | "retry"> = {
   items: [],
   loading: true,
   loadingMore: false,
@@ -481,13 +483,15 @@ export function useBrowse(
   service: TMDBService | null,
   ctx: BrowseContext,
 ): BrowseState {
-  const [state, setState] = useState<Omit<BrowseState, "loadMore">>(EMPTY_STATE);
+  const [state, setState] = useState<Omit<BrowseState, "loadMore" | "retry">>(EMPTY_STATE);
   // A stable identity for the context so the effect re-runs only on a real
   // change (the slideover builds a fresh object each Apply).
   const ctxKey = useMemo(() => JSON.stringify(ctx), [ctx]);
   const serverMode = isServerMode();
   // Guard against a stale async append after the context changed.
   const runIdRef = useRef(0);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   // Load page 1 whenever the context changes.
   useEffect(() => {
@@ -545,7 +549,7 @@ export function useBrowse(
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctxKey, service, serverMode]);
+  }, [ctxKey, service, serverMode, attempt]);
 
   const loadMore = useCallback(() => {
     setState((prev) => {
@@ -597,5 +601,5 @@ export function useBrowse(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctxKey, service, serverMode]);
 
-  return { ...state, loadMore };
+  return { ...state, loadMore, retry };
 }

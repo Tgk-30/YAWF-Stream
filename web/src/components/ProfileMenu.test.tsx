@@ -5,7 +5,7 @@
 // marked selected. (Upload/name are exercised implicitly by the popover open.)
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PRESET_AVATARS } from "./AvatarPresets";
 import { readFileSync } from "node:fs";
@@ -82,6 +82,18 @@ describe("ProfileMenu preset avatars", () => {
     expect(container.querySelector("img")).toBeNull();
     fireEvent.click(button);
     expect(screen.getByRole("button", { name: "Add photo" })).toBeTruthy();
+  });
+
+  it("offers no photo upload in the Android TV app, which has no file picker", () => {
+    window.YawfAndroidTV = { play: vi.fn(), stop: vi.fn() };
+    try {
+      render(<ProfileMenu />);
+      fireEvent.click(screen.getByRole("button", { name: "Your profile" }));
+      expect(screen.queryByRole("button", { name: "Add photo" })).toBeNull();
+      expect(screen.getByRole("button", { name: PRESET_AVATARS[0].label })).toBeInTheDocument();
+    } finally {
+      delete window.YawfAndroidTV;
+    }
   });
 
   it("renders all 8 presets in the popover", async () => {
@@ -207,6 +219,51 @@ describe("ProfileMenu preset avatars", () => {
     await user.click(screen.getByRole("button", { name: "Library" }));
     expect(goTo).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog", { name: "Profile" })).toBeNull();
+  });
+
+  it("closes when the TV remote or Tab key steps out to the page behind", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <ProfileMenu onSwitchProfile={() => {}} showSwitch />
+        <button type="button">A card behind</button>
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "Your profile" }));
+    const menu = screen.getByRole("dialog", { name: "Profile" });
+    act(() => screen.getByRole("button", { name: "Switch profile" }).focus());
+    expect(menu).toBeInTheDocument();
+    // The cards' remove buttons sit at 7 and must not show through it.
+    expect(menu.closest(".profile-menu")).toHaveClass("is-open");
+    expect(profileMenuCss).toMatch(/\.profile-menu\.is-open\s*\{\s*z-index:\s*9;/);
+
+    act(() => screen.getByRole("button", { name: "A card behind" }).focus());
+    expect(menu).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "A card behind" })).toHaveFocus();
+  });
+
+  it("keeps the TV remote inside the open menu, and frees the page when it closes", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/tv");
+    try {
+      render(
+        <main>
+          <div data-testid="search" {...{ inert: "" }} />
+          <ProfileMenu onSwitchProfile={() => {}} showSwitch />
+          <div data-testid="page" />
+        </main>,
+      );
+      const page = screen.getByTestId("page");
+      await user.click(screen.getByRole("button", { name: "Your profile" }));
+      expect(page).toHaveAttribute("inert");
+      expect(screen.getByRole("dialog", { name: "Profile" }).closest("[inert]")).toBeNull();
+      await user.keyboard("{Escape}");
+      expect(page).not.toHaveAttribute("inert");
+      // Someone else's inert part stays as it was.
+      expect(screen.getByTestId("search")).toHaveAttribute("inert");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("supports opening switch mode when requested", async () => {

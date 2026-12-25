@@ -460,8 +460,10 @@ check(
     /--app-content-safe-top-consumed:\s*var\(--native-safe-area-top\);/.test(phoneAppContentRule) &&
     /margin-top:\s*var\(--app-content-safe-top-consumed\);/.test(phoneAppContentRule) &&
     /padding-top:\s*calc\(var\(--safe-area-top\)\s*-\s*var\(--app-content-safe-top-consumed\)\);/.test(phoneAppContentRule) &&
-    /scroll-padding-top:\s*calc\(var\(--safe-area-top\)\s*-\s*var\(--app-content-safe-top-consumed\)\);/.test(phoneAppContentRule),
-  "GlobalSearch.css must preserve the local phone sticky gap inside the already-inset app scrollport, while absolute fine-pointer tablet search keeps its consumed-inset correction.",
+    /scroll-padding-top:\s*calc\(var\(--safe-area-top\)\s*-\s*var\(--app-content-safe-top-consumed\)\);/.test(phoneAppContentRule) &&
+    // A plain block lets that margin move the page down and slide it under the clock.
+    /display:\s*flow-root;/.test(ruleBlock(phoneAppCss, ".app")),
+  "GlobalSearch.css must preserve the local phone sticky gap inside the already-inset app scrollport, while absolute fine-pointer tablet search keeps its consumed-inset correction. App.css must keep the phone .app a flow-root.",
 );
 
 check(
@@ -840,14 +842,34 @@ check(
     /height:\s*calc\(100vh - var\(--app-content-safe-top-consumed\)\);/.test(phoneAppContentRule) &&
     !/100dvh/.test(phoneAppContentRule) &&
     /height:\s*calc\(100dvh - var\(--app-content-safe-top-consumed\)\);/.test(phoneDynamicAppContentRule) &&
-    // Two webview surfaces and the native pause surface each retain a fallback.
-    (playerPauseCss.match(/max-height:\s*calc\(\s*100vh[\s\S]{0,360}max-height:\s*calc\(\s*100dvh/g)?.length ?? 0) === 3 &&
-    (playerInfoCss.match(/max-height:\s*calc\(100vh[\s\S]{0,240}max-height:\s*calc\(100dvh/g)?.length ?? 0) === 2 &&
+    // Two webview surfaces, the native pause surface and the details window.
+    (playerPauseCss.match(/max-height:\s*calc\(\s*var\(--screen-height\)/g)?.length ?? 0) === 3 &&
+    (playerInfoCss.match(/max-height:\s*calc\(var\(--screen-height\)/g)?.length ?? 0) === 1 &&
     /\.nav-rail-more-scrim\s*\{[\s\S]{0,320}height:\s*100vh;\s*height:\s*100dvh;/.test(navCss) &&
     mobileMoreSheetRule.includes("max-height: min(") &&
     mobileMoreSheetRule.includes("calc(100vh") &&
     !/max-height:[^;]*100dvh/.test(mobileMoreSheetRule),
-  "App boot and mobile scrollport, paused/player information surfaces, and the mobile More menu must declare 100vh before 100dvh for Android WebView 91.",
+  "App boot, the mobile scrollport and the mobile More menu must declare 100vh before 100dvh for Android WebView 91; the paused and player information surfaces take --screen-height.",
+);
+
+// WebView 91 accepts an unknown unit next to var() and only notices when it
+// works out the value. By then the 100vh fallback above it is gone, and the
+// rule falls back to no limit at all.
+const lostHeightLimits = readdirSync(join(root, "web/src"), { recursive: true })
+  .filter((file) => String(file).endsWith(".css"))
+  .filter((file) => {
+    let css = read(join("web/src", String(file))).replace(/\/\*[\s\S]*?\*\//g, "");
+    for (let at = css.indexOf("@supports (height: 100dvh)"); at >= 0; at = css.indexOf("@supports (height: 100dvh)")) {
+      let end = css.indexOf("{", at) + 1;
+      for (let depth = 1; depth > 0 && end < css.length; end += 1) depth += { "{": 1, "}": -1 }[css[end]] ?? 0;
+      css = css.slice(0, at) + css.slice(end);
+    }
+    return [...css.matchAll(/:\s*([^;{}]*\ddvh[^;{}]*);/g)].some(([, value]) => value.includes("var("));
+  });
+check(
+  "no rule mixes dvh with a token outside @supports",
+  lostHeightLimits.length === 0,
+  `Use var(--screen-height) or @supports (height: 100dvh) in ${lostHeightLimits.join(", ")}.`,
 );
 
 check(
@@ -884,16 +906,9 @@ check(
 );
 
 check(
-  "hero remains visible when window animations are suspended",
-  /:root\[data-suspended\][\s\S]*:root\[data-unfocused\][\s\S]*\.hero-backdrop-layer[\s\S]*animation:\s*none\s*!important[\s\S]*opacity:\s*1\s*!important/.test(heroCss) &&
-    /:root\[data-input-idle\][\s\S]*\.hero-content[\s\S]*animation:\s*none\s*!important[\s\S]*opacity:\s*1\s*!important/.test(heroCss),
-  "HeroSpotlight.css must settle animated hero layers into a visible state when the window is suspended, unfocused, or idle.",
-);
-
-check(
-  "interactive overlays cannot freeze on an invisible entrance frame",
-  /:root\[data-suspended\]\s*:is\([\s\S]*\.detail[\s\S]*\.player-backdrop[\s\S]*:root\[data-unfocused\]\s*:is\([\s\S]*animation:\s*none\s*!important/.test(themeCss),
-  "theme.css must settle Detail, Browse, and player/dialog entrances while global animation work is parked.",
+  "interactive overlays and the hero cannot freeze on an invisible entrance frame",
+  /:root:is\(\[data-suspended\], \[data-unfocused\], \[data-input-idle\]\) :is\([^)]*\.hero-backdrop-layer[^)]*\.hero-content[\s\S]*:root:is\(\[data-suspended\], \[data-unfocused\]\) :is\([^)]*\.detail,[^)]*\.player-backdrop[\s\S]*animation-duration:\s*1ms\s*!important;\s*animation-delay:\s*-1s\s*!important/.test(themeCss),
+  "theme.css must finish entrances at once while the window is hidden, unfocused, or idle, without removing them.",
 );
 
 check(

@@ -36,11 +36,13 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useControlKeys } from "../lib/playerKeys";
 import { openInExternalPlayer } from "../lib/tauri";
+import { useAppStore } from "../store/AppStore";
 import { externalPlayerError } from "./player/externalPlayerError";
 import {
   findPreferredLanguageMatch,
   normalizeLanguagePreference,
 } from "../lib/languagePreference";
+import { FIRST_SUBTITLE, isFirstSubtitle } from "../lib/firstSubtitle";
 import {
   audioTrackLabel,
   readableAudioLanguageLabel,
@@ -88,6 +90,8 @@ interface PlaybackHandoffState {
   muted: boolean;
   playbackRate: number;
   audioPreference?: { id: string | null; language: string | null } | null;
+  /** The subtitle choice of this playback: a language or name, "no" for Off. */
+  subtitlePreference?: string;
 }
 
 interface NativeRecoverySnapshot {
@@ -256,6 +260,13 @@ const MPV_CONFIG: MpvConfig = {
 };
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3] as const;
+/** What mpv gets, and the name for it on screen. */
+const VIDEO_ASPECTS: Array<[string, string]> = [
+  ["-1", "Auto"],
+  ["1.777778", "16:9"],
+  ["1.333333", "4:3"],
+  ["2.333333", "21:9"],
+];
 /** No reserved margin - the video fills edge-to-edge and centers; the control
  *  bar overlays it on a gradient scrim (like every modern streaming player). */
 const VIDEO_MARGIN_BOTTOM = 0;
@@ -271,6 +282,8 @@ const VIDEO_MARGIN_BOTTOM = 0;
  *  timer is re-armed whenever demuxer data is still flowing, so this only ever
  *  fires for genuinely dead streams. */
 const FIRST_FRAME_WATCHDOG_MS = 25_000;
+/** How long a jump may take before the player says that it is loading. */
+const JUMP_NOTICE_MS = 500;
 /** The native event stream may run at display cadence. The seek UI does not
  * need that precision, and keeping it at 5Hz leaves the rest of the chrome
  * completely out of the playback hot path. */
@@ -339,28 +352,60 @@ function findPreferredTrack(
     ?? findPreferredLanguageMatch(preference, tracks, (track) => track.title);
 }
 
-/** A human label for a track: its title, else language, else "Track N". */
-function trackLabel(t: Track, index: number): string {
-  if (t.type === "audio") {
-    const title = audioTrackLabel(t.title, t.lang, "");
-    const rawLanguage = t.lang?.trim() ?? "";
-    const language = readableAudioLanguageLabel(rawLanguage) ??
-      (isUndeterminedLanguage(rawLanguage) ? "" : rawLanguage.toUpperCase());
-    const bits = [title, language].filter(
-      (value, position, values) =>
-        value.length > 0 &&
-        values.findIndex((candidate) => candidate.toLowerCase() === value.toLowerCase()) === position,
-    );
-    if (bits.length === 0) bits.push(`Track ${index + 1}`);
-    const suffix = t.codec ? ` · ${t.codec}` : "";
-    return bits.join(" · ") + suffix;
+/** The name of a track as people know it: title and language, else "Track N". */
+function trackName(t: Track, index: number): string {
+  const title = audioTrackLabel(t.title, t.lang, "");
+  const rawLanguage = t.lang?.trim() ?? "";
+  const language = readableAudioLanguageLabel(rawLanguage) ??
+    (isUndeterminedLanguage(rawLanguage) ? "" : rawLanguage.toUpperCase());
+  const bits = [title, language].filter(
+    (value, position, values) =>
+      value.length > 0 &&
+      values.findIndex((candidate) => candidate.toLowerCase() === value.toLowerCase()) === position,
+  );
+  return bits.length > 0 ? bits.join(" · ") : `Track ${index + 1}`;
+}
+
+/** A sound track is named with its format, which matters for some speakers. */
+function audioLabel(t: Track, index: number): string {
+  return t.codec ? `${trackName(t, index)} · ${t.codec}` : trackName(t, index);
+}
+
+/** Subtitles need no format ("subrip" says nothing to most people), only a
+ * number when two of them would have the same name. */
+function subtitleLabel(tracks: readonly Track[], index: number): string {
+  const names = tracks.map(trackName);
+  const name = names[index]!;
+  const twins = names.filter((other) => other === name).length;
+  return twins > 1 ? `${name} · ${names.slice(0, index + 1).filter((other) => other === name).length}` : name;
+}
+
+/** The chosen subtitle for the player that takes over. It knows the file's first
+ * track only by its common name, the others by language or title. */
+function subtitleHandoff(tracks: readonly Track[], id: string): { subtitlePreference?: string } {
+  if (id === "no") return { subtitlePreference: "no" };
+  const track = tracks.find((candidate) => String(candidate.id) === id);
+  if (track == null) return {};
+  const name = track === tracks[0] && !track.external
+    ? FIRST_SUBTITLE
+    : track.lang?.trim() || track.title.trim();
+  return name ? { subtitlePreference: name } : {};
+}
+
+/** What to remember for a subtitle. Its number means nothing on another device
+ * or in another file, so its language is kept when that finds it. */
+function subtitleToRemember(tracks: readonly Track[], id: string): string {
+  const track = tracks.find((candidate) => String(candidate.id) === id);
+  return track?.lang && findPreferredTrack(track.lang, tracks) === track ? track.lang : id;
+}
+
+/** The chosen track by the name its menu shows, for people who listen. */
+function chosenTrack(tracks: readonly Track[], id: string): string {
+  const index = tracks.findIndex((track) => String(track.id) === id);
+  if (index >= 0) {
+    return tracks[index]!.type === "sub" ? subtitleLabel(tracks, index) : trackName(tracks[index]!, index);
   }
-  const bits: string[] = [];
-  if (t.title) bits.push(t.title);
-  if (t.lang) bits.push(t.lang.toUpperCase());
-  if (bits.length === 0) bits.push(`Track ${index + 1}`);
-  const suffix = t.codec ? ` · ${t.codec}` : "";
-  return bits.join(" · ") + suffix;
+  return id === "no" ? "off" : id === "auto" ? "automatic" : id || "not known yet";
 }
 
 function parseChapters(raw: unknown): Chapter[] {
@@ -375,7 +420,7 @@ function parseChapters(raw: unknown): Chapter[] {
 
 function parseAudioDevices(raw: unknown): AudioDevice[] {
   if (!Array.isArray(raw)) return [];
-  return raw.flatMap((value) => {
+  const devices = raw.flatMap((value) => {
     if (value == null || typeof value !== "object") return [];
     const row = value as Record<string, unknown>;
     if (typeof row.name !== "string" || row.name.length === 0) return [];
@@ -387,6 +432,13 @@ function parseAudioDevices(raw: unknown): AudioDevice[] {
           : row.name,
     }];
   });
+  // mpv has an entry per sound system for each device, and "auto" is what the
+  // menu calls System default.
+  const system = (device: AudioDevice) => device.name.split("/")[0];
+  return devices.filter((device, i) =>
+    device.name !== "auto" &&
+    !devices.slice(0, i).some((other) =>
+      other.description === device.description && system(other) !== system(device)));
 }
 
 /** An open menu or details panel keeps the keys of its own controls. Escape
@@ -646,8 +698,38 @@ export function EmbeddedPlayer({
   const [subPosition, setSubPosition] = useState(
     () => savedPrefs?.subtitlePosition ?? 90,
   );
+  // Where the subtitle line stands: the chosen place, but above the time bar
+  // while that shows, so a line you paused to read is not crossed by it.
+  const lineRef = useRef<{ wanted: number; aboveBar: boolean; sent: number | null }>({
+    wanted: subPosition,
+    aboveBar: true,
+    sent: null,
+  });
+  const bottomBarRef = useRef<HTMLDivElement | null>(null);
+  const placeLine = useCallback(async (atStart = false) => {
+    const line = lineRef.current;
+    if (line.sent == null && !atStart) return;
+    const bar = line.aboveBar
+      ? bottomBarRef.current?.querySelector(".embed-scrub")?.getBoundingClientRect()
+      : null;
+    const lowest = bar != null && bar.height > 0
+      ? Math.floor((bar.top / window.innerHeight) * 100)
+      : 100;
+    const place = Math.max(0, Math.min(line.wanted, lowest));
+    if (place === line.sent && !atStart) return;
+    line.sent = place;
+    await setProperty("sub-pos", place);
+  }, []);
   const [audioDelay, setAudioDelay] = useState(0);
-  const [subScale, setSubScale] = useState(1);
+  // One size for every player: the one of Settings and of the subtitle panel.
+  const { settings, updateSettings } = useAppStore();
+  const subScale = settings.subtitleFontScale;
+  const subScaleRef = useRef(subScale);
+  useEffect(() => {
+    if (subScaleRef.current === subScale) return;
+    subScaleRef.current = subScale;
+    void setProperty("sub-scale", subScale).catch(() => {});
+  }, [subScale]);
   const [videoZoom, setVideoZoom] = useState(0);
   const [videoPanX, setVideoPanX] = useState(0);
   const [videoPanY, setVideoPanY] = useState(0);
@@ -718,6 +800,8 @@ export function EmbeddedPlayer({
   const ownedPausedRef = useRef(sourceSwitchState?.paused ?? false);
   const clockWasResetRef = useRef(false);
   const pendingSeekRef = useRef<number | null>(null);
+  // A jump to a part that is still on its way. Short ones never show it.
+  const [jumping, setJumping] = useState(false);
   const recoveryProgressRef = useRef<PlaybackRecoveryProgress | null>(null);
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
@@ -872,6 +956,7 @@ export function EmbeddedPlayer({
     ...(/^\d+$/.test(activeAidRef.current)
       ? { audioPreference: { id: activeAidRef.current, language: audioTracksRef.current.find((track) => String(track.id) === activeAidRef.current)?.lang ?? null } }
       : {}),
+    ...subtitleHandoff(subTracksRef.current, activeSidRef.current),
   });
 
   useEffect(() => {
@@ -896,6 +981,10 @@ export function EmbeddedPlayer({
 
   const volumeIsSilent = muted || volume === 0;
   const subTracks = useMemo(() => tracks.filter((t) => t.type === "sub"), [tracks]);
+  const subTracksRef = useRef(subTracks);
+  subTracksRef.current = subTracks;
+  const activeSidRef = useRef(activeSid);
+  activeSidRef.current = activeSid;
   const activeSubtitleUrl = useMemo(
     () =>
       subTracks.find((track) => String(track.id) === activeSid)?.sourceUrl ??
@@ -1086,6 +1175,8 @@ export function EmbeddedPlayer({
     let watchdog: number | undefined;
     let retryTimer: number | undefined;
     let trackRefreshTimer: number | undefined;
+    let jumpingTimer: number | undefined;
+    setJumping(false);
     firstFrameRef.current = false; // new file: show the initial spinner again
     startedRef.current = false;
     lastReportRef.current = 0;
@@ -1260,6 +1351,15 @@ export function EmbeddedPlayer({
                   // A decoder reset is not a seek. Keep the owned timeline until
                   // an actual seek or a return to that timeline confirms it.
                   if (verifiedProgress && !seeking && ev.data < previousPosition - 0.25) clockWasResetRef.current = true;
+                  // When the connection breaks, mpv skips the missing part and
+                  // stands at the very end by itself. That is not a place
+                  // anyone reached: keep the real one, so the film is neither
+                  // finished nor marked watched.
+                  const wasAt = pendingSeekRef.current ?? previousPosition;
+                  if (firstFrameRef.current && durRef.current > 0 && ev.data >= durRef.current - 1 && ev.data > wasAt + 5) {
+                    posRef.current = wasAt;
+                    break;
+                  }
                   if (clockWasResetRef.current && !seeking && ev.data < previousPosition - 0.25) {
                     recoveryProgress.reset();
                     decoderProofPositionRef.current = Number.NaN;
@@ -1367,6 +1467,11 @@ export function EmbeddedPlayer({
                 watchdogPositionRef.current = Number.NaN;
                 recoveryProgress.reset();
                 if (rendererSeekingRef.current) clockWasResetRef.current = false;
+                window.clearTimeout(jumpingTimer);
+                if (!rendererSeekingRef.current) setJumping(false);
+                else if (firstFrameRef.current) {
+                  jumpingTimer = window.setTimeout(() => setJumping(true), JUMP_NOTICE_MS);
+                }
                 if (!rendererSeekingRef.current) {
                   cacheFrontierRef.current = posRef.current;
                 }
@@ -1595,8 +1700,24 @@ export function EmbeddedPlayer({
           restoredSubPosition <= 100
         ) {
           setSubPosition(restoredSubPosition);
-          await setProperty("sub-pos", restoredSubPosition);
+          lineRef.current.wanted = restoredSubPosition;
         }
+        // Before the first picture, or a line of the subtitles that were switched
+        // off would flash up.
+        const chosenSubtitle = sourceSwitchStateRef.current?.subtitlePreference ??
+          (configuredPreferences?.rememberPerTitleTrackChoices === false
+            ? null
+            : savedPrefs?.preferredSubId);
+        if (
+          chosenSubtitle
+            ? chosenSubtitle === "no"
+            : configuredPreferences?.defaultSubtitleBehavior === "off" ||
+              configuredPreferences?.defaultSubtitleLanguage === ""
+        ) {
+          await setProperty("sid", "no");
+        }
+        await placeLine(true);
+        await setProperty("sub-scale", subScaleRef.current);
         // A backend switch overrides saved defaults only after the native source
         // has loaded. This preserves the viewer's in-session controls rather
         // than resetting them while returning from optimized HLS.
@@ -1661,6 +1782,7 @@ export function EmbeddedPlayer({
       window.clearTimeout(watchdog);
       window.clearTimeout(retryTimer);
       window.clearTimeout(trackRefreshTimer);
+      window.clearTimeout(jumpingTimer);
       unlisten?.();
       void destroy().catch(() => {});
       if (scrobbleContext != null) {
@@ -1687,12 +1809,12 @@ export function EmbeddedPlayer({
       preferredAudioId: activeAid,
       preferredAudioLang:
         audioTracks.find((t) => String(t.id) === activeAid)?.lang ?? null,
-      preferredSubId: activeSid,
+      preferredSubId: subtitleToRemember(subTracks, activeSid),
       playbackSpeed: speed,
       subtitleDelay: subDelay,
       subtitlePosition: subPosition,
     };
-  }, [activeAid, activeSid, speed, subDelay, subPosition, audioTracks]);
+  }, [activeAid, activeSid, speed, subDelay, subPosition, audioTracks, subTracks]);
 
   // ── Auto-hide controls + cursor while playing (kept up while a menu is open)
   const nudgeControls = useCallback(() => {
@@ -1853,8 +1975,11 @@ export function EmbeddedPlayer({
       }
     }
 
-    if (!restoredSubtitleRef.current) {
-      const rememberedSubtitle = perTitlePrefs?.preferredSubId;
+    // The native player drops a choice sent before it exists.
+    if (!restoredSubtitleRef.current && nativeReadyUrl === url) {
+      // A choice made in the player before this one outranks the saved one.
+      const rememberedSubtitle = sourceSwitchStateRef.current?.subtitlePreference ??
+        perTitlePrefs?.preferredSubId;
       const defaultBehavior = playerPreferences?.defaultSubtitleBehavior;
       const defaultLanguage = playerPreferences?.defaultSubtitleLanguage;
       if (rememberedSubtitle === "no") {
@@ -1874,7 +1999,8 @@ export function EmbeddedPlayer({
             ? subTracks.find((track) => String(track.id) === rememberedSubtitle) ?? null
             : null;
           const rememberedByLanguage = findPreferredTrack(rememberedSubtitle, subTracks);
-          const rememberedMatch = rememberedById ?? rememberedByLanguage;
+          const rememberedMatch = rememberedById ?? rememberedByLanguage ??
+            (isFirstSubtitle(rememberedSubtitle ?? "") ? subTracks[0] : null);
           if (rememberedMatch != null) {
             selectSub(String(rememberedMatch.id));
           } else if (defaultBehavior === "off" || defaultLanguage === "") {
@@ -1892,6 +2018,8 @@ export function EmbeddedPlayer({
     playerPreferences,
     audioTracks,
     subTracks,
+    nativeReadyUrl,
+    url,
     selectAudio,
     selectSub,
   ]);
@@ -1909,14 +2037,19 @@ export function EmbeddedPlayer({
     setAudioDelay(d);
     void setProperty("audio-delay", d);
   }, []);
-  const applySubScale = useCallback((s: number) => {
-    setSubScale(s);
-    void setProperty("sub-scale", s);
-  }, []);
-  const applySubPosition = useCallback((position: number) => {
-    setSubPosition(position);
-    void setProperty("sub-pos", position);
-  }, []);
+  const controlsShown = controlsVisible || menu != null || detailsSection != null ||
+    fullscreenError != null || castSuspended;
+  // Playback settings shows the chosen place itself, as its slider moves it.
+  const lineAboveBar = controlsShown && menu !== "settings";
+  useEffect(() => {
+    const place = () => void placeLine().catch(() => {});
+    lineRef.current.wanted = subPosition;
+    lineRef.current.aboveBar = lineAboveBar;
+    place();
+    if (!lineAboveBar) return;
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [lineAboveBar, placeLine, subPosition]);
   const applyVideoZoom = useCallback((zoom: number) => {
     setVideoZoom(zoom);
     void setProperty("video-zoom", zoom);
@@ -2199,6 +2332,8 @@ export function EmbeddedPlayer({
           toggleMute();
           break;
         case "f":
+        case "F11":
+          e.preventDefault();
           toggleFullscreen();
           break;
         case "c":
@@ -2365,14 +2500,8 @@ export function EmbeddedPlayer({
   // app overlays that would otherwise become its fixed-position containing block.
   return createPortal(
     <div
-      className={`embed-player${castSuspended ? " is-casting" : ""}${
-        controlsVisible ||
-        menu != null ||
-        detailsSection != null ||
-        fullscreenError != null ||
-        castSuspended
-          ? " show-controls"
-          : ""
+      className={`embed-player${fullscreen ? " is-fullscreen" : ""}${castSuspended ? " is-casting" : ""}${
+        controlsShown ? " show-controls" : ""
       }`}
       onMouseMove={nudgeControls}
     >
@@ -2387,12 +2516,8 @@ export function EmbeddedPlayer({
       </span>
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         Playback speed {speed} times. Audio{" "}
-        {audioTracks.find((track) => String(track.id) === activeAid)?.title ??
-          audioTracks.find((track) => String(track.id) === activeAid)?.lang ??
-          (activeAid === "auto" ? "automatic" : activeAid)}. Subtitles{" "}
-        {subTracks.find((track) => String(track.id) === activeSid)?.title ??
-          subTracks.find((track) => String(track.id) === activeSid)?.lang ??
-          (activeSid === "no" ? "off" : activeSid)}. Subtitle delay{" "}
+        {chosenTrack(audioTracks, activeAid)}. Subtitles{" "}
+        {chosenTrack(subTracks, activeSid)}. Subtitle delay{" "}
         {subDelay.toFixed(1)} seconds.
       </span>
       {/* Transparent stage - the native mpv surface shows through. Clicking it
@@ -2405,7 +2530,7 @@ export function EmbeddedPlayer({
 
       {castSuspended && <CastPlaceholder />}
 
-      {buffering && !ended && !paused && !castSuspended && (
+      {((buffering && !paused) || jumping) && !ended && !castSuspended && (
         <div className="embed-spinner" aria-label="Buffering">
           <span />
         </div>
@@ -2501,7 +2626,7 @@ export function EmbeddedPlayer({
         )}
 
         {/* Bottom control bar */}
-        <div className="embed-bottom">
+        <div className="embed-bottom" ref={bottomBarRef}>
           <NativeScrubber
             ref={scrubberRef}
             duration={renderedLocalDuration}
@@ -2715,7 +2840,7 @@ export function EmbeddedPlayer({
                     setMenu(null);
                   }}
                 >
-                  {trackLabel(t, i)}
+                  {audioLabel(t, i)}
                   {on && <Icon name="check" size={14} />}
                 </button>
               );
@@ -2756,7 +2881,7 @@ export function EmbeddedPlayer({
                     setMenu(null);
                   }}
                 >
-                  {trackLabel(t, i)}
+                  {subtitleLabel(subTracks, i)}
                   {on && <Icon name="check" size={14} />}
                 </button>
               );
@@ -2875,7 +3000,7 @@ export function EmbeddedPlayer({
                     </button>
                   ))}
                 </div>
-                <small>Server Optimized reduces data use and switches to webview HLS after the manifest is ready.</small>
+                <small>Server Optimized reduces data use and needs server processing. Device Original keeps the source quality.</small>
                 {serverOptimizationPending && (
                   <p className="embed-menu-status" role="status">Preparing optimized playback while the current stream continues…</p>
                 )}
@@ -2887,11 +3012,11 @@ export function EmbeddedPlayer({
             <Slider
               label="Subtitle size"
               value={subScale}
-              min={0.5}
-              max={2}
-              step={0.05}
+              min={0.7}
+              max={1.8}
+              step={0.1}
               format={(v) => `${Math.round(v * 100)}%`}
-              onChange={applySubScale}
+              onChange={(size) => updateSettings({ ...settings, subtitleFontScale: size })}
             />
             <Slider
               label="Subtitle delay"
@@ -2909,7 +3034,7 @@ export function EmbeddedPlayer({
               max={100}
               step={1}
               format={(v) => `${Math.round(v)}%`}
-              onChange={applySubPosition}
+              onChange={setSubPosition}
             />
             <Slider
               label="Audio delay"
@@ -2951,16 +3076,11 @@ export function EmbeddedPlayer({
               <span className="embed-setting-head">
                 <span>Aspect ratio</span>
                 <span className="embed-setting-val">
-                  {videoAspect === "-1" ? "Auto" : videoAspect}
+                  {VIDEO_ASPECTS.find(([value]) => value === videoAspect)?.[1]}
                 </span>
               </span>
               <div className="embed-menu-choice-row">
-                {[
-                  ["-1", "Auto"],
-                  ["1.777778", "16:9"],
-                  ["1.333333", "4:3"],
-                  ["2.333333", "21:9"],
-                ].map(([value, label]) => (
+                {VIDEO_ASPECTS.map(([value, label]) => (
                   <button
                     type="button"
                     className={`chip${videoAspect === value ? " is-active" : ""}`}
@@ -3041,6 +3161,18 @@ export function EmbeddedPlayer({
         )}
         {captionsSearchOpen && (
           <CaptionsMenu
+            embedded={{
+              tracks: subTracks.flatMap((track, i) =>
+                // Downloaded ones have an entry of their own in the panel.
+                [...nativeSubtitleIdsRef.current.values()].includes(track.id)
+                  ? []
+                  : [{ id: String(track.id), label: subtitleLabel(subTracks, i) }],
+              ),
+              activeTrackId:
+                subtitleSearch.activeTrackId == null && activeSid !== "no" ? activeSid : null,
+              setActiveTrack: (id) => selectSub(id ?? "no"),
+            }}
+            sizeOnly
             subs={subtitleSearch}
             seedTitle={title}
             seedImdbId={imdbId}
@@ -3101,10 +3233,10 @@ function Popover({
 
   useEffect(() => {
     const trigger = returnFocusTarget?.isConnected === true ? returnFocusTarget : null;
-    const firstItem = menuRef.current?.querySelector<HTMLElement>(
-      ".embed-menu-item.is-active, .embed-menu-item",
-    );
-    firstItem?.focus();
+    // Start on the choice in use, so Enter changes nothing by accident.
+    const menu = menuRef.current;
+    (menu?.querySelector<HTMLElement>(".embed-menu-item.is-active") ??
+      menu?.querySelector<HTMLElement>(".embed-menu-item"))?.focus();
     return () => {
       if (trigger?.isConnected === true) trigger.focus({ preventScroll: true });
     };

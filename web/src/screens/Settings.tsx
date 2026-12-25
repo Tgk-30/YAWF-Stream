@@ -105,6 +105,11 @@ import {
 import { hashPassword } from "../lib/passwordHash";
 import type { StoredIndexerType } from "../storage/models";
 import { StickyNotice } from "./settings/StickyNotice";
+import {
+  keepUnsavedSettings,
+  unsavedSettingsOf,
+  type UnsavedSettings,
+} from "./settings/unsavedSettings";
 import { Icon } from "../components/Icon";
 import { AvatarPicker } from "../components/AvatarPicker";
 import {
@@ -126,10 +131,11 @@ import {
   isStandaloneDisplay,
 } from "../lib/platform";
 import { connectToServer } from "../lib/connectServer";
+import { LOST_SETTINGS_SAVED_EVENT } from "../lib/serverFetch";
 import {
   configuredServerURL,
   configuredServerURLSource,
-  desktopLocalModeURL,
+  appLocalModeURL,
   isServerMode,
   saveServerURL,
 } from "../lib/serverMode";
@@ -592,6 +598,15 @@ function freshPhysicalOrientationChange(
   return null;
 }
 
+/** The new stored settings, plus only the fields the user has edited in the draft. */
+function rebaseDraft(draft: AppSettings, base: AppSettings, next: AppSettings): AppSettings {
+  const keys = new Set([...Object.keys(base), ...Object.keys(draft)]) as Set<keyof AppSettings>;
+  const edits = [...keys].filter((key) => JSON.stringify(draft[key]) !== JSON.stringify(base[key]));
+  return edits.length === 0
+    ? next
+    : { ...next, ...Object.fromEntries(edits.map((key) => [key, draft[key]])) };
+}
+
 export function Settings() {
   const {
     settings,
@@ -625,6 +640,7 @@ export function Settings() {
   const [tab, setTab] = useState<Tab>(() =>
     (pendingSettingsSection == null ? null : tabForSection(pendingSettingsSection)) ??
     peekReloadNotice()?.tab ??
+    (unsavedSettingsOf(settingsProfileId)?.tab as Tab | undefined) ??
     (serverMode || settings.debridTokens.some((t) => t.apiToken.trim().length > 0)
       ? "appearance"
       : "install"),
@@ -639,12 +655,36 @@ export function Settings() {
   const [revealedTab, setRevealedTab] = useState<Tab | null>(null);
   const revealedTabRef = useRef<Tab | null>(null);
   // Edit a local draft; "Save" commits it through the store.
-  const [draft, setDraft] = useState<AppSettings>(settings);
+  const [draft, setDraft] = useState<AppSettings>(() => {
+    const kept = unsavedSettingsOf(settingsProfileId);
+    return kept == null ? settings : rebaseDraft(kept.draft, kept.base, settings);
+  });
   const [saved, setSaved] = useState(false);
+  /** The last save did not reach the store, so saving again has to stay possible
+   * although the draft and the screen agree. */
+  const [saveFailed, setSaveFailed] = useState(false);
+  const appearanceSave = useRef(0);
   const [providerStatusRevision, setProviderStatusRevision] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const settingsScreenRef = useRef<HTMLDivElement>(null);
+  const saveBarRef = useRef<HTMLDivElement>(null);
+  /** What was changed last. After saving with the keyboard or a remote the
+   *  highlight goes back there, not to whatever is next to the bar. */
+  const lastEdited = useRef<Element | null>(null);
+  /** What the Tab key or the remote reaches must not lie behind the bar. The
+   *  browser scrolls just far enough to show it, and that is behind the bar. */
+  const keepClearOfSaveBar = useCallback((target: Element | null) => {
+    const bar = saveBarRef.current;
+    if (bar == null || target == null || bar.contains(target)) return;
+    if (settingsScreenRef.current?.contains(target) !== true) return;
+    requestAnimationFrame(() => {
+      const [shown, covering] = [target.getBoundingClientRect(), bar.getBoundingClientRect()];
+      if (shown.bottom > covering.top && shown.top < covering.bottom) {
+        target.scrollIntoView({ block: "center" });
+      }
+    });
+  }, []);
   const categorySelectRef = useRef<HTMLSelectElement>(null);
 
   useEffect(() => {
@@ -872,8 +912,22 @@ export function Settings() {
     draftProfileGeneration.current += 1;
     setDraft(settings);
     setSaved(false);
+    setSaveFailed(false);
     setSaveError(null);
   }, [settingsProfileId, settings]);
+
+  // Some controls store their change at once, without this draft: the experience
+  // tier, the active profile's name and picture, and the command palette's
+  // styles. The draft has to follow them in every field that was not edited
+  // here. Otherwise Settings offers "Save changes" for a change that is already
+  // stored, and pressing it writes the old value back.
+  const draftBase = useRef(settings);
+  useLayoutEffect(() => {
+    const base = draftBase.current;
+    if (base === settings) return;
+    draftBase.current = settings;
+    setDraft((current) => rebaseDraft(current, base, settings));
+  }, [settings]);
 
   useEffect(() => {
     let mounted = true;
@@ -885,12 +939,29 @@ export function Settings() {
     };
   }, []);
 
+  // The store saves a lost change by itself once the server is back.
+  useEffect(() => {
+    if (!saveFailed) return;
+    const saved = () => {
+      setSaved(true);
+      setSaveFailed(false);
+      setSaveError(null);
+    };
+    window.addEventListener(LOST_SETTINGS_SAVED_EVENT, saved);
+    return () => window.removeEventListener(LOST_SETTINGS_SAVED_EVENT, saved);
+  }, [saveFailed]);
+
   function patch(next: Partial<AppSettings>) {
+    lastEdited.current = document.activeElement;
     setDraft((d) => ({ ...d, ...next }));
     setSaved(false);
   }
 
-  async function save() {
+  function returnToEdited() {
+    if (lastEdited.current instanceof HTMLElement) lastEdited.current.focus();
+  }
+
+  async function save(byKey = false) {
     const saveGeneration = draftProfileGeneration.current;
     setSaveError(null);
     try {
@@ -901,18 +972,26 @@ export function Settings() {
       // A -> B -> A switch accepting the first A's late result.
       if (draftProfileGeneration.current !== saveGeneration) return;
       if (result.ok) {
+        if (byKey) returnToEdited();
         setSaved(true);
+        setSaveFailed(false);
         setProviderStatusRevision((revision) => revision + 1);
         return;
       }
     } catch {
       if (draftProfileGeneration.current !== saveGeneration) return;
     }
-    // Don't claim a save that didn't happen (e.g. a keychain write failing
-    // closed on desktop). The in-memory value still applies for this session.
+    reportFailedSave();
+  }
+
+  /** Don't claim a save that didn't happen (a server that is away, or a keychain
+   * write failing closed on desktop). The in-memory value still applies for this
+   * session. */
+  function reportFailedSave() {
     setSaved(false);
+    setSaveFailed(true);
     setSaveError(
-      "Could not save to this device. Your changes apply for now, but will be lost when the app restarts.",
+      `Could not save to ${isServerMode() ? "the server" : "this device"}. Your changes apply for now, but will be lost if the app closes before they are saved.`,
     );
   }
 
@@ -923,8 +1002,21 @@ export function Settings() {
     // unsaved edits from other tabs (e.g. a half-typed API key or debrid token)
     // and wrongly clear the "unsaved changes" indicator on a mere theme nudge.
     setDraft((d) => ({ ...d, ...next }));
-    updateSettings({ ...settings, ...next });
-    setSaved(true);
+    const saveGeneration = draftProfileGeneration.current;
+    const sequence = ++appearanceSave.current;
+    void updateSettings({ ...settings, ...next }).then((result) => {
+      if (
+        draftProfileGeneration.current !== saveGeneration ||
+        appearanceSave.current !== sequence
+      ) return;
+      if (!result.ok) {
+        reportFailedSave();
+        return;
+      }
+      setSaved(true);
+      setSaveFailed(false);
+      setSaveError(null);
+    });
   }, [settings, updateSettings]);
 
   const modeTabs = visibleTabs({ serverMode, simpleMode, isKid });
@@ -986,16 +1078,29 @@ export function Settings() {
     () => JSON.stringify(draft) !== JSON.stringify(settings),
     [draft, settings],
   );
-  const saveLabel = hasUnsavedChanges ? "Save changes" : saved ? "Saved" : "Up to date";
-  // A failed durable write must not read as "Profile saved".
-  const saveNote = saveError
-    ? saveError
-    : hasUnsavedChanges
-      ? "Unsaved changes are local until you save this profile."
-      : "Profile saved · credentials protected";
+  const canSave = hasUnsavedChanges || saveFailed;
+  useEffect(() => {
+    if (canSave) keepClearOfSaveBar(document.activeElement);
+  }, [canSave, keepClearOfSaveBar]);
+  // Leaving Settings used to throw away what was not saved, without a word.
+  const leaving = useRef<UnsavedSettings | null>(null);
+  const changedOn = useRef({ draft, tab: unsavedSettingsOf(settingsProfileId)?.tab ?? tab });
+  useLayoutEffect(() => {
+    if (changedOn.current.draft !== draft) changedOn.current = { draft, tab };
+    leaving.current = hasUnsavedChanges
+      ? { profileId: settingsProfileId, base: settings, draft, tab: changedOn.current.tab }
+      : null;
+  });
+  useEffect(() => {
+    keepUnsavedSettings(null);
+    return () => keepUnsavedSettings(leaving.current);
+  }, []);
+  // The header keeps its place and only says how things are. The buttons are in
+  // the bar below, which stays in sight.
+  const status = canSave ? "Not saved yet" : saved ? "Saved" : "Up to date";
 
   return (
-    <div className="settings-screen" ref={settingsScreenRef}>
+    <div className="settings-screen" ref={settingsScreenRef} onFocus={(event) => keepClearOfSaveBar(event.target)}>
       <header className="settings-header settings-hero glass-raised glass-lit">
         <div className="settings-title-block">
           <h1 className="settings-h1">Settings</h1>
@@ -1005,24 +1110,23 @@ export function Settings() {
         </div>
 
         {tab !== "install" && (
-          <div className={`settings-footer${hasUnsavedChanges ? " is-dirty" : " is-clean"}`}>
+          <div className="settings-footer is-clean">
             <span className="settings-note t-secondary" aria-live="polite">
-              {saveNote}
+              {canSave ? "Save your changes with the bar below." : "Profile saved · credentials protected"}
             </span>
             <button
               type="button"
               className="btn btn-prominent"
-              onClick={save}
-              disabled={!hasUnsavedChanges}
-              aria-label={saveLabel}
-              title={saveLabel}
+              disabled
+              aria-label={status}
+              title={status}
             >
               <Icon
-                name={hasUnsavedChanges ? "save" : "check"}
+                name={canSave ? "save" : "check"}
                 size={16}
                 className="settings-save-icon"
               />
-              <span className="settings-save-label">{saveLabel}</span>
+              <span className="settings-save-label">{status}</span>
             </button>
           </div>
         )}
@@ -1109,6 +1213,32 @@ export function Settings() {
           />
         )}
       </div>
+
+      {(canSave || saveError != null) && (
+        <div ref={saveBarRef} className={`settings-save-bar${saveError != null ? " has-error" : ""}`}>
+          <span className="settings-note" aria-live="polite">
+            {saveError ?? "You have changes that aren't saved."}
+          </span>
+          {hasUnsavedChanges && (
+            <button
+              type="button"
+              className="btn"
+              onClick={(event) => {
+                if (event.detail === 0) returnToEdited();
+                setDraft(settings);
+              }}
+            >
+              Discard
+            </button>
+          )}
+          {canSave && (
+            <button type="button" className="btn btn-prominent" onClick={(event) => void save(event.detail === 0)}>
+              <Icon name="save" size={16} className="settings-save-icon" />
+              {hasUnsavedChanges ? "Save changes" : "Save again"}
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="settings-experience">
         <SegmentedControl
@@ -1541,7 +1671,7 @@ function ProfilesTab({
                     </div>
                   </div>
                   <div className="settings-profile-password">
-                    <input type="password" value={passwords[profile.id] ?? ""} placeholder={profile.passwordHash ? "New password" : "Set a password"} onChange={(event) => setPasswords((previous) => ({ ...previous, [profile.id]: event.target.value }))} />
+                    <input type="password" value={passwords[profile.id] ?? ""} aria-label={`Password for ${profile.name}`} placeholder={profile.passwordHash ? "New password" : "Set a password"} onChange={(event) => setPasswords((previous) => ({ ...previous, [profile.id]: event.target.value }))} />
                     <button type="button" className="btn" onClick={() => void savePassword(profile)}>{profile.passwordHash ? "Change" : "Set"}</button>
                     {profile.passwordHash && <button type="button" className="btn settings-profile-clearpw" onClick={() => void updateProfileRecord(profile.id, { passwordHash: undefined }).then(() => refresh("Password cleared."))}>Clear</button>}
                   </div>
@@ -1554,7 +1684,7 @@ function ProfilesTab({
 
       {canManage && (
         <div className="settings-profile-add">
-          <input value={newName} maxLength={40} placeholder="New profile name" onChange={(event) => setNewName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void addProfile(); }} />
+          <input value={newName} maxLength={40} aria-label="New profile name" placeholder="New profile name" onChange={(event) => setNewName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void addProfile(); }} />
           <button type="button" className="btn btn-prominent" onClick={() => void addProfile()}>Add profile</button>
         </div>
       )}
@@ -2241,13 +2371,15 @@ function PrivacyTab({ draft, patch }: TabProps) {
               >
                 Export current profile
               </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => serverImportInput.current?.click()}
-              >
-                Choose profile data
-              </button>
+              {!hasAndroidTVBridge() && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => serverImportInput.current?.click()}
+                >
+                  Choose profile data
+                </button>
+              )}
               <input
                 ref={serverImportInput}
                 type="file"
@@ -2256,6 +2388,12 @@ function PrivacyTab({ draft, patch }: TabProps) {
                 onChange={(event) => void prepareServerImport(event)}
               />
             </div>
+            {hasAndroidTVBridge() && (
+              <p className="settings-hint">
+                To bring profile data in, open your server on a phone or computer. The TV app
+                can't choose files.
+              </p>
+            )}
             {migrationBackup != null && migrationBackup.profiles.length > 1 && (
               <label className="settings-field">
                 <span>Local profile to migrate</span>
@@ -2505,8 +2643,8 @@ function PlaybackTab({ draft, patch }: TabProps) {
             <strong>Built-in player</strong>
             <InfoTip label="About the built-in player">
               Play MKV and HEVC right inside the window. Turn it off to open your
-              chosen external player instead. It works on released macOS and Linux
-              builds. Windows remains held until its signing gate passes.
+              chosen external player instead. It works in the Mac and Linux
+              apps. There is no Windows version yet.
             </InfoTip>
           </span>
         </label>
@@ -2609,7 +2747,8 @@ function PlaybackTab({ draft, patch }: TabProps) {
           <span>
             <strong>Show cached streams only</strong>
             <InfoTip label="About cached streams only">
-              Avoid streams that need to be cached before playback.
+              Hides streams that are not ready to play at once. It has no effect
+              when your provider doesn't say what is ready, as with Real-Debrid.
             </InfoTip>
           </span>
       </label>
@@ -2623,9 +2762,9 @@ function PlaybackTab({ draft, patch }: TabProps) {
           <span>
             <strong>Auto-play next episode</strong>
             <InfoTip label="About auto-play next episode">
-              When a series episode ends, play the next one automatically if an
-              instant cached stream is available. Otherwise, return to the stream
-              list.
+              When an episode ends, the next one starts by itself if it is ready
+              at your provider or in the same season pack. Otherwise you choose a
+              stream.
             </InfoTip>
           </span>
       </label>
@@ -2891,7 +3030,8 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
   const nativeAndroidApp = isAndroidAppUiContext();
   // The Android TV app is its own shell: installed, but with no in-app updater.
   const androidTVApp = !nativeAndroidApp && hasAndroidTVBridge();
-  const installed = nativeAndroidApp || androidTVApp || pwaInstalled;
+  const desktopApp = isDesktopTauri();
+  const installed = nativeAndroidApp || androidTVApp || desktopApp || pwaInstalled;
 
   useEffect(() => {
     const onPrompt = (event: Event) => {
@@ -2949,16 +3089,20 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
         ? "Installed Android app"
         : androidTVApp
           ? "Installed Android TV app"
-          : installed
-            ? "Installed app"
-            : primary.title,
+          : desktopApp
+            ? "Installed desktop app"
+            : installed
+              ? "Installed app"
+              : primary.title,
       summary: nativeAndroidApp
         ? "The signed Android app is installed on this device."
         : androidTVApp
           ? "The Android TV app is installed on this TV."
-          : installed
-            ? "This device already has launcher access."
-            : "Set up launcher access or desktop hosting on this device.",
+          : desktopApp
+            ? "Host YAWF Stream for your other devices, or check for updates."
+            : installed
+              ? "This device already has launcher access."
+              : "Set up launcher access or desktop hosting on this device.",
     },
     {
       id: "connect",
@@ -2968,7 +3112,7 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
     {
       id: "downloads",
       label: "Desktop downloads",
-      summary: "Get released macOS and Linux builds. Windows is still held.",
+      summary: "Get released macOS and Linux builds. There is no Windows version yet.",
     },
     {
       id: "deploy",
@@ -2981,8 +3125,7 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
     <div className="settings-fields">
       <p className="settings-hint t-secondary">
         Set up this device for native playback, launcher access, and self-hosted
-        streaming. The options below adjust to the browser or desktop app you are
-        using now.
+        streaming. The options below fit the device you are using now.
       </p>
 
       <div className="settings-install-picker">
@@ -3027,21 +3170,25 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
                     ? "Android app installed"
                     : androidTVApp
                       ? "Android TV app installed"
-                      : installed
-                        ? "Installed"
-                        : primary.title}
+                      : desktopApp
+                        ? "Desktop app installed"
+                        : installed
+                          ? "Installed"
+                          : primary.title}
                 </h3>
                 <p className="t-secondary">
                   {nativeAndroidApp
                     ? "YAWF Stream is installed. Open Help & updates to check for signed Android updates."
                     : androidTVApp
                       ? "YAWF Stream is installed on this TV."
-                      : installed
-                        ? "This web app is already installed on this device."
-                        : primary.body}
+                      : desktopApp
+                        ? "YAWF Stream is installed on this computer. Open Help & updates to check for signed updates."
+                        : installed
+                          ? "This web app is already installed on this device."
+                          : primary.body}
                 </p>
               </div>
-              {nativeAndroidApp && (
+              {(nativeAndroidApp || desktopApp) && (
                 <button type="button" className="btn" onClick={onOpenUpdates}>
                   Open Help & updates
                 </button>
@@ -3069,7 +3216,7 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
               <strong>Desktop downloads</strong>
               <span className="t-secondary">
                 Released macOS and Linux assets with signed update support.
-                Windows remains held until Authenticode verification passes.
+                There is no Windows version yet.
               </span>
             </a>
           </div>
@@ -3391,9 +3538,9 @@ function ServerConnectionPanel() {
     }
   }
 
-  // The desktop app shows the server's own pages. Its way back is to open its
-  // own pages again.
-  const appPages = source === "same-origin" ? desktopLocalModeURL() : null;
+  // The desktop and phone apps show the server's own pages. Their way back is to
+  // open their own pages again.
+  const appPages = source === "same-origin" ? appLocalModeURL() : null;
 
   function disconnect() {
     if (appPages != null) {
@@ -3421,6 +3568,7 @@ function ServerConnectionPanel() {
         <input
           className="settings-server-url-input"
           type="url"
+          aria-label="Server address"
           value={input}
           onChange={(event) => setInput(event.target.value)}
           placeholder="https://stream.example.com"
@@ -3437,7 +3585,7 @@ function ServerConnectionPanel() {
         {activeURL != null && (
           <button
             type="button"
-            className="chip"
+            className="btn"
             onClick={disconnect}
             disabled={!canLeave}
             title={
@@ -3452,6 +3600,8 @@ function ServerConnectionPanel() {
           </button>
         )}
       </div>
+      {status && <p className="settings-status" role="status">{status}</p>}
+      {error && <p className="settings-status is-error" role="alert">{error}</p>}
       <p className="settings-hint t-secondary">
         Example: <code>http://192.168.1.5:43110</code>
       </p>
@@ -3468,11 +3618,8 @@ function ServerConnectionPanel() {
         </p>
       )}
       <p className="settings-hint t-secondary">
-        Opening the server URL directly is the simplest setup. Separate desktop
-        builds may need that server to allow this app as a trusted origin.
+        Opening the server URL directly is the simplest setup.
       </p>
-      {status && <p className="settings-status">{status}</p>}
-      {error && <p className="settings-status is-error">{error}</p>}
     </div>
   );
 }
@@ -4505,6 +4652,7 @@ function ServerTab() {
                     label: event.target.value,
                   }))
                 }
+                aria-label="Label"
                 placeholder="Label, e.g. Family"
               />
               <select
@@ -4641,6 +4789,7 @@ function ServerTab() {
                     username: event.target.value,
                   }))
                 }
+                aria-label="Username"
                 placeholder="Username"
               />
               <input
@@ -4652,6 +4801,7 @@ function ServerTab() {
                     displayName: event.target.value,
                   }))
                 }
+                aria-label="Display name"
                 placeholder="Display name"
               />
             </div>
@@ -4666,6 +4816,7 @@ function ServerTab() {
                     password: event.target.value,
                   }))
                 }
+                aria-label="Password"
                 placeholder="Password"
               />
               <select
@@ -4735,6 +4886,7 @@ function ServerTab() {
                     label: event.target.value,
                   }))
                 }
+                aria-label="Label"
                 placeholder="Label"
               />
             </div>
@@ -4748,6 +4900,7 @@ function ServerTab() {
                     value: event.target.value,
                   }))
                 }
+                aria-label="Token or API key"
                 placeholder="Token or API key"
               />
               <button
@@ -5713,7 +5866,7 @@ function DebridTab({ draft, patch, providerStatusRevision, profileId }: TabProps
             <span className="settings-provider-result is-error">
               {serverMode
                 ? "This new token could not be verified. The saved credential was not tested or changed."
-                : "Connection failed. Refresh the token or try again."}
+                : "The token could not be checked. It may be mistyped, or this device can't reach the provider."}
             </span>
           )}
         </div>
@@ -5856,8 +6009,9 @@ function SourcesTab({ draft, patch }: TabProps) {
 
       {draft.sources.length === 0 ? (
         <p className="settings-hint t-secondary">
-          No external sources. Add a source or explicitly enable the public
-          built-in scrapers.
+          {draft.builtInIndexersEnabled
+            ? "No external sources. The built-in scrapers above are on."
+            : "No external sources. Add one, or turn on the built-in scrapers above."}
         </p>
       ) : (
         draft.sources.map((s, i) => {
@@ -5902,6 +6056,7 @@ function SourcesTab({ draft, patch }: TabProps) {
                       onChange={(e) =>
                         updateSource(s.id, { displayName: e.target.value })
                       }
+                      aria-label="Display name"
                       placeholder="Display name"
                     />
                   </label>

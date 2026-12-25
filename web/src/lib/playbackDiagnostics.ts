@@ -42,7 +42,7 @@ function boolean(value: unknown): boolean | null {
 
 // Like the player's Buffer health display, only the range containing the clock
 // counts. Future ranges do not bridge an unbuffered gap. Unknown is not zero.
-function bufferAhead(video: HTMLVideoElement, time: number | null): number | null {
+export function bufferAhead(video: HTMLVideoElement, time: number | null): number | null {
   if (time == null) return null;
   return read(() => {
     const ranges = video.buffered;

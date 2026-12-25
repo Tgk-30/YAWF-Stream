@@ -303,6 +303,12 @@ test("patches the origin-attested Server Mode player bridge idempotently", () =>
     );
     assert.match(externalVideoIntent, /if \(positionMs != null\) putExtra\("position", positionMs\)/);
 
+    assert.match(
+      activity,
+      /override fun onPause\(\) \{\n[^}]*super\.onPause\(\)\n[^}]*if \(safeAreaWebView != null\) CookieManager\.getInstance\(\)\.flush\(\)\n  \}/,
+      "leaving the app keeps the sign-in; Android alone writes it up to 30 s late",
+    );
+
     const systemBars = activity.slice(
       activity.indexOf("private fun attachSystemBarsBridge"),
       activity.indexOf("private fun handleServerPlayerMessage"),

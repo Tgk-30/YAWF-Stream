@@ -1,4 +1,6 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
+import { SERVER_RETURNED_EVENT } from "../lib/serverFetch";
 import { ProgressWriteQueue } from "./progressWriteQueue";
 
 function deferred() {
@@ -77,6 +79,55 @@ describe("ProgressWriteQueue", () => {
     }
     await queue.flush();
     expect(writes).toEqual([1, 2]);
+  });
+
+  it("stores the newest place once the server is back", async () => {
+    const savedLate = vi.fn();
+    const queue = new ProgressWriteQueue(savedLate);
+    let away = true;
+    const stored: unknown[] = [];
+    const store = {
+      recordHistory: async (entry: { mediaId: string; episodeId: string | null; progressSeconds: number }) => {
+        if (away) throw new Error("The server could not be reached.");
+        stored.push([entry.mediaId, entry.episodeId, entry.progressSeconds]);
+      },
+    };
+    const report = (id: string, at: number, episode: string | null = null, generation = 1) =>
+      queue.recordResume(store as never, generation, true, { id } as never, at, 300, episode);
+    report("film", 18); await queue.flush();
+    report("film", 75); await queue.flush();
+    report("show", 12, "e2"); await queue.flush();
+    report("someone-else", 40, null, 2); await queue.flush();
+    queue.cancelGeneration(2);
+
+    away = false;
+    window.dispatchEvent(new Event(SERVER_RETURNED_EVENT));
+    await vi.waitFor(() => expect(savedLate).toHaveBeenCalledTimes(1));
+    expect(stored).toEqual([["film", null, 75], ["show", "e2", 12]]);
+
+    window.dispatchEvent(new Event(SERVER_RETURNED_EVENT));
+    await queue.flush();
+    expect(stored).toHaveLength(2);
+  });
+
+  it("lets a later place win over one that was not stored", async () => {
+    const queue = new ProgressWriteQueue();
+    let away = true;
+    const stored: number[] = [];
+    const store = {
+      recordHistory: async (entry: { progressSeconds: number }) => {
+        if (away) throw new Error("The server could not be reached.");
+        stored.push(entry.progressSeconds);
+      },
+    };
+    const report = (at: number) =>
+      queue.recordResume(store as never, 1, true, { id: "film" } as never, at, 300);
+    report(75); await queue.flush();
+    away = false;
+    report(80); await queue.flush();
+    window.dispatchEvent(new Event(SERVER_RETURNED_EVENT));
+    await queue.flush();
+    expect(stored).toEqual([80]);
   });
 
   it("clears the profile drain timer when all writes settle before the deadline", async () => {

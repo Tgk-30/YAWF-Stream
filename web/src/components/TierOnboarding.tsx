@@ -59,7 +59,7 @@ const FLOWS: Record<BuildProfile, Step[]> = {
     {
       video: "cinema",
       title: "You're set",
-      body: "Open any title, pick a cached stream, and play. Your watchlist and history stay on this device, or sync when you connect a server.",
+      body: "Open any title, pick a stream, and play. Your watchlist and history stay on this device, or sync when you connect a server.",
     },
   ],
 };

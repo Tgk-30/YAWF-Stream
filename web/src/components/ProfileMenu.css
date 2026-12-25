@@ -6,6 +6,10 @@
   right: max(var(--sp-lg), var(--safe-area-right));
   z-index: 6;
 }
+/* Above the cards' remove buttons (7), which touch screens and the TV always show. */
+.profile-menu.is-open {
+  z-index: 9;
+}
 
 .profile-menu-avatar {
   display: grid;
@@ -17,8 +21,7 @@
   overflow: hidden;
   cursor: pointer;
   border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
-  background: color-mix(in srgb, var(--bg-1) 55%, transparent);
-  backdrop-filter: blur(18px) saturate(1.3);
+  background: var(--bg-1);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
   transform-origin: top right;
@@ -214,6 +217,38 @@
   .profile-menu {
     position: fixed;
     top: calc(var(--safe-area-top) + var(--sp-md));
+  }
+}
+
+/* The bottom bar lies above this menu, so the menu ends before it and scrolls. */
+@media (max-width: 699px), (max-width: 950px) and (max-height: 500px) {
+  .profile-menu-pop {
+    --profile-menu-room: calc(
+      var(--safe-area-top) + var(--sp-md) + 54px + var(--mobile-nav-reserve) - 12px
+    );
+    max-height: calc(100vh - var(--profile-menu-room));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  @supports (height: 100dvh) {
+    .profile-menu-pop {
+      max-height: calc(100dvh - var(--profile-menu-room));
+    }
+  }
+}
+
+/* Sideways there is width instead of height: beside the picture, not below it. */
+@media (max-width: 950px) and (max-height: 500px) {
+  .profile-menu {
+    z-index: 9; /* above the search field, which it now covers */
+  }
+  .profile-menu-pop {
+    --profile-menu-room: calc(
+      var(--safe-area-top) + var(--sp-md) + var(--mobile-nav-reserve) - 12px
+    );
+    top: 0;
+    right: calc(100% + 10px);
+    width: min(360px, calc(100vw - 96px));
   }
 }
 

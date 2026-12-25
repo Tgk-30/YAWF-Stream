@@ -1550,6 +1550,21 @@ function registerStaticApp(app: FastifyInstance, config: ServerConfig): void {
     } else {
       reply.header("cache-control", "no-cache");
     }
+    if (ext === ".mp4") {
+      // Safari only plays a video when the server can send it in parts.
+      const { size } = statSync(file);
+      const range = singleByteRange(request.headers.range, size);
+      reply.header("accept-ranges", "bytes");
+      if (range == null) {
+        reply.header("content-range", `bytes */${size}`);
+        return reply.status(416).send();
+      }
+      reply.status(range.status).header("content-length", String(range.end - range.start + 1));
+      if (range.status === 206) {
+        reply.header("content-range", `bytes ${range.start}-${range.end}/${size}`);
+      }
+      return reply.send(createReadStream(file, { start: range.start, end: range.end }));
+    }
     return reply.send(createReadStream(file));
   });
 }
@@ -6590,6 +6605,9 @@ function registerRoutes(
       (await transcode.registry.subtitleAvailableFor(row.id, upstreamUrl, {
         signal: controller.signal,
       })) === true;
+    const subtitleLanguage = preserveSubtitles
+      ? await transcode.registry.subtitleLanguageFor(row.id, upstreamUrl, { signal: controller.signal })
+      : null;
     const dir = await transcode.registry.ensureJob(row.id, upstreamUrl, {
       profile,
       quality,
@@ -6642,7 +6660,7 @@ function registerRoutes(
       }
       reply.header("access-control-expose-headers", "x-yawf-transcode-quality, x-yawf-transcode-start, x-yawf-transcode-audio, x-yawf-hls-snapshot-version, x-yawf-hls-snapshot-generation, x-yawf-hls-snapshot-frontier, x-yawf-hls-snapshot-target, x-yawf-hls-snapshot-endlist");
     }
-    const rewritten = rewriteTranscodeManifest(manifest, generation);
+    const rewritten = rewriteTranscodeManifest(manifest, generation, subtitleLanguage);
     reply.header("content-type", "application/vnd.apple.mpegurl");
     reply.header("cache-control", "no-store");
     reply.header("x-yawf-playback-decision", "transcode");

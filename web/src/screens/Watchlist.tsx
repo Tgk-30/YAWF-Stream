@@ -14,8 +14,10 @@ import { Icon } from "../components/Icon";
 import { watchProgressMap } from "../storage/models";
 import type { WatchlistFolderRecord } from "../storage/models";
 import { getStore } from "../storage";
+import { useIsKidProfile } from "../lib/ServerSessionContext";
 import { isServerMode } from "../lib/serverMode";
 import { useWatchedIds } from "../data/useWatchedIds";
+import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import {
   collectTraktWatchlistPushCandidates,
   resolveTraktWatchlistPull,
@@ -62,6 +64,7 @@ export function shouldShowTraktWatchlistSync(
 }
 
 export function Watchlist() {
+  const isKid = useIsKidProfile();
   // Folders are a Local-Mode feature: every folder write on RemoteStore throws
   // ("not available in Server Mode yet") and listWatchlistFolders returns [].
   // Offering the controls there only ever produced a developer-facing error and
@@ -133,20 +136,27 @@ export function Watchlist() {
     );
   }, []);
 
-  useEffect(() => {
-    void reloadOrganization().catch((err) => {
-      setOrganizationError(err instanceof Error ? err.message : String(err));
-    });
-  }, [reloadOrganization, watchlist]);
+  // Both read the folders again: a message that no longer holds goes away too.
+  const readOrganization = useCallback(() => {
+    reloadOrganization().then(
+      () => setOrganizationError(null),
+      (err) => setOrganizationError(err instanceof Error ? err.message : String(err)),
+    );
+  }, [reloadOrganization]);
+  useEffect(readOrganization, [readOrganization, watchlist]);
+  useRetryWhenServerReturns(organizationError != null, readOrganization);
 
-  async function runOrganizationWrite(work: () => Promise<void>) {
+  /** False when it failed: the field you typed in then stays open. */
+  async function runOrganizationWrite(work: () => Promise<void>): Promise<boolean> {
     setBusy(true);
     try {
       await work();
       await reloadOrganization();
       setOrganizationError(null);
+      return true;
     } catch (err) {
       setOrganizationError(err instanceof Error ? err.message : String(err));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -155,10 +165,11 @@ export function Watchlist() {
   async function createFolder() {
     const name = newFolderName.trim();
     if (name.length === 0) return;
-    await runOrganizationWrite(async () => {
+    const made = await runOrganizationWrite(async () => {
       const folder = await getStore().createWatchlistFolder(name);
       setSelectedFolder(folder.id);
     });
+    if (!made) return;
     setNewFolderName("");
     setCreating(false);
   }
@@ -167,15 +178,15 @@ export function Watchlist() {
 
   async function renameFolder() {
     if (selectedFolderRecord == null || renameName.trim().length === 0) return;
-    await runOrganizationWrite(() =>
+    if (!(await runOrganizationWrite(() =>
       getStore().renameWatchlistFolder(selectedFolderRecord.id, renameName.trim()),
-    );
+    ))) return;
     setRenaming(false);
   }
 
   async function deleteFolder() {
     if (selectedFolderRecord == null) return;
-    await runOrganizationWrite(() => getStore().deleteWatchlistFolder(selectedFolderRecord.id));
+    if (!(await runOrganizationWrite(() => getStore().deleteWatchlistFolder(selectedFolderRecord.id)))) return;
     setSelectedFolder(ALL);
     setConfirmDelete(false);
   }
@@ -333,7 +344,7 @@ export function Watchlist() {
               </button>
             </div>
           )}
-          {watchlist.length > 0 && (
+          {watchlist.length > 0 && !isKid && (
             <button
               type="button"
               className="btn lib-import-btn"
@@ -392,13 +403,18 @@ export function Watchlist() {
               >
                 Browse trending
               </button>
-              <button type="button" className="btn" onClick={() => navigate("search")}>
-                Search catalog
-              </button>
-              <button type="button" className="btn" onClick={() => setImporting(true)}>
-                <Icon name="upload" size={15} />
-                Import list
-              </button>
+              {/* A kids profile has no search, which importing needs too. */}
+              {!isKid && (
+                <>
+                  <button type="button" className="btn" onClick={() => navigate("search")}>
+                    Search catalog
+                  </button>
+                  <button type="button" className="btn" onClick={() => setImporting(true)}>
+                    <Icon name="upload" size={15} />
+                    Import list
+                  </button>
+                </>
+              )}
             </>
           }
         />

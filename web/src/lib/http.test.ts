@@ -154,10 +154,12 @@ describe("appFetch - non-Tauri (browser) path", () => {
     expect(parsed).toEqual({ hello: "world" });
   });
 
-  it("propagates a network rejection from the global fetch (does not swallow)", async () => {
+  it("says which service did not answer, not the browser's own words", async () => {
     globalFetch.mockRejectedValue(new TypeError("Failed to fetch"));
     const { appFetch } = await loadHttp();
-    await expect(appFetch("https://down.example.com")).rejects.toThrow("Failed to fetch");
+    const failure = appFetch("https://down.example.com/user?apikey=secret");
+    await expect(failure).rejects.toThrow("down.example.com could not be reached. Check your connection.");
+    await expect(failure).rejects.toBeInstanceOf(TypeError);
   });
 
   it("propagates an abort/timeout rejection from the global fetch", async () => {
@@ -210,15 +212,34 @@ describe("appFetch - Tauri path", () => {
 
   it("does not replay a rejected native request through global fetch", async () => {
     isTauri.mockReturnValue(true);
-    pluginFetch.mockRejectedValue(new Error("native request failed"));
+    // The apps' own words carry the whole address, with the key in it.
+    pluginFetch.mockRejectedValue("error sending request for url (https://flaky.example.com/user?apikey=secret)");
     const { appFetch } = await loadHttp();
 
-    await expect(appFetch("https://flaky.example.com")).rejects.toThrow(
-      "native request failed",
-    );
+    const failure = await appFetch("https://flaky.example.com/user?apikey=secret").catch((error: Error) => error);
+    expect((failure as Error).message).toBe("flaky.example.com could not be reached. Check your connection.");
 
     expect(pluginFetch).toHaveBeenCalledTimes(1);
     expect(globalFetch).not.toHaveBeenCalled();
+  });
+
+  it("has words for something that is no address", async () => {
+    isTauri.mockReturnValue(true);
+    const { appFetch } = await loadHttp();
+    pluginFetch.mockRejectedValue("invalid url");
+    await expect(appFetch("my jackett")).rejects.toThrow("The address could not be reached. Check your connection.");
+  });
+
+  it("says when the app may not open an address, and leaves a stopped request alone", async () => {
+    isTauri.mockReturnValue(true);
+    const { appFetch } = await loadHttp();
+    pluginFetch.mockRejectedValue("url not allowed on the configured scope: http://127.0.0.1:9117/api");
+    await expect(appFetch("http://127.0.0.1:9117/api")).rejects.toThrow(
+      "This app is not allowed to open 127.0.0.1:9117.",
+    );
+    const stopped = new Error("Request cancelled");
+    pluginFetch.mockRejectedValue(stopped);
+    await expect(appFetch("https://slow.example.com")).rejects.toBe(stopped);
   });
 
   it("falls back to global fetch only when the native transport import fails", async () => {

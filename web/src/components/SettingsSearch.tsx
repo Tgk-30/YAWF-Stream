@@ -172,7 +172,14 @@ export function SettingsSearch({
           ) : (
             <li className="settings-search-empty">
               <span>No settings match “{normalizedQuery}”</span>
-              <button type="button" onClick={() => setQuery("")}>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  // This button is about to go.
+                  box.current?.querySelector("input")?.focus();
+                }}
+              >
                 Clear
               </button>
             </li>

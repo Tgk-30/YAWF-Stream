@@ -32,6 +32,8 @@ export interface TranscoderAudioTrack {
 export interface TranscoderStreamProbe {
   audio: boolean;
   subtitle: boolean;
+  /** Language tag of the first subtitle track, the one the stream carries. */
+  subtitleLanguage?: string | null;
   audioTracks?: TranscoderAudioTrack[];
   /** Original source-container duration from ffprobe format metadata. */
   durationSeconds?: number | null;
@@ -326,6 +328,7 @@ export const realTranscoder: Transcoder = {
               const normalized = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
               return normalized.length > 0 ? normalized.slice(0, maxLength) : null;
             };
+            const subtitle = streams.find((stream) => stream.codec_type === "subtitle");
             const audioTracks = streams
               .filter((stream) => stream.codec_type === "audio")
               .slice(0, 32)
@@ -345,7 +348,8 @@ export const realTranscoder: Transcoder = {
             finish({
               videoHeight,
               audio: audioTracks.length > 0,
-              subtitle: streams.some((stream) => stream.codec_type === "subtitle"),
+              subtitle: subtitle != null,
+              subtitleLanguage: clean(subtitle?.tags?.language, 32),
               audioTracks,
               durationSeconds:
                 Number.isFinite(duration) && duration > 0 && duration <= 86_400

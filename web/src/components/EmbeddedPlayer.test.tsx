@@ -2,9 +2,9 @@
 
 import { readFileSync } from "node:fs";
 import { Suspense } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const renderPlayerMock = vi.hoisted(() => ({
   callback: null as ((ev: { name: string; data: unknown }) => void) | null,
@@ -16,6 +16,10 @@ const renderPlayerMock = vi.hoisted(() => ({
   getProperty: vi.fn(),
 }));
 const iconMock = vi.hoisted(() => vi.fn(({ name }: { name: string }) => <span data-icon={name} />));
+const storeMock = vi.hoisted(() => ({
+  settings: { subtitleFontScale: 1, subtitleTextColor: "#ffffff", subtitleBgOpacity: 0.55 },
+  updateSettings: vi.fn(),
+}));
 const openInExternalPlayerMock = vi.hoisted(() => vi.fn(async () => "opened"));
 
 const tauriWindowMock = vi.hoisted(() => ({
@@ -45,6 +49,14 @@ vi.mock("../lib/tauri", () => ({
 
 vi.mock("./Icon", () => ({
   Icon: iconMock,
+}));
+
+// The player's subtitle panel reads its look from here.
+vi.mock("../store/AppStore", () => ({
+  useAppStore: () => ({
+    settings: storeMock.settings,
+    updateSettings: storeMock.updateSettings,
+  }),
 }));
 
 import { EmbeddedPlayer } from "./EmbeddedPlayer";
@@ -356,6 +368,8 @@ describe("EmbeddedPlayer playback controls", () => {
     await waitFor(() => expect(wide).toHaveAttribute("aria-pressed", "true"));
     expect(wide).toHaveClass("is-active");
     expect(screen.getAllByRole("button", { name: "Auto", pressed: true })).toHaveLength(1);
+    // The row said "1.777778", the value the engine gets.
+    expect(screen.getByText("Aspect ratio").parentElement).toHaveTextContent("Aspect ratio16:9");
     // The class alone did nothing here: the menu had no style for it.
     const css = readFileSync("src/components/EmbeddedPlayer.css", "utf8");
     expect(css).toMatch(/\.embed-menu \.chip\.is-active \{[^}]*background:/);
@@ -640,7 +654,83 @@ describe("EmbeddedPlayer playback controls", () => {
     expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("aid", "9");
 
     fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
-    expect(screen.getByRole("menuitemradio", { name: "eng · ENG" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitemradio", { name: "English" })).toBeInTheDocument();
+  });
+
+  it("lists the file's own subtitles in the search panel, where Off turns them off", async () => {
+    renderPlayerMock.getProperty.mockResolvedValue([
+      { id: 11, type: "sub", lang: "eng", title: "eng", selected: true },
+      { id: 12, type: "sub", lang: "fre", title: "fre" },
+    ]);
+    render(
+      <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />,
+    );
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    emitProperty("track-list/count", 2);
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "English" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Search and translate/ }));
+    const panel = await screen.findByRole("dialog", { name: "Subtitles" });
+    expect(within(panel).getByRole("button", { name: "English" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(panel).getByRole("button", { name: "French" })).toHaveAttribute("aria-pressed", "false");
+    const off = within(panel).getByRole("button", { name: "Off" });
+    expect(off).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(off);
+    expect(renderPlayerMock.setProperty).toHaveBeenLastCalledWith("sid", "no");
+    expect(off).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(panel).getByRole("button", { name: "French" }));
+    expect(renderPlayerMock.setProperty).toHaveBeenLastCalledWith("sid", "12");
+  });
+
+  it("lifts the subtitle line above the time bar while the controls show", async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return (this.classList.contains("embed-scrub")
+        ? { top: window.innerHeight * 0.83, height: 24 }
+        : { top: 0, height: 0 }) as DOMRect;
+    });
+    onTestFinished(() => rect.mockRestore());
+    const places = () => renderPlayerMock.setProperty.mock.calls
+      .filter(([name]) => name === "sub-pos").map(([, value]) => value);
+    render(
+      <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}}
+        savedPrefs={{ subtitlePosition: 95 } as never} />,
+    );
+    await waitFor(() => expect(places()).toEqual([83]));
+
+    // The slider in Playback settings shows where the line really goes.
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await waitFor(() => expect(places()).toEqual([83, 95]));
+    fireEvent.change(screen.getByRole("slider", { name: /^Subtitle position/ }), { target: { value: "60" } });
+    await waitFor(() => expect(places()).toEqual([83, 95, 60]));
+    // A place that is above the bar anyway stays when the menu closes.
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await act(async () => {});
+    expect(places()).toEqual([83, 95, 60]);
+  });
+
+  it("names subtitles by language, without their format, and numbers twins", async () => {
+    renderPlayerMock.getProperty.mockResolvedValue([
+      { id: 1, type: "sub", lang: "eng", codec: "subrip" },
+      { id: 2, type: "sub", lang: "fre", title: "Forced", codec: "hdmv_pgs_subtitle" },
+      { id: 3, type: "sub", lang: "spa", codec: "subrip" },
+      { id: 4, type: "sub", lang: "spa", codec: "ass" },
+      { id: 5, type: "sub", lang: "und", codec: "ass" },
+    ]);
+    render(<EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />);
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    emitProperty("track-list/count", 5);
+    await waitFor(() => expect(renderPlayerMock.getProperty).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    await screen.findByRole("menuitemradio", { name: "English" });
+    expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+      "Off", "English", "Forced · French", "Spanish · 1", "Spanish · 2", "Track 5",
+    ]);
+    // The spoken summary uses the same names, also for a track without a title.
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Spanish · 2" }));
+    expect(await screen.findByText(/Subtitles Spanish · 2\. Subtitle delay/)).toBeInTheDocument();
   });
 
   it("preserves the predecessor casing for unknown native language labels", async () => {
@@ -829,6 +919,97 @@ describe("EmbeddedPlayer playback controls", () => {
       expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("sid", "2"),
     );
     expect(renderPlayerMock.setProperty).not.toHaveBeenCalledWith("sid", "no");
+  });
+
+  // Another player knows the file's first subtitle only by its common name, and
+  // the number of a track means nothing outside this file.
+  it.each([
+    { chosen: "English", carried: "Embedded subtitles", saved: "eng" },
+    { chosen: "French", carried: "fre", saved: "fre" },
+    { chosen: "Songs · French", carried: "fre", saved: "3" },
+    { chosen: "Off", carried: "no", saved: "no" },
+  ])("takes the subtitle $chosen along to a smaller quality and to the next time", async ({ chosen, carried, saved }) => {
+    renderPlayerMock.getProperty.mockResolvedValue([
+      { id: 1, type: "sub", lang: "eng", codec: "subrip" },
+      { id: 2, type: "sub", lang: "fre", codec: "subrip" },
+      { id: 3, type: "sub", lang: "fre", title: "Songs", codec: "ass" },
+    ]);
+    const switchOptimized = vi.fn();
+    const onProgress = vi.fn();
+    render(
+      <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onProgress={onProgress}
+        serverOptimized={{ qualities: ["360p"] }} onSwitchServerOptimized={switchOptimized}
+        onSwitchDeviceOriginal={vi.fn()} onClose={() => {}} />,
+    );
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    emitProperty("track-list/count", 3);
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: chosen }));
+    emitProperty("duration", 600);
+    emitProperty("time-pos", 42);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "360p" }));
+    expect(switchOptimized).toHaveBeenCalledWith("360p", 42, expect.objectContaining({ subtitlePreference: carried }));
+    cleanup();
+    expect(onProgress.mock.lastCall?.[2]).toMatchObject({ preferredSubId: saved });
+  });
+
+  it.each([
+    ["Embedded subtitles", "1"], ["subtitle_0", "1"], ["fr", "2"], ["no", "no"],
+  ])("shows the subtitle %s chosen in the player before", async (carried, id) => {
+    renderPlayerMock.getProperty.mockResolvedValue([
+      { id: 1, type: "sub", lang: "eng" },
+      { id: 2, type: "sub", lang: "fre" },
+    ]);
+    render(
+      <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}}
+        savedPrefs={{ preferredSubId: id === "2" ? "1" : "2" }}
+        sourceSwitchState={{ paused: false, volume: 1, muted: false, playbackRate: 1, subtitlePreference: carried }} />,
+    );
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    emitProperty("track-list/count", 2);
+    await waitFor(() => expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("sid", id));
+    // Only ever this one, so no other subtitle flashes up on the way.
+    const sent = renderPlayerMock.setProperty.mock.calls.filter(([name]) => name === "sid");
+    expect(new Set(sent.map(([, value]) => value))).toEqual(new Set([id]));
+  });
+
+  it.each([
+    ["a film remembered with subtitles off", { preferredSubId: "no" }, {}],
+    ["subtitles off by default", undefined, { defaultSubtitleBehavior: "off" as const }],
+  ])("starts without subtitles, before the first picture: %s", async (_name, savedPrefs, playerPreferences) => {
+    // The native player ignores a property sent before it has been created.
+    const created = deferred<void>();
+    renderPlayerMock.init.mockReturnValueOnce(created.promise);
+    renderPlayerMock.getProperty.mockResolvedValue([
+      { id: 1, type: "audio", lang: "eng", title: "English", selected: true },
+      { id: 1, type: "sub", lang: "eng", title: "English subtitles", selected: true },
+    ]);
+    render(
+      <EmbeddedPlayer
+        url="https://example.test/off.mkv"
+        title="Movie"
+        savedPrefs={savedPrefs}
+        playerPreferences={playerPreferences}
+        onClose={() => {}}
+      />,
+    );
+    await waitFor(() => expect(renderPlayerMock.init).toHaveBeenCalled());
+    expect(renderPlayerMock.setProperty).not.toHaveBeenCalledWith("sid", "no");
+    created.resolve();
+    await waitFor(() =>
+      expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("pause", false),
+    );
+    const calls = renderPlayerMock.setProperty.mock.calls.map((call) => call.join(" "));
+    expect(calls).toContain("sid no");
+    expect(calls.indexOf("sid no")).toBeLessThan(calls.indexOf("pause false"));
+  });
+
+  it("switches full screen with F11 too", async () => {
+    render(<EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />);
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    fireEvent.keyDown(window, { key: "F11" });
+    await waitFor(() => expect(tauriWindowMock.setFullscreen).toHaveBeenCalledWith(true));
   });
 
   it("sets native default volume before unpausing", async () => {
@@ -1084,6 +1265,38 @@ describe("EmbeddedPlayer playback controls", () => {
     await waitFor(() => expect(tauriWindowMock.setFullscreen).toHaveBeenCalledWith(false));
   });
 
+  it("keeps the top buttons below a Mac window's title bar, and only in a window", async () => {
+    let fullscreenState = false;
+    tauriWindowMock.isFullscreen.mockImplementation(async () => fullscreenState);
+    tauriWindowMock.setFullscreen.mockImplementation(async (next) => {
+      fullscreenState = next;
+    });
+    render(
+      <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />,
+    );
+    const player = document.querySelector(".embed-player")!;
+    expect(player).not.toHaveClass("is-fullscreen");
+
+    fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }));
+    await screen.findByRole("button", { name: "Exit fullscreen" });
+    expect(player).toHaveClass("is-fullscreen");
+
+    // The strip is measured by the app (set_film_title_bar_on_main). Every part
+    // of the player that hangs from the top edge moves with it.
+    const css = readFileSync("src/components/EmbeddedPlayer.css", "utf8");
+    const popover = readFileSync("src/components/player/PlayerInfoPopover.css", "utf8");
+    expect(css).toMatch(
+      /\.embed-player:not\(\.is-fullscreen\) \{\s*--player-top-shift: max\(0px, calc\(var\(--film-title-bar\) - 14px\)\);/,
+    );
+    for (const [name, rule] of [
+      ["the title row", css.match(/\.embed-top \{[^}]*\}/)?.[0]],
+      ["the fullscreen message", css.match(/\.embed-fullscreen-error \{[^}]*\}/)?.[0]],
+      ["player details", popover.match(/\.player-info-popover \{[^}]*\}/)?.[0]],
+    ] as const) {
+      expect(rule, name).toContain("+ var(--player-top-shift, 0px)");
+    }
+  });
+
   it("keeps the libmpv lifecycle alive through a native fullscreen round trip", async () => {
     let fullscreenState = false;
     let onResized: (() => void) | undefined;
@@ -1207,12 +1420,8 @@ describe("EmbeddedPlayer playback controls", () => {
       /--player-native-osd-reserve:\s*calc\([\s\S]*52px[\s\S]*\+ 24px[\s\S]*\+ calc\(12px[\s\S]*\+ 60px[\s\S]*var\(--safe-area-bottom\)/,
     );
     expect(nativePause).toBeDefined();
-    expect(nativePause?.match(/max-height:/g)).toHaveLength(2);
     expect(nativePause).toMatch(
-      /max-height:\s*calc\(\s*100vh[\s\S]*var\(--player-native-osd-reserve\)/,
-    );
-    expect(nativePause).toMatch(
-      /max-height:\s*calc\(\s*100dvh[\s\S]*var\(--player-native-osd-reserve\)/,
+      /max-height:\s*calc\(\s*var\(--screen-height\)[\s\S]*var\(--player-native-osd-reserve\)/,
     );
     expect(nativePause).toMatch(
       /margin-bottom:\s*calc\(\s*var\(--player-native-osd-reserve\)\s*\+ calc\(10px \* var\(--density-scale\)\)/,
@@ -1496,13 +1705,16 @@ describe("EmbeddedPlayer popover material", () => {
     const items = screen.getAllByRole("menuitemradio");
     expect(items).toHaveLength(9);
 
-    expect(document.activeElement).toBe(items[0]);
+    // It opens on the choice in use, so Enter changes nothing by accident.
+    const normal = items.findIndex((item) => item.textContent === "Normal");
+    expect(normal).toBeGreaterThan(0);
+    expect(items[normal]).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(items[1]);
+    expect(items[normal + 1]).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: "ArrowUp" });
-    expect(document.activeElement).toBe(items[0]);
+    expect(items[normal]).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: "End" });
     expect(document.activeElement).toBe(items[items.length - 1]);
@@ -1573,9 +1785,47 @@ describe("EmbeddedPlayer popover material", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));
     const subtitleSize = screen.getByRole("slider", { name: /Subtitle size/ });
-    fireEvent.change(subtitleSize, { target: { value: "1.75" } });
+    fireEvent.change(subtitleSize, { target: { value: "1.7" } });
 
-    expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("sub-scale", 1.75);
+    expect(storeMock.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ subtitleFontScale: 1.7 }));
+  });
+
+  it("lists each sound device once", async () => {
+    // Every property answers with this list; only the menu of devices reads it as one.
+    renderPlayerMock.getProperty.mockResolvedValue([
+      { name: "auto", description: "Autoselect device" },
+      { name: "coreaudio/a", description: "Headphones" },
+      { name: "coreaudio/b", description: "USB DAC" },
+      { name: "coreaudio/c", description: "USB DAC" },
+      { name: "avfoundation/a", description: "Headphones" },
+    ]);
+    render(<EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />);
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const list = await screen.findByRole("combobox", { name: /Audio output device/ });
+    await waitFor(() => expect(within(list).getAllByRole("option").map((option) => option.textContent))
+      .toEqual(["System default", "Headphones", "USB DAC", "USB DAC"]));
+  });
+
+  it("shows subtitles in the size chosen in Settings, and in the panel's", async () => {
+    storeMock.settings = { ...storeMock.settings, subtitleFontScale: 1.4 };
+    onTestFinished(() => { storeMock.settings = { ...storeMock.settings, subtitleFontScale: 1 }; });
+    const player = <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />;
+    const { rerender } = render(player);
+    await waitFor(() => expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("sub-scale", 1.4));
+
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Search and translate/ }));
+    const panel = await screen.findByRole("dialog", { name: "Subtitles" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Larger subtitles" }));
+    expect(storeMock.updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ subtitleFontScale: 1.5 }));
+    // mpv is not told about these, so they aren't offered here.
+    expect(within(panel).queryByText("Color")).toBeNull();
+    expect(within(panel).queryByText("Background")).toBeNull();
+
+    storeMock.settings = { ...storeMock.settings, subtitleFontScale: 1.5 };
+    rerender(<EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />);
+    expect(renderPlayerMock.setProperty).toHaveBeenLastCalledWith("sub-scale", 1.5);
   });
 
   it("applies a playback speed selection and closes the popover", async () => {
@@ -2251,6 +2501,47 @@ describe("native terminal transport88", () => {
     emitProperty("eof-reached", true); emitProperty("end-file", { error: true, code: -13 }); emitProperty("eof-reached", true);
     expect(fresh).toHaveBeenCalledExactlyOnceWith(90.25, expect.objectContaining({ paused: false }));
     expect(ended).not.toHaveBeenCalled(); expect(next).not.toHaveBeenCalled(); pending.resolve(true);
+  });
+  it("does not take the film for finished when the connection breaks during a jump", async () => {
+    const fresh = vi.fn(async () => true), ended = vi.fn(), next = vi.fn(), progress = vi.fn();
+    await startNative({ onPlaybackStall: fresh, onEnded: ended, onPlayNext: next, onProgress: progress });
+    emitProperty("duration", 300); emitProperty("time-pos", 17); emitProperty("time-pos", 18);
+    fireEvent.keyDown(window, { key: "9" });
+    progress.mockClear();
+    // What mpv reports for a film converted by a server that is gone.
+    emitProperty("time-pos", 270); emitProperty("seeking", true);
+    emitProperty("time-pos", 300); emitProperty("seeking", false);
+    emitProperty("eof-reached", true); emitProperty("pause", true);
+    expect(ended).not.toHaveBeenCalled(); expect(next).not.toHaveBeenCalled(); expect(progress).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Replay" })).toBeNull();
+    expect(fresh).toHaveBeenCalledExactlyOnceWith(270, expect.objectContaining({ paused: false }));
+  });
+  it("still finishes when the viewer jumps to the end", async () => {
+    const fresh = vi.fn(async () => true), ended = vi.fn();
+    await startNative({ onPlaybackStall: fresh, onEnded: ended });
+    emitProperty("duration", 300); emitProperty("time-pos", 17); emitProperty("time-pos", 18);
+    const seek = screen.getByRole("slider", { name: "Seek" });
+    vi.spyOn(seek, "getBoundingClientRect").mockReturnValue({ left: 0, width: 100 } as DOMRect);
+    fireEvent(seek, new MouseEvent("pointerdown", { bubbles: true, clientX: 100 }));
+    expect(renderPlayerMock.command).toHaveBeenCalledWith("seek", [300, "absolute"]);
+    emitProperty("time-pos", 300); emitProperty("eof-reached", true);
+    expect(ended).toHaveBeenCalledTimes(1); expect(fresh).not.toHaveBeenCalled();
+  });
+  it("says that it is loading when a jump takes a while, also while paused", async () => {
+    vi.useFakeTimers();
+    try {
+      await startNative(); progressNative();
+      expect(screen.queryByLabelText("Buffering")).toBeNull();
+      emitProperty("seeking", true);
+      act(() => { vi.advanceTimersByTime(400); });
+      expect(screen.queryByLabelText("Buffering")).toBeNull();
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(screen.getByLabelText("Buffering")).toBeTruthy();
+      emitProperty("pause", true);
+      expect(screen.getByLabelText("Buffering")).toBeTruthy();
+      emitProperty("seeking", false);
+      expect(screen.queryByLabelText("Buffering")).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
   it("[native-sync88] snapshots native state and logical audio before React commits", async () => {
     renderPlayerMock.getProperty.mockImplementation(async (name: string) => name === "track-list" ? [{ id: 2, type: "audio", lang: "jpn" }] : []);

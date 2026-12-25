@@ -11,9 +11,12 @@
 .tv-pairing-dock {
   display: grid;
   width: min(30rem, calc(100vw - 3rem));
-  gap: 0.7rem;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  gap: 0.9rem;
   padding: 1.5rem;
-  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--glass-border));
+  overflow-y: auto;
+  border: 1px solid rgba(var(--accent-rgb), 0.38);
 }
 
 /* Solid: over the dark scrim, a translucent light panel turned grey and let
@@ -21,6 +24,12 @@
 .tv-pairing-dock.glass-raised {
   background: var(--bg-2);
   backdrop-filter: none;
+}
+
+.tv-pairing-dock p {
+  margin: 0;
+  /* A server's address can be long. */
+  overflow-wrap: anywhere;
 }
 
 .tv-pairing-close {

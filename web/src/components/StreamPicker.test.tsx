@@ -179,6 +179,21 @@ describe("StreamPicker", () => {
     );
     expect(screen.getByText("Couldn't search streams")).toBeInTheDocument();
     expect(screen.getByText("Indexer timed out")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("offers to search again after the search failed", async () => {
+    const onRetry = vi.fn();
+    render(
+      <StreamPicker
+        state={baseState({ error: "The server could not be reached." })}
+        resolveStream={neverResolve}
+        onPlay={noop}
+        onRetry={onRetry}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it("renders the 'No streams found' empty state when there are no rows", () => {
@@ -228,9 +243,11 @@ describe("StreamPicker", () => {
     }
   });
 
-  it("names a source once even when it was asked twice", () => {
+  it("names a source once even when it was asked twice, and offers to try again", () => {
+    const onRetry = vi.fn();
     render(
       <StreamPicker
+        onRetry={onRetry}
         state={baseState({
           rows: [],
           sourceErrors: ["YTS", "APIBay", "YTS"].map((indexer) => ({ indexer, error: "dns" })),
@@ -242,6 +259,8 @@ describe("StreamPicker", () => {
     expect(
       screen.getByText("2 sources couldn't be reached: YTS, APIBay. Results may be incomplete."),
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("names failed sources under the empty state so empty ≠ exhaustive", () => {
@@ -497,7 +516,8 @@ describe("StreamPicker", () => {
     expect(screen.getByText("-")).toBeInTheDocument();
   });
 
-  it("routes Check provider separately from generic settings after a failed cache check", () => {
+  it("explains missing cache status quietly, and offers the provider only when a start failed", async () => {
+    // Real-Debrid no longer tells anybody, so this is on every title there.
     const onOpenSettings = vi.fn();
     const onCheckProvider = vi.fn();
     const rows = [
@@ -510,7 +530,7 @@ describe("StreamPicker", () => {
     render(
       <StreamPicker
         state={baseState({ rows })}
-        resolveStream={neverResolve}
+        resolveStream={async () => { throw new Error("Invalid API token"); }}
         onPlay={noop}
         onOpenSettings={onOpenSettings}
         onCheckProvider={onCheckProvider}
@@ -519,30 +539,14 @@ describe("StreamPicker", () => {
 
     expect(screen.getByText("Cache unknown")).toBeInTheDocument();
     expect(screen.queryByText("Will cache")).toBeNull();
-    expect(screen.getByText(/provider did not return cache status/i)).toBeInTheDocument();
+    expect(screen.getByText(/doesn't say which releases are ready/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Cached only/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Check provider" })).toBeNull();
+
+    fireEvent.click(screen.getByText("Provider status unavailable").closest("button")!);
+    expect(await screen.findByText("Invalid API token")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Check provider" }));
     expect(onCheckProvider).toHaveBeenCalledTimes(1);
-    expect(onOpenSettings).not.toHaveBeenCalled();
-  });
-
-  it("does not substitute generic settings for an absent provider callback", () => {
-    const onOpenSettings = vi.fn();
-    render(
-      <StreamPicker
-        state={baseState({ rows: [makeRow({
-          hash: "UNKNOWN",
-          title: "Provider status unavailable",
-          cacheStatus: "unavailable",
-        })] })}
-        resolveStream={neverResolve}
-        onPlay={noop}
-        onOpenSettings={onOpenSettings}
-      />,
-    );
-
-    expect(screen.getByText(/provider did not return cache status/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Check provider" })).toBeNull();
     expect(onOpenSettings).not.toHaveBeenCalled();
   });
 

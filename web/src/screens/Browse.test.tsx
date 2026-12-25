@@ -269,6 +269,21 @@ describe("Browse - fixture genre note", () => {
     ).toBeInTheDocument();
   });
 
+  it("gives the real reason when a list could not be loaded, with a way to try again", async () => {
+    // It blamed a missing TMDB key while the server was away.
+    mockBrowseContext = { kind: "genre", type: "movie", genreId: 28, genreName: "Action" };
+    const retry = vi.fn();
+    mockBrowseState = liveState({ source: "fixtures", error: "The server could not be reached.", retry });
+    render(<Browse />);
+    expect(screen.getByText(/could not be loaded: The server could not be reached/)).toBeInTheDocument();
+    expect(screen.queryByText(/needs a TMDB key/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    // The server is back: the list loads by itself.
+    window.dispatchEvent(new Event("yawf:server-returned"));
+    expect(retry).toHaveBeenCalledTimes(2);
+  });
+
   it("omits the note for a live genre browse", () => {
     mockBrowseContext = {
       kind: "genre",

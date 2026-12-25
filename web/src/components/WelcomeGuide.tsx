@@ -66,7 +66,7 @@ export function tourSteps(input: TourInput): Step[] {
     {
       icon: "play",
       title: "How it works",
-      body: "Open any title and pick a stream marked green “Instant”. It plays in seconds - streamed straight from your debrid service, with no downloading or seeding.",
+      body: "Open any title and pick a stream. A green “Instant” plays in seconds; not every debrid service shows it. It all comes straight from your service, with no downloading or seeding.",
     },
     {
       icon: "settings",
@@ -164,9 +164,8 @@ export function WelcomeGuide({
           Skip
         </button>
 
-        <div className="welcome-stage">
+        <div className="welcome-stage" key={step}>
             <div
-              key={step}
               className={`welcome-step ${dir > 0 ? "welcome-step-forward" : "welcome-step-backward"}`}
             >
               <div className="welcome-halo">

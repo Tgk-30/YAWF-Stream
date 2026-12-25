@@ -64,6 +64,22 @@ export async function prepareBrowserAppRefresh(
   await boundedWorkerRequest(registration.update(), "update", timeoutMs);
 }
 
+/** Safari remembers a file that failed to load and fails it again after a
+ * reload, without asking the server. Fetching it past the cache first makes one
+ * reload enough. A file that is still missing must not hold up the reload. */
+export async function fetchMissedAppFiles(timeoutMs = 5_000): Promise<void> {
+  const loaded = new Set(performance.getEntriesByType("resource").map(({ name }) => name));
+  const missed = Array.from(
+    document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]'),
+    ({ href }) => href,
+  ).filter((href) => href.startsWith(window.location.origin) && !loaded.has(href));
+  await boundedWorkerRequest(
+    Promise.all(missed.map((href) => fetch(href, { cache: "reload" }).then((r) => r.text()))),
+    "update",
+    timeoutMs,
+  ).catch(() => {});
+}
+
 /** Reload only the current page. This does not clear caches, workers, storage,
  * profiles, or authentication, and it does not claim that a new build exists. */
 export function reloadBrowserAppPage(

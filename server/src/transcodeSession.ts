@@ -742,6 +742,16 @@ export class TranscodeRegistry {
     return probe == null ? null : probe.subtitle === true;
   }
 
+  /** Language of the subtitle track that preserved subtitles come from. */
+  async subtitleLanguageFor(
+    sessionId: string,
+    upstreamUrl: string,
+    options: TranscodeSourceInfoOptions = {},
+  ): Promise<string | null> {
+    const probe = await this.probeStreams(sessionId, upstreamUrl, options);
+    return probe?.subtitleLanguage ?? null;
+  }
+
   async sourceInfoFor(
     sessionId: string,
     upstreamUrl: string,

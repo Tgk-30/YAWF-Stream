@@ -115,5 +115,9 @@ describe("useLibraryMembership", () => {
     const { result } = renderHook(() => useLibraryMembership(film));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(result.current.inLibrary).toBeNull();
+
+    store.listLibrary.mockResolvedValue([]);
+    act(() => void window.dispatchEvent(new Event("yawf:server-returned")));
+    await waitFor(() => expect(result.current.inLibrary).toBe(false));
   });
 });

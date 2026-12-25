@@ -113,6 +113,13 @@ export function latestResumeByMedia(
   return map;
 }
 
+/** The cards of Continue Watching: one per title, newest first. */
+export function resumeCards(records: WatchHistoryRecord[]): WatchHistoryRecord[] {
+  return Object.values(latestResumeByMedia(records)).sort((a, b) =>
+    b.lastWatched.localeCompare(a.lastWatched),
+  );
+}
+
 // MARK: - Watchlist
 
 /** A watchlist entry. The native app models the watchlist as the `watchlist`

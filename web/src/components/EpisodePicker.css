@@ -58,7 +58,7 @@
 .episode-rollup-btn.is-watched {
   border-color: rgba(102, 221, 155, 0.55);
   background: rgba(52, 199, 120, 0.16);
-  color: rgb(157, 240, 190);
+  color: var(--success);
 }
 .episode-rollup-btn:disabled {
   cursor: not-allowed;
@@ -84,7 +84,8 @@
   align-items: center;
   gap: calc(5px * var(--density-scale));
   min-height: 28px;
-  padding: calc(4px * var(--density-scale)) 0;
+  /* Keeps the focus ring off the text. */
+  padding: calc(4px * var(--density-scale)) calc(8px * var(--density-scale));
   border: 0;
   border-radius: var(--r-sm);
   color: var(--text-secondary);
@@ -99,7 +100,7 @@
   text-decoration: underline;
 }
 .episode-rollup-series-btn.is-watched {
-  color: rgb(157, 240, 190);
+  color: var(--success);
 }
 .episode-rollup-series-btn:disabled {
   cursor: not-allowed;
@@ -398,6 +399,12 @@
 .episode-stepper-btn:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+@media (pointer: coarse), (max-width: 520px) {
+  .episode-stepper-btn {
+    width: 44px;
+    height: 44px;
+  }
 }
 .episode-stepper-value {
   min-width: 26px;

@@ -1,6 +1,7 @@
 import type { MediaPreview } from "../models/media";
 import type { PlaybackPrefs } from "../storage/models";
 import type { WatchHistoryUpsert } from "../storage/types";
+import { SERVER_RETURNED_EVENT } from "../lib/serverFetch";
 
 /** Serial, coalescing, best-effort persistence for frequently sampled progress. */
 export interface ProgressWriteJob {
@@ -56,8 +57,14 @@ export class ProgressWriteQueue {
   private readonly storeIds = new WeakMap<object, number>();
   private nextStoreId = 1;
   private readonly pending = new Map<string, ProgressWriteJob>();
+  /** The newest place per title that could not be stored. Sent once more when
+   * the server is back, so a film closed while it was away opens where it was. */
+  private readonly unsaved = new Map<string, ProgressWriteJob>();
   private active: { job: ProgressWriteJob; controller: AbortController } | null = null;
   private draining: Promise<void> | null = null;
+
+  /** `onSavedLate` runs once places are stored that had to wait for the server. */
+  constructor(private readonly onSavedLate?: () => void) {}
 
   recordResume(
     store: {
@@ -135,7 +142,8 @@ export class ProgressWriteQueue {
     const key = JSON.stringify([storeId, job.generation, job.mediaId, job.episodeId]);
     // Moving an overwritten key to the end preserves the ordering of the
     // latest snapshots while ensuring only one pending snapshot per identity.
-    const previous = this.pending.get(key);
+    const previous = this.pending.get(key) ?? this.unsaved.get(key);
+    this.unsaved.delete(key);
     const nextJob = previous != null && job.mergeSnapshot != null
       ? {
           ...job,
@@ -144,17 +152,48 @@ export class ProgressWriteQueue {
       : job;
     this.pending.delete(key);
     this.pending.set(key, nextJob);
-    while (this.pending.size > MAX_PENDING_PROGRESS_WRITES) {
-      const oldest = this.pending.keys().next().value as string | undefined;
-      if (oldest == null) break;
-      this.pending.delete(oldest);
-    }
+    this.trim(this.pending);
     this.kick();
   }
+
+  private trim(jobs: Map<string, ProgressWriteJob>): void {
+    while (jobs.size > MAX_PENDING_PROGRESS_WRITES) {
+      const oldest = jobs.keys().next().value as string | undefined;
+      if (oldest == null) break;
+      jobs.delete(oldest);
+    }
+  }
+
+  private keepUnsaved(key: string, job: ProgressWriteJob): void {
+    const newer = this.pending.get(key);
+    if (newer != null) {
+      if (newer.mergeSnapshot != null) {
+        newer.snapshot = newer.mergeSnapshot(job.snapshot, newer.snapshot);
+      }
+      return;
+    }
+    if (this.unsaved.size === 0 && typeof window !== "undefined") {
+      window.addEventListener(SERVER_RETURNED_EVENT, this.sendUnsaved, { once: true });
+    }
+    this.unsaved.set(key, job);
+    this.trim(this.unsaved);
+  }
+
+  private readonly sendUnsaved = (): void => {
+    const jobs = [...this.unsaved];
+    this.unsaved.clear();
+    if (jobs.length === 0) return;
+    for (const [key, job] of jobs) this.pending.set(key, job);
+    this.kick();
+    void this.flush().then(() => this.onSavedLate?.());
+  };
 
   cancelGeneration(generation: number): void {
     for (const [key, job] of this.pending) {
       if (job.generation === generation) this.pending.delete(key);
+    }
+    for (const [key, job] of this.unsaved) {
+      if (job.generation === generation) this.unsaved.delete(key);
     }
     if (this.active?.job.generation === generation) this.active.controller.abort();
   }
@@ -223,7 +262,9 @@ export class ProgressWriteQueue {
       try {
         await job.write(controller.signal, job.snapshot);
       } catch {
-        // Progress is best-effort; later snapshots continue through the queue.
+        // Best-effort: later snapshots continue through the queue, and the
+        // newest one of a title waits for the server unless it was cancelled.
+        if (!controller.signal.aborted) this.keepUnsaved(key, job);
       } finally {
         if (this.active?.job === job) this.active = null;
       }
@@ -232,6 +273,6 @@ export class ProgressWriteQueue {
 }
 
 /** Passed by the lazy player screen; each provider creates its own queue. */
-export function createProgressWriteQueue(): ProgressWriteQueue {
-  return new ProgressWriteQueue();
+export function createProgressWriteQueue(onSavedLate?: () => void): ProgressWriteQueue {
+  return new ProgressWriteQueue(onSavedLate);
 }

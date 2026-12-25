@@ -93,11 +93,10 @@ import { useTheme } from "./theme/useTheme";
 import { useRouteScrollReset } from "./lib/useRouteScrollReset";
 import "./App.css";
 
-// First-paint screens stay eager. Discover is the landing screen; Watchlist and
-// History are small structural lists that read already-loaded store state.
+// First-paint screens stay eager. Discover is the landing screen; Watchlist is a
+// small structural list that reads already-loaded store state.
 import { Discover } from "./screens/Discover";
 import { Watchlist } from "./screens/Watchlist";
-import { History } from "./screens/History";
 
 // Heavy / not-on-first-paint screens + overlays are code-split into their own
 // chunks (React.lazy), so the initial bundle doesn't carry them. The Detail
@@ -106,6 +105,9 @@ import { History } from "./screens/History";
 // inside a <Suspense> with a glass Spinner fallback while its chunk downloads.
 const Calendar = lazy(() =>
   import("./screens/Calendar").then((m) => ({ default: m.Calendar })),
+);
+const History = lazy(() =>
+  import("./screens/History").then((m) => ({ default: m.History })),
 );
 const Search = lazy(() =>
   import("./screens/Search").then((m) => ({ default: m.Search })),
@@ -522,6 +524,13 @@ export function App() {
   // Re-openable build-profile welcome (the first-run TierOnboarding), so a user
   // can revisit the "getting started" guidance from Settings after dismissing it.
   const [tierWelcomeOpen, setTierWelcomeOpen] = useState(false);
+  /** Closes whichever small window could not load its files. */
+  const closeWindows = () => {
+    for (const close of [setProfilePickerOpen, setLaunchPickerOpen, setCommandPaletteRequested,
+      setWelcomeGuideOpen, setTourOpen, setShortcutsOpen, setTierWelcomeOpen, setFirstRunOpen]) {
+      close(false);
+    }
+  };
   useEffect(() => {
     const open = () => setTierWelcomeOpen(true);
     window.addEventListener("ds:open-tier-welcome", open);
@@ -592,6 +601,7 @@ export function App() {
     whenIdle(() => {
       void import("./screens/Detail");
       void import("./screens/Browse");
+      void import("./screens/History");
     });
   }, []);
 
@@ -823,7 +833,17 @@ export function App() {
 
       {/* Lazily-loaded overlays - each chunk downloads only when first opened.
           A null Suspense fallback is correct here: these are modals, so "nothing
-          for a frame" is invisible until the chunk resolves. */}
+          for a frame" is invisible until the chunk resolves. Their own
+          boundary: one that cannot load closes, instead of taking the page or
+          a running film down with it. */}
+      <ErrorBoundary
+        label="window"
+        resetKey={[profilePickerOpen, launchPickerOpen, commandPaletteRequested, welcomeGuideOpen,
+          tourOpen, shortcutsOpen, tierWelcomeOpen, firstRunOpen].join()}
+        onGoHome={closeWindows}
+        homeLabel="Close"
+        overlay
+      >
       <Suspense fallback={null}>
         {profilePickerOpen && (isServerMode() ? (
           <ProfilePicker onClose={() => setProfilePickerOpen(false)} />
@@ -835,10 +855,6 @@ export function App() {
         {launchPickerOpen && !localProfileLocked && (
           <LocalProfilePicker mode="select" onClose={() => setLaunchPickerOpen(false)} />
         )}
-        {localProfileLocked && (
-          <LocalProfilePicker mode="lock" onClose={() => {}} />
-        )}
-
         {/* ⌘K quick switcher - fetched only after its first shortcut. */}
         {commandPaletteRequested && (
           <Suspense fallback={null}>
@@ -868,6 +884,13 @@ export function App() {
             skip - the wizard persists its own onboarding_completed flag). */}
         {firstRunOpen && <FirstRunWizard onDone={closeWizard} onClose={closeWizard} />}
       </Suspense>
+      </ErrorBoundary>
+      {/* Not in there: a lock that cannot load must never open by closing. */}
+      {localProfileLocked && (
+        <Suspense fallback={null}>
+          <LocalProfilePicker mode="lock" onClose={() => {}} />
+        </Suspense>
+      )}
 
       {showCastDock && (
         <Suspense fallback={null}>

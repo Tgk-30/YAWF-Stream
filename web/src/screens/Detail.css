@@ -87,7 +87,6 @@
   line-height: 1.5;
 }
 .detail-nokey-link {
-  margin-left: calc(6px * var(--density-scale));
   border: none;
   background: none;
   padding: 0;

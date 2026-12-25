@@ -126,6 +126,16 @@ describe("SpotlightTour", () => {
     rafSpy.mockRestore();
   });
 
+  it("keeps the whole card in a low window, however tall its text makes it", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 667, writable: true });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 375, writable: true });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(250);
+    anchor("discover", { top: 290, left: 30, width: 110, height: 66 });
+    render(<SpotlightTour steps={STEPS} onDone={() => {}} />);
+    const card = document.querySelector(".tour-tip") as HTMLElement;
+    expect(parseFloat(card.style.top)).toBe(375 - 250 - 16);
+  });
+
   it("respects placement preference and falls back to available room", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1000, writable: true });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 800, writable: true });

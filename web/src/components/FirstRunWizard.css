@@ -275,6 +275,10 @@
   gap: var(--sp-sm);
   margin-top: var(--sp-md);
 }
+/* The tick is an answer to the notes above it, so it stands apart from them. */
+.first-run-quick-ack {
+  margin-top: calc(14px * var(--density-scale));
+}
 /* Wrapped lines stay beside the checkbox instead of running under it. */
 .first-run-quick-ack > span {
   display: flex;
@@ -454,9 +458,10 @@ html[data-tv-mode="true"] .server-setup-card .first-run-skip {
   width: 100%;
   border-radius: var(--r-sm);
   border: 0.75px solid var(--glass-border);
-  background: var(--glass-tint-control, rgba(255, 255, 255, 0.06));
+  /* Not the short form: it would erase the arrow Select.css draws. */
+  background-color: var(--glass-tint-control, rgba(255, 255, 255, 0.06));
   color: var(--text-primary);
-  padding: 0 calc(14px * var(--density-scale));
+  padding: 0 calc(28px * var(--density-scale)) 0 calc(14px * var(--density-scale));
   min-height: 42px;
   font: inherit;
   outline: none;
@@ -654,6 +659,10 @@ html[data-tv-mode="true"] .server-setup-card .first-run-skip {
   font-size: 0.75rem;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+
+.first-run-hint + .first-run-hint {
+  margin-top: calc(8px * var(--density-scale));
 }
 
 /* Skip-confirm warning box */

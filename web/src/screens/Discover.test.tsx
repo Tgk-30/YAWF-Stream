@@ -30,6 +30,11 @@ let mockDiscover: {
 const openBrowse = vi.fn();
 const openDetail = vi.fn();
 const navigate = vi.fn();
+let desktopApp = false;
+vi.mock("../lib/tauri", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/tauri")>()),
+  isDesktopTauri: () => desktopApp,
+}));
 const openSettingsSection = vi.fn();
 let mockContinueWatching: WatchHistoryRecord[] = [];
 let mockServices: {
@@ -42,6 +47,9 @@ vi.mock("../data/discover", () => ({
   // match the real non-optional field rather than leaving it undefined.
   useDiscover: () => ({ railsLoading: false, ...mockDiscover }),
 }));
+
+let kidsProfile = false;
+vi.mock("../lib/ServerSessionContext", () => ({ useIsKidProfile: () => kidsProfile }));
 
 vi.mock("../store/AppStore", () => ({
   useAppStore: () => ({
@@ -159,6 +167,7 @@ function historyRecord(
 }
 
 beforeEach(() => {
+  kidsProfile = false;
   mockDiscover = { data: null, loading: true };
   mockContinueWatching = [];
   mockServices = { tmdb: null, ai: null };
@@ -194,6 +203,14 @@ describe("Discover skeleton", () => {
 });
 
 describe("Discover loaded", () => {
+  it("does not offer a child viewer the search their profile lacks", async () => {
+    kidsProfile = true;
+    mockDiscover = { data: emptyData(), loading: false, railsLoading: false, source: "live", error: null };
+    render(<Discover />);
+    expect(screen.getByText("No discovery titles are available right now.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Search catalog" })).not.toBeInTheDocument();
+  });
+
   it("explains a settled empty catalog and opens Search", async () => {
     mockDiscover = {
       data: emptyData(),
@@ -245,7 +262,7 @@ describe("Discover loaded", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("Sample catalog");
     expect(screen.getByRole("status")).toHaveTextContent(
-      "TMDB rejected the configured key.",
+      "TMDB rejected the configured key. Showing bundled sample titles instead.",
     );
     expect(screen.getByTestId("hero")).toBeInTheDocument();
     expect(screen.queryByText("Nothing to discover yet")).toBeNull();
@@ -308,18 +325,29 @@ describe("Discover loaded", () => {
     expect(screen.queryByText("Nothing to discover yet")).toBeNull();
   });
 
-  it("shows the honest Offline state with a Downloads recovery action", async () => {
+  it("says Offline mode is on, and offers Downloads only where films can be kept", async () => {
     mockDiscover = {
       data: fullData(),
       loading: false,
       source: "offline",
-      error: "Offline mode is active.",
+      error: "Offline mode is on.",
     };
-    render(<Discover />);
+    const { unmount } = render(<Discover />);
 
     expect(screen.getByRole("status")).toHaveTextContent("Offline catalog");
-    await userEvent.click(screen.getByRole("button", { name: "Open Downloads" }));
-    expect(navigate).toHaveBeenCalledWith("downloads");
+    expect(screen.queryByRole("button", { name: "Open Downloads" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Privacy settings" }));
+    expect(openSettingsSection).toHaveBeenCalledWith("privacy");
+    unmount();
+
+    desktopApp = true;
+    try {
+      render(<Discover />);
+      await userEvent.click(screen.getByRole("button", { name: "Open Downloads" }));
+      expect(navigate).toHaveBeenCalledWith("downloads");
+    } finally {
+      desktopApp = false;
+    }
   });
 
   it("renders hero and all rails when data is present", () => {
@@ -477,6 +505,21 @@ describe("Discover Continue Watching", () => {
     render(<Discover />);
     expect(within(screen.getByTestId("cw-rail")).getByText("cw-next")).toBeInTheDocument();
     expect(screen.queryByText("cw-viewed")).toBeNull();
+  });
+
+  it("shows a series once, at the episode watched last", () => {
+    const episode = (id: string, episodeId: string, lastWatched: string) => ({
+      ...historyRecord(id, 50, 100), mediaId: "show", episodeId, lastWatched, preview: preview("show"),
+    });
+    mockContinueWatching = [
+      episode("older", "s2e3", "2026-01-01T10:00:00.000Z"),
+      { ...historyRecord("film", 50, 100), lastWatched: "2026-01-02T10:00:00.000Z" },
+      episode("newer", "s1e2", "2026-01-03T10:00:00.000Z"),
+    ];
+    mockDiscover = { data: fullData(), loading: false };
+    render(<Discover />);
+    const cards = within(screen.getByTestId("cw-rail")).getAllByRole("button");
+    expect(cards.map((card) => card.textContent)).toEqual(["cw-newer", "cw-film"]);
   });
 
   it("hides the rail entirely when nothing is resumable (hasResumePoint filter)", () => {

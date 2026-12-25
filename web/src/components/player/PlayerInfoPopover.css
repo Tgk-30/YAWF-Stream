@@ -1,11 +1,12 @@
 .player-info-popover {
   position: absolute;
-  top: max(66px, var(--safe-area-top));
+  /* Below the title row, whose buttons start under a status bar or notch. */
+  --player-info-top: calc(max(18px, var(--safe-area-top)) + 48px + var(--player-top-shift, 0px));
+  top: var(--player-info-top);
   right: max(24px, var(--safe-area-right));
   z-index: 14;
   width: min(330px, calc(100vw - 48px));
-  max-height: calc(100vh - max(66px, var(--safe-area-top)) - max(12px, var(--safe-area-bottom)));
-  max-height: calc(100dvh - max(66px, var(--safe-area-top)) - max(12px, var(--safe-area-bottom)));
+  max-height: calc(var(--screen-height) - var(--player-info-top) - max(12px, var(--safe-area-bottom)));
   overflow-y: auto;
   padding: calc(14px * var(--density-scale));
   border-radius: var(--r-lg, calc(16px * var(--radius-scale)));
@@ -141,12 +142,10 @@
 
 @media (max-width: 640px) {
   .player-info-popover {
-    top: max(58px, var(--safe-area-top));
+    --player-info-top: calc(max(12px, var(--safe-area-top)) + 46px + var(--player-top-shift, 0px));
     right: max(12px, var(--safe-area-right));
     left: max(12px, var(--safe-area-left));
     width: auto;
-    max-height: calc(100vh - max(58px, var(--safe-area-top)) - max(12px, var(--safe-area-bottom)));
-    max-height: calc(100dvh - max(58px, var(--safe-area-top)) - max(12px, var(--safe-area-bottom)));
   }
 }
 

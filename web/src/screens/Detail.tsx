@@ -11,7 +11,7 @@
 // no-key fallback that still shows the hero. Streams need configured indexers +
 // debrid; without them the picker shows a clear empty state.
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAppStore, useCachedResolutions } from "../store/AppStore";
 import { createProgressWriteQueue } from "../store/progressWriteQueue";
@@ -39,7 +39,9 @@ import {
 } from "../data/episodeSource";
 import { filterStreamRows } from "../data/streams";
 import { EpisodePicker } from "../components/EpisodePicker";
+import { airsAfter } from "../lib/episodeAirDate";
 import { loadEpisodeOverrides, withEpisodeOverride } from "../lib/episodeOverrides";
+import { localISODate } from "../lib/metadata";
 import { DetailHero, type TasteSignal } from "../components/DetailHero";
 import { RatingReveal } from "../components/RatingReveal";
 import { DetailAnalysis } from "../components/DetailAnalysis";
@@ -83,6 +85,7 @@ import {
   type ServerTranscodeQuality,
 } from "../lib/serverApi";
 import { configuredServerURL, isServerMode } from "../lib/serverMode";
+import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import { isDesktopTauri } from "../lib/tauri";
 import { deviceKind } from "../lib/platform";
 import { assertNetworkAllowed, getNetworkMode, isRequestExempt } from "../lib/networkPolicy";
@@ -383,7 +386,9 @@ export function Detail() {
     ],
   );
 
-  const detail = useDetail(detailItem, services.tmdb);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const loadAgain = useCallback(() => setLoadAttempt((n) => n + 1), []);
+  const detail = useDetail(detailItem, services.tmdb, loadAttempt);
 
   // Series episode selection: a user's explicit pick (persisted per title so
   // "I was browsing S3" survives a restart) wins; otherwise default to the
@@ -550,13 +555,16 @@ export function Detail() {
     services.indexers,
     services.debrid,
     detail.loading || episodeGuidePending,
+    loadAttempt,
   );
-  // When the server could not look the title up at all, say that instead of
-  // sending the person to check a TMDB key that may be fine.
+  // When the title could not be looked up at all, say that instead of sending
+  // the person to check a TMDB key that may be fine.
   const lookupError =
-    isServerMode() && !detail.loading && detail.data.imdbId == null ? detail.error : null;
+    !detail.keyRefused && !detail.loading && detail.data.imdbId == null ? detail.error : null;
+  const shownStreams = lookupError != null ? { ...streams, error: lookupError } : streams;
   const confirmedMissingImdbId =
-    streams.missingImdbId && !detail.loading && detail.data.imdbId == null;
+    streams.missingImdbId && !detail.loading && detail.data.imdbId == null && lookupError == null;
+  useRetryWhenServerReturns(lookupError != null || streams.error != null, loadAgain);
 
   // Download selection intentionally follows the current list's source order.
   // The first row at a selected resolution is the same "best currently listed"
@@ -589,6 +597,7 @@ export function Detail() {
   }, [detailItem, continueWatching]);
 
   const [player, setPlayer] = useState<ActivePlayer | null>(null);
+  const [closedPlayers, setClosedPlayers] = useState(0);
   const playerRef = useRef<ActivePlayer | null>(null);
   const playerSourceRevisionRef = useRef(0);
   const playbackEpochRef = useRef(0);
@@ -705,18 +714,24 @@ export function Detail() {
     services.tmdb,
     detail.data.imdbId,
   );
-  const upNextTarget = useMemo(
-    () =>
-      player?.episodeId != null &&
-      player.season != null &&
-      player.episode != null
-        ? nextEpisodeFor(
-            { season: player.season, episode: player.episode },
-            seasonsState.seasons,
-          )
-        : null,
-    [player, seasonsState.seasons],
-  );
+  const upNextTarget = useMemo(() => {
+    if (player?.episodeId == null || player.season == null || player.episode == null) return null;
+    const next = nextEpisodeFor(
+      { season: player.season, episode: player.episode },
+      seasonsState.seasons,
+    );
+    if (next == null) return null;
+    // An episode that has not aired yet has nothing to play. A new season's
+    // own date counts while its episodes are not loaded.
+    const airDate =
+      selectedSeasonEpisodes.episodes.find(
+        (ep) => ep.seasonNumber === next.season && ep.episodeNumber === next.episode,
+      )?.airDate ??
+      (next.episode === 1
+        ? seasonsState.seasons.find((s) => s.seasonNumber === next.season)?.airDate
+        : null);
+    return airsAfter(airDate, localISODate(Date.now())) ? null : next;
+  }, [player, seasonsState.seasons, selectedSeasonEpisodes.episodes]);
   const seriesWatched =
     detailItem?.type === "series" &&
     seriesIsWatched(watchedDetail.episodeIds, seasonsState.seasons);
@@ -734,6 +749,9 @@ export function Detail() {
   const nextEpisodeRef = useRef<{ season: number; episode: number } | null>(null);
   const [openingNext, setOpeningNext] = useState<{ season: number; episode: number } | null>(null);
   const [openNextError, setOpenNextError] = useState<string | null>(null);
+  const [openNextNote, setOpenNextNote] = useState<string | null>(null);
+  // The release that was playing when the viewer moved on to the next episode.
+  const previousReleaseRef = useRef<string | null>(null);
   const stopOpeningNext = () => {
     nextEpisodeRef.current = null;
     setOpeningNext(null);
@@ -743,7 +761,10 @@ export function Detail() {
   useEffect(() => () => {
     nextEpisodeRef.current = null;
   }, []);
-  useEffect(() => setOpenNextError(null), [detailItem?.id, selected?.season, selected?.episode]);
+  useEffect(() => {
+    setOpenNextError(null);
+    setOpenNextNote(null);
+  }, [detailItem?.id, selected?.season, selected?.episode]);
   const selectedRef = useRef(selected);
   useEffect(() => {
     selectedRef.current = selected;
@@ -834,14 +855,29 @@ export function Detail() {
       return;
     }
     const target = autoPlayPending;
-    const row = filterStreamRows(streams.rows, settings).find(
-      (r) => r.cachedOn != null,
+    // Real-Debrid no longer says what is ready. "Cached only" then hides every
+    // release, so it does not count here, as in the list. The release that was
+    // just playing is ready, so a season pack goes on by itself.
+    const readinessUnknown = streams.rows.length > 0 &&
+      streams.rows.every((r) => r.cachedOn == null && r.cacheStatus === "unavailable");
+    const playable = filterStreamRows(
+      streams.rows,
+      readinessUnknown ? { ...settings, streamCachedOnly: false } : settings,
     );
+    const row = playable.find((r) => r.cachedOn != null) ??
+      playable.find((r) =>
+        r.cacheStatus !== "not_cached" && r.result.infoHash != null &&
+        r.result.infoHash.toLowerCase() === previousReleaseRef.current);
     setAutoPlayPending(null);
     if (row == null) {
       // Nothing instant for the next episode - land the user on the honest,
       // episode-scoped stream list instead of auto-playing something uncached.
       stopOpeningNext();
+      if (readinessUnknown) {
+        setOpenNextNote(
+          `${episodeLabel(target.season, target.episode)} did not start by itself: your provider doesn't say which releases are ready. Choose one.`,
+        );
+      }
       revealStreams();
       return;
     }
@@ -970,15 +1006,6 @@ export function Detail() {
   if (detailItem == null) return null;
 
   const item = detail.data.item;
-  if (item == null && !detail.loading && getNetworkMode() === "offline") {
-    return (
-      <div className="detail" role="status">
-        <p className="detail-nokey-hint t-secondary">
-          {detail.error ?? "Not available offline (not cached yet)."}
-        </p>
-      </div>
-    );
-  }
   const currentDetailItem = detailItem;
   const inWatchlist = isInWatchlist(watchlist, detailItem.id);
   // A pre-resolved, ready-to-play stream from the watchlist auto-resolve job.
@@ -1226,13 +1253,16 @@ export function Detail() {
     refreshGenerationRef.current += 1;
     playerRef.current = null;
     setPlayer(null);
-    // WebviewPlayer emits its final progress report from unmount cleanup. Run
-    // the one-per-session slice refresh on the next task so that write is
-    // registered first; AppStore then waits for it before reading the slice.
-    window.setTimeout(() => {
-      void refreshContinueWatching();
-    }, 0);
+    setClosedPlayers((count) => count + 1);
   }
+
+  // The player sends its last progress report while it unmounts. This effect
+  // runs after that, so AppStore waits for the write before it reads the list.
+  // A timer is too early on a slow phone: the film then opened again at an
+  // older place, with the subtitles that had just been switched off.
+  useEffect(() => {
+    if (closedPlayers > 0) void refreshContinueWatching();
+  }, [closedPlayers, refreshContinueWatching]);
 
   function closeDetailScreen(): void {
     playbackPreparationGenerationRef.current += 1;
@@ -1387,7 +1417,11 @@ export function Detail() {
       try {
         assertNetworkAllowed("streaming", "player");
       } catch {
-        setDownloadNotice("Streaming is turned off in Offline mode. Your downloaded titles still play from Downloads.");
+        setDownloadNotice(
+          isDesktopTauri()
+            ? "Streaming is turned off in Offline mode. Your downloaded titles still play from Downloads."
+            : "Streaming is turned off in Offline mode. You can turn it off in Settings, under Privacy.",
+        );
         return;
       }
     }
@@ -1698,8 +1732,7 @@ export function Detail() {
         episode.seasonNumber === upNextTarget.season &&
         episode.episodeNumber === upNextTarget.episode,
       );
-      const today = new Date().toISOString().slice(0, 10);
-      if (target == null || (target.airDate != null && target.airDate > today)) return;
+      if (target == null || airsAfter(target.airDate, localISODate(Date.now()))) return;
       await getStore().recordHistory({
         mediaId: detailItem.id,
         episodeId: episodeIdFor(upNextTarget.season, upNextTarget.episode),
@@ -1720,6 +1753,7 @@ export function Detail() {
    * search - and queues the auto-play attempt for when the new rows land. */
   function handlePlayNext() {
     if (upNextTarget == null || detailItem == null) return;
+    previousReleaseRef.current = player?.sourceHash?.toLowerCase() ?? null;
     closePlayer();
     selectEpisode(detailItem.id, upNextTarget);
     nextEpisodeRef.current = upNextTarget;
@@ -2034,9 +2068,14 @@ export function Detail() {
     ).catch(() => setDownloadNotice("The episode guide could not be loaded."));
   }
 
-  if (detail.refused && serverSession?.isKid === true) {
-    // Nothing on the page works for this profile, so it only says so. It used
-    // to blame a missing TMDB key and offer to "Set up streaming".
+  const refusedHere = detail.refused && serverSession?.isKid === true;
+  // After every hook: a return further up ended this page in a crash.
+  const notSavedForOffline =
+    item == null && !detail.loading && getNetworkMode() === "offline";
+  if (refusedHere || notSavedForOffline) {
+    // Nothing on the page works for this profile, or without a connection, so
+    // it only says so. It used to blame a missing TMDB key and offer to "Set
+    // up streaming".
     return (
       <div
         className="detail"
@@ -2049,11 +2088,17 @@ export function Detail() {
         <div className="detail-refused">
           <EmptyState
             icon="info"
-            title={`${detailItem.title} isn't available here`}
+            title={
+              refusedHere
+                ? `${detailItem.title} isn't available here`
+                : `${detailItem.title} isn't saved on this device`
+            }
             subtitle={
-              detailItem.type === "series"
-                ? "This profile can only open films. Shows don't carry an age rating it can check."
-                : "It's above the age limit set for this profile."
+              notSavedForOffline
+                ? "YAWF Stream is in Offline mode, and the details of this title were never loaded here. You can change the mode in Settings, under Privacy."
+                : detailItem.type === "series"
+                  ? "This profile can only open films. Shows don't carry an age rating it can check."
+                  : "It's above the age limit set for this profile."
             }
             actions={
               <button type="button" className="btn btn-prominent" onClick={closeDetailScreen}>
@@ -2340,20 +2385,29 @@ export function Detail() {
         <p className="detail-download-notice" role="status">{downloadNotice}</p>
       )}
 
-      {/* No-metadata-key hint: the hero renders from the catalog preview alone
-          (no overview/genres) - say why, and where to fix it, instead of just
-          looking sparse. Local Mode only; Server Mode proxies the server key. */}
+      {/* The hero renders from the catalog preview alone (no overview/genres):
+          say why, and what helps, instead of just looking sparse. Local Mode
+          only; Server Mode proxies the server key. */}
       {item && detail.source === "fixtures" && !detail.loading && !isServerMode() && (
         <p className="detail-nokey-hint t-secondary">
-          Showing basic info - add a free TMDB key for the full details:
-          overview, genres, and the episode guide.
-          <button
-            type="button"
-            className="detail-nokey-link"
-            onClick={() => openSettingsSection("keys")}
-          >
-            Add a key in Settings
-          </button>
+          {detail.error != null && !detail.keyRefused
+            ? `Showing basic info - the full details could not be loaded: ${detail.error.replace(/[.\s]*$/, "")}.`
+            : detail.keyRefused
+              ? "Showing basic info - TMDB does not accept the saved key, so the overview, genres, and the episode guide are missing."
+              : "Showing basic info - add a free TMDB key for the full details: overview, genres, and the episode guide."}{" "}
+          {detail.error != null && !detail.keyRefused ? (
+            <button type="button" className="detail-nokey-link" onClick={loadAgain}>
+              Try again
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="detail-nokey-link"
+              onClick={() => openSettingsSection("keys")}
+            >
+              {detail.keyRefused ? "Check the key in Settings" : "Add a key in Settings"}
+            </button>
+          )}
         </p>
       )}
 
@@ -2432,6 +2486,7 @@ export function Detail() {
             selectEpisode(detailItem.id, next);
             openDetailSources();
           }}
+          onStep={(next) => selectEpisode(detailItem.id, next)}
           progressByEpisodeId={progressByEpisodeId}
           watchedEpisodeIds={new Set(watchedDetail.episodeIds)}
           onToggleWatched={(episode, watched) =>
@@ -2452,7 +2507,7 @@ export function Detail() {
           ref={streamsAnchorRef}
         >
           <StreamPicker
-            state={lookupError != null ? { ...streams, error: lookupError } : streams}
+            state={shownStreams}
             resolveStream={resolvePickerStream}
             onPlay={handlePlay}
             episodeLabel={null}
@@ -2462,6 +2517,7 @@ export function Detail() {
             directTorrentAvailable={directTorrentAvailable}
             onOpenSettings={openSettingsSection}
             onCheckProvider={() => openSettingsSection("debrid")}
+            onRetry={loadAgain}
           />
         </div>
       )}
@@ -2505,8 +2561,10 @@ export function Detail() {
             </div>
             <div className="episode-streams-body">
               <StreamPicker
-                state={streams}
+                state={shownStreams}
                 openError={openNextError}
+                openNote={openNextNote}
+                onRetry={loadAgain}
                 resolveStream={resolvePickerStream}
                 onPlay={handlePlay}
                 episodeLabel={episodeLabel(selected.season, selected.episode)}

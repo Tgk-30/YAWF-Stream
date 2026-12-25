@@ -59,6 +59,7 @@ import { getStore, swapLocalProfileStore } from "../storage";
 import { RemoteStore } from "../storage/RemoteStore";
 import type { ProgressWriteQueue } from "./progressWriteQueue";
 import { AutoResolveScheduler } from "../lib/autoResolve";
+import { LOST_SETTINGS_SAVED_EVENT, SERVER_RETURNED_EVENT } from "../lib/serverFetch";
 import { isServerMode } from "../lib/serverMode";
 import { isTVMode } from "../lib/tvMode";
 import { onBackDismissOpened, topBackDismiss } from "../components/backDismiss";
@@ -347,7 +348,7 @@ export interface AppStore {
    * factory so its implementation stays off the initial load. For series pass
    * the playing episode's id (`s2e5`); movies omit it / pass null. */
   recordResume: (
-    createQueue: () => ProgressWriteQueue,
+    createQueue: (onSavedLate?: () => void) => ProgressWriteQueue,
     item: MediaPreview,
     progressSeconds: number,
     durationSeconds: number | null,
@@ -1524,6 +1525,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const consumePendingSearch = useCallback(() => setPendingSearch(null), []);
 
+  // After a failed save the screen shows settings the store never got. The next
+  // save must compare with what the store last had, not with the screen, or it
+  // skips exactly the changes that were lost and still reports success.
+  const unsavedBaseRef = useRef<{ generation: number; settings: AppSettings } | null>(null);
+
   const updateSettings = useCallback((next: AppSettings): Promise<SaveResult> => {
     // Optimistically update in-memory (and rebuild services only when their
     // config changes), then persist to the durable Store. Persisting can reject
@@ -1537,15 +1543,43 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     // every existing caller safe to ignore the result.
     setNetworkMode(next.networkMode);
     setSettings(next);
-    return saveSettingsToStore(next, { previous: settingsRef.current }).then(
-      () => ({ ok: true as const }),
+    const generation = profileReadGenerationRef.current;
+    const unsavedBase = () =>
+      unsavedBaseRef.current?.generation === generation ? unsavedBaseRef.current : null;
+    const startedFrom = unsavedBase();
+    const previous = startedFrom?.settings ?? settingsRef.current;
+    return saveSettingsToStore(next, { previous }).then(
+      () => {
+        if (startedFrom != null && unsavedBaseRef.current === startedFrom) {
+          unsavedBaseRef.current = null;
+        }
+        return { ok: true as const };
+      },
       (err: unknown) => {
+        if (profileReadGenerationRef.current === generation) {
+          unsavedBaseRef.current = {
+            generation,
+            settings: unsavedBase()?.settings ?? previous,
+          };
+        }
         // eslint-disable-next-line no-console
         console.error("Failed to persist settings:", err);
         return { ok: false as const };
       },
     );
   }, []);
+
+  // The server is back: store what it missed. The page the change was made on may
+  // be closed or scrolled away from its "Save again" by now.
+  useEffect(() => {
+    const saveLost = async () => {
+      if (unsavedBaseRef.current?.generation !== profileReadGenerationRef.current) return;
+      const { ok } = await updateSettings(settingsRef.current);
+      if (ok) window.dispatchEvent(new Event(LOST_SETTINGS_SAVED_EVENT));
+    };
+    window.addEventListener(SERVER_RETURNED_EVENT, saveLost);
+    return () => window.removeEventListener(SERVER_RETURNED_EVENT, saveLost);
+  }, [updateSettings]);
 
   const markCalendarSeen = useCallback(() => {
     bumpAuxiliaryRevision("calendarLastSeenAt");
@@ -1766,14 +1800,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (resumeWritesBlockedRef.current) return;
       // Detail already has the queue code loaded. Admit the first report
       // synchronously, with one queue owned by this provider across sessions.
-      const queue = resumeWriteQueueRef.current ??= createQueue();
+      const queue = resumeWriteQueueRef.current ??= createQueue(() => void refreshContinueWatching());
       const store = getStore();
       queue.recordResume(
         store, profileReadGenerationRef.current, store instanceof RemoteStore,
         item, progressSeconds, durationSeconds, episodeId, prefs,
       );
     },
-    [],
+    [refreshContinueWatching],
   );
 
   // Effective experience tier. Server Mode is authoritative from the profile

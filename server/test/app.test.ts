@@ -83,7 +83,7 @@ function makeFakeTranscoder(opts: { detect?: boolean; writeOutput?: boolean; sou
             [
               "#EXTM3U",
               ...(includesSubtitle
-                ? [`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Embedded",DEFAULT=YES,URI="${subtitlePlaylist}"`]
+                ? [`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="subtitle_0",DEFAULT=YES,URI="${subtitlePlaylist}"`]
                 : []),
               ...renditions.flatMap((rendition) => [
                 `#EXT-X-STREAM-INF:BANDWIDTH=${metadata[rendition]![0]},RESOLUTION=${metadata[rendition]![1]}${includesSubtitle ? ',SUBTITLES="subs"' : ""}`,
@@ -926,6 +926,46 @@ describe("YAWF Stream server", () => {
         expect(missing.headers["cache-control"]).toBe("no-store");
         expect(missing.headers["content-type"]).not.toContain("text/html");
       }
+    } finally {
+      await staticApp.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("sends its background videos in parts, which Safari needs to play them", async () => {
+    const root = mkdtempSync(join(tmpdir(), "yawf-static-video-"));
+    mkdirSync(join(root, "videos"));
+    writeFileSync(join(root, "index.html"), "<!doctype html><title>YAWF Stream</title>");
+    writeFileSync(join(root, "videos", "aurora.mp4"), "0123456789");
+    const staticApp = await buildApp({
+      config: {
+        databasePath: ":memory:", dataDir: ".test-data", secretKey: randomBytes(32),
+        cookieSecure: false, logger: false, updateCheck: false, webDistPath: root,
+      },
+    });
+    const ask = (range?: string) =>
+      staticApp.inject({
+        method: "GET", url: "/videos/aurora.mp4", headers: range == null ? {} : { range },
+      });
+    try {
+      const whole = await ask();
+      expect([whole.statusCode, whole.body]).toEqual([200, "0123456789"]);
+      expect(whole.headers).toMatchObject({
+        "accept-ranges": "bytes", "content-length": "10", "content-type": "video/mp4",
+      });
+
+      const probe = await ask("bytes=0-1");
+      expect([probe.statusCode, probe.body]).toEqual([206, "01"]);
+      expect(probe.headers).toMatchObject({
+        "content-range": "bytes 0-1/10", "content-length": "2",
+      });
+
+      const rest = await ask("bytes=4-");
+      expect([rest.statusCode, rest.body]).toEqual([206, "456789"]);
+
+      const outside = await ask("bytes=10-");
+      expect(outside.statusCode).toBe(416);
+      expect(outside.headers["content-range"]).toBe("bytes */10");
     } finally {
       await staticApp.close();
       rmSync(root, { recursive: true, force: true });
@@ -5063,6 +5103,7 @@ describe("YAWF Stream server", () => {
         return {
           audio: true,
           subtitle: true,
+          subtitleLanguage: "eng",
           audioTracks: [
             { index: 0, language: "eng", label: "English", default: true },
           ],
@@ -5089,6 +5130,7 @@ describe("YAWF Stream server", () => {
       expect(manifest.headers["x-yawf-transcode-profile"]).toBe("data-saver");
       expect(manifest.headers["x-yawf-transcode-start"]).toBe("120");
       expect(manifest.body).toContain('TYPE=SUBTITLES,GROUP-ID="subs"');
+      expect(manifest.body).toContain('NAME="Embedded subtitles",LANGUAGE="en"');
       expect(manifest.body).toContain('SUBTITLES="subs"');
       const subtitleUri = manifest.body.match(/URI="([^"]+)"/)?.[1];
       expect(subtitleUri).toMatch(

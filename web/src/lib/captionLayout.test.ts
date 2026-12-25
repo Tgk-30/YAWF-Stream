@@ -46,6 +46,25 @@ describe("captionLayout", () => {
     expect(result).not.toBeNull();
     expect(result!.line).toBeCloseTo(61.25);
   });
+  it.each([
+    ["one line above the center buttons", "Line for 1:30", 26.4],
+    ["two lines above the center buttons", "Line for 1:30\nand another", 54],
+  ])("keeps %s in an engine that hangs the cue by its line", (_name, text, boxHeight) => {
+    // Measured on a sideways Android phone, where Pause covered part of the line.
+    const viewport = { left: 0, top: 0, width: 830, height: 393 };
+    const transport = { left: 244, top: 146, width: 341, height: 60 };
+    const phone = input({
+      video: viewport, viewport, mediaWidth: 854, mediaHeight: 480, fit: "cover", text, transport,
+      controls: { left: 0, top: 247, width: 830, height: 146 }, ignoresLineAlign: true,
+    });
+    const drawnTop = (line: number) => line / 100 * (viewport.height - boxHeight);
+    const top = drawnTop(captionLayout(phone)!.line);
+    expect(top + boxHeight).toBeLessThanOrEqual(transport.top - 8);
+    expect(top + boxHeight).toBeGreaterThan(transport.top - 14);
+
+    const upper = drawnTop(captionLayout({ ...phone, transport: null, position: 10 })!.line);
+    expect(upper).toBeCloseTo(39.3, 0);
+  });
   it("keeps a compact cue above the center transport when its lower gap is too short", () => {
     const viewport = { left: 0, top: 0, width: 320, height: 568 };
     const controls = { left: 0, top: 337, width: 320, height: 231 };

@@ -18,6 +18,7 @@ import { act, render, screen, within, fireEvent, waitFor } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { defaultSettings, type AppSettings } from "../data/settings";
 import type { SettingsSection } from "../lib/settingsNavigation";
+import { LOST_SETTINGS_SAVED_EVENT } from "../lib/serverFetch";
 
 // --- mutable mock state -----------------------------------------------------
 
@@ -66,7 +67,7 @@ vi.mock("../lib/serverMode", () => ({
   isServerMode: () => false,
   configuredServerURL: () => null,
   configuredServerURLSource: () => null,
-  desktopLocalModeURL: () => null,
+  appLocalModeURL: () => null,
   saveServerURL: vi.fn(),
 }));
 
@@ -162,6 +163,7 @@ vi.mock("../components/TraktConnectDialog", () => ({
 vi.mock("qrcode", () => ({ default: { toDataURL: vi.fn(async () => "data:,") } }));
 
 import { Settings, visibleTabs } from "./Settings";
+import { keepUnsavedSettings, unsavedSettingsOf } from "./settings/unsavedSettings";
 
 // --- helpers ----------------------------------------------------------------
 
@@ -260,6 +262,7 @@ function installOrientationFrame({
 }
 
 beforeEach(() => {
+  keepUnsavedSettings(null);
   mockSettings = defaultSettings();
   mockSimpleMode = false;
   mockPendingSettingsSection = null;
@@ -268,7 +271,8 @@ beforeEach(() => {
   platformState.standardMse = true;
   platformState.managedMse = false;
   smartPreloadOn = false;
-  updateSettings.mockClear();
+  updateSettings.mockReset();
+  updateSettings.mockResolvedValue({ ok: true });
   clearPendingSettingsSection.mockClear();
   getAppVersion.mockClear();
   setSmartPreloadEnabled.mockClear();
@@ -309,6 +313,76 @@ describe("Settings shell", () => {
 
     expect(search.compareDocumentPosition(experience) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText("Control center")).toBeNull();
+  });
+
+  it("does not offer to save an experience tier that is already stored", async () => {
+    const user = userEvent.setup();
+    mockSettings = { ...defaultSettings(), simpleMode: true };
+    mockSimpleMode = true;
+    const { rerender } = renderAt("playback");
+
+    await user.click(screen.getByRole("radio", { name: "Advanced" }));
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ simpleMode: false }));
+    mockSettings = updateSettings.mock.calls[0]![0] as AppSettings;
+    mockSimpleMode = false;
+    rerender(<Settings />);
+
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Up to date" })).toBeDisabled();
+  });
+
+  it("keeps what was typed when Settings is left before saving", async () => {
+    const user = userEvent.setup();
+    const marked = () => document.documentElement.hasAttribute("data-unsaved-settings");
+    const first = renderAt("keys", { userName: "Ada" });
+    await user.type(screen.getByLabelText("v3 API key"), "typed-key");
+    expect(marked()).toBe(false);
+    first.unmount();
+    // The menu marks Settings by this.
+    expect(marked()).toBe(true);
+    expect(unsavedSettingsOf("local:someone-else")).toBeNull();
+
+    // Something else was stored in the meantime.
+    mockSettings = { ...mockSettings, userName: "Grace" };
+    // It opens where the change is, not on Appearance.
+    const second = renderAt();
+    expect(marked()).toBe(false);
+    expect(screen.getByLabelText("v3 API key")).toHaveValue("typed-key");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByLabelText("v3 API key")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    second.unmount();
+    expect(marked()).toBe(false);
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("goes back to the changed field after saving with the keyboard", async () => {
+    const user = userEvent.setup();
+    renderAt("keys", { userName: "Ada" });
+    const field = screen.getByLabelText("v3 API key");
+    await user.type(field, "typed-key");
+    screen.getByRole("button", { name: "Save changes" }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves an edited key without undoing a name that was stored meanwhile", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderAt("keys", { userName: "Ada" });
+    await user.type(screen.getByLabelText("v3 API key"), "typed-key");
+
+    mockSettings = { ...mockSettings, userName: "Grace" };
+    rerender(<Settings />);
+    expect(screen.getByLabelText("v3 API key")).toHaveValue("typed-key");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(updateSettings).toHaveBeenCalledWith({
+      ...mockSettings,
+      tmdbKey: "typed-key",
+    });
   });
 
   it("shows the app version on the landing shell", async () => {
@@ -1301,7 +1375,7 @@ describe("Settings · Providers (debrid)", () => {
       apiToken: "tb-token",
     });
     expect(
-      await screen.findByText("Connection failed. Refresh the token or try again."),
+      await screen.findByText("The token could not be checked. It may be mistyped, or this device can't reach the provider."),
     ).toBeInTheDocument();
   });
 });
@@ -1323,12 +1397,15 @@ describe("Settings · Sources", () => {
     expect(builtIn.checked).toBe(true);
   });
 
-  it("shows the empty-state hint when there are no external indexers", () => {
+  it("says what to do without external sources, and doesn't ask for what is already on", async () => {
+    const user = userEvent.setup();
     renderAt("sources");
     expect(
-      screen.getByText(
-        /No external sources. Add a source or explicitly enable the public built-in scrapers\./,
-      ),
+      screen.getByText("No external sources. Add one, or turn on the built-in scrapers above."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /Built-in scrapers/ }));
+    expect(
+      screen.getByText("No external sources. The built-in scrapers above are on."),
     ).toBeInTheDocument();
   });
 
@@ -1581,6 +1658,38 @@ describe("Settings · Appearance", () => {
     renderAt("appearance");
     await user.click(screen.getByRole("button", { name: "Apply Midnight Studio style" }));
     expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ theme: "midnight" }));
+  });
+
+  it("does not say Saved when a style could not be saved, and lets you save again", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderAt("appearance");
+    // Like the real store: the screen shows the change whether it was stored or not.
+    let stored = false;
+    updateSettings.mockImplementation(async (next: AppSettings) => {
+      mockSettings = next;
+      return { ok: stored };
+    });
+    await user.click(screen.getByRole("button", { name: "Apply Midnight Studio style" }));
+    expect(await screen.findByText(/Could not save to this device/)).toBeInTheDocument();
+    rerender(<Settings />);
+    expect(screen.queryByRole("button", { name: "Saved" })).toBeNull();
+
+    stored = true;
+    await user.click(screen.getByRole("button", { name: "Save again" }));
+    expect(updateSettings).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole("button", { name: "Saved" })).toBeInTheDocument();
+    expect(screen.queryByText(/Could not save to/)).toBeNull();
+  });
+
+  it("says Saved when the store stored the lost change by itself", async () => {
+    const user = userEvent.setup();
+    updateSettings.mockResolvedValueOnce({ ok: false });
+    renderAt("appearance");
+    await user.click(screen.getByRole("button", { name: "Apply Midnight Studio style" }));
+    expect(await screen.findByText(/Could not save to/)).toBeInTheDocument();
+    act(() => void window.dispatchEvent(new Event(LOST_SETTINGS_SAVED_EVENT)));
+    expect(screen.queryByText(/Could not save to/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save again" })).toBeNull();
   });
 
   it("the glass-blur range applies appearanceBlur", () => {

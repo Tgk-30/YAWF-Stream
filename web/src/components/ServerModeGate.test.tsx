@@ -24,7 +24,7 @@ const desktopHome = vi.hoisted(() => ({ url: null as string | null }));
 vi.mock("../lib/serverMode", () => ({
   configuredServerURL: () => configuredServerURL(),
   configuredServerURLSource: () => configuredServerURLSource(),
-  desktopLocalModeURL: () => desktopHome.url,
+  appLocalModeURL: () => desktopHome.url,
   saveServerURL: (value: string | null) => saveServerURL(value),
 }));
 
@@ -339,12 +339,15 @@ describe("ServerModeGate", () => {
     configuredServerURLSource.mockReturnValue("saved");
   });
 
-  it("uses a generic error message when the rejection is not an Error", async () => {
-    fetchMock.mockRejectedValueOnce("string failure");
+  it.each([
+    ["the browser reports a failed request", new TypeError("Failed to fetch")],
+    ["the rejection is not an Error", "string failure"],
+  ])("says in plain words that the server could not be reached when %s", async (_when, reason) => {
+    fetchMock.mockRejectedValueOnce(reason);
     render(<ServerModeGate>{CHILD}</ServerModeGate>);
 
     expect(await screen.findByText("Server unavailable")).toBeInTheDocument();
-    expect(screen.getByText("Cannot reach server.")).toBeInTheDocument();
+    expect(screen.getByText("The server could not be reached.")).toBeInTheDocument();
   });
 
   it("recognizes Cloudflare Access and opens a desktop sign-in window", async () => {

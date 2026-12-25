@@ -5,7 +5,7 @@
 // if the file is missing or the browser blocks autoplay, the dark background
 // underneath is unchanged, so nothing depends on it.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { prefersReducedMotion } from "../lib/reducedMotion";
 import "./AmbientVideo.css";
 
@@ -21,6 +21,22 @@ interface Props {
 export function AmbientVideo({ name, opacity = 0.35, className }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const reducedMotion = prefersReducedMotion();
+  const file = `/videos/${name}.mp4`;
+  const [copy, setCopy] = useState<{ file: string; url: string } | null>(null);
+  useEffect(() => () => { if (copy != null) URL.revokeObjectURL(copy.url); }, [copy]);
+
+  // The Linux app's video part can't read the address of the app's own pages.
+  // The page can, so hand it the file itself, once a slow computer has had time
+  // to draw the page.
+  const playCopy = async () => {
+    if (copy?.file === file) return;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (videoRef.current?.getAttribute("src") !== file) return;
+    const response = await fetch(file);
+    if (!response.ok) return;
+    const data = await response.blob();
+    if (videoRef.current != null) setCopy({ file, url: URL.createObjectURL(data) });
+  };
 
   useEffect(() => {
     if (reducedMotion) return;
@@ -63,7 +79,8 @@ export function AmbientVideo({ name, opacity = 0.35, className }: Props) {
       ref={videoRef}
       className={`ambient-video${className ? ` ${className}` : ""}`}
       style={{ opacity }}
-      src={`/videos/${name}.mp4`}
+      src={copy?.file === file ? copy.url : file}
+      onError={() => void playCopy().catch(() => {})}
       autoPlay
       loop
       muted

@@ -119,13 +119,13 @@ describe("Calendar states", () => {
     expect(container.querySelectorAll(".cal-day--skel")).toHaveLength(42);
   });
 
-  it("renders the error, no-key, no-followed-show, and no-schedule states", () => {
+  it("renders the error, no-key, no-saved-series, and no-schedule states", () => {
     const { rerender } = render(<Calendar />);
     expect(screen.getByText("Nothing scheduled right now")).toBeInTheDocument();
 
     calendarState = baseState({ hasSeries: false });
     rerender(<Calendar />);
-    expect(screen.getByText("No followed shows yet")).toBeInTheDocument();
+    expect(screen.getByText("No series saved yet")).toBeInTheDocument();
 
     calendarState = baseState({ hasTMDB: false });
     rerender(<Calendar />);
@@ -135,6 +135,21 @@ describe("Calendar states", () => {
     rerender(<Calendar />);
     expect(screen.getByText("Couldn't load the release calendar")).toBeInTheDocument();
     expect(screen.getByText("TMDB down")).toBeInTheDocument();
+  });
+
+  it("says how to get episodes when only movies fill the calendar", async () => {
+    const movie = { ...entry(preview("film", "Glass Mountain"), localDate()), kind: "movie" as const };
+    const hint = "Save a TV series to your Watchlist or Library to see its episodes here.";
+    calendarState = baseState({ entries: [movie], hasSeries: false });
+    const { rerender } = render(<Calendar />);
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Movies" }));
+    expect(screen.queryByText(hint)).toBeNull();
+
+    calendarState = baseState({ entries: [movie] });
+    rerender(<Calendar />);
+    await userEvent.click(screen.getByRole("radio", { name: "Episodes" }));
+    expect(screen.queryByText(hint)).toBeNull();
   });
 
   it("opens the API key section from the missing TMDB key state", async () => {
@@ -293,6 +308,26 @@ describe("Calendar cadence", () => {
     await user.keyboard("{Enter}");
 
     expect(openDetail).toHaveBeenCalledWith(show);
+  });
+
+  it("goes from a day to its full list with Enter, since the day names only two releases", async () => {
+    const day = localDate();
+    calendarState = baseState({
+      entries: [entry(preview("a", "Andor"), day), entry(preview("b", "Severance"), day), entry(preview("c", "Slow Horses"), day)],
+    });
+    const user = userEvent.setup();
+    render(<Calendar />);
+    const cell = screen.getByRole("gridcell", { name: /today/ });
+    expect(within(cell).getByText("+1 more")).toBeInTheDocument();
+    cell.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByTitle("Open Andor")).toHaveFocus();
+    expect(screen.getByTitle("Open Slow Horses")).toBeInTheDocument();
+
+    // An empty day has no list to go to.
+    cell.focus();
+    await user.keyboard("{ArrowRight}{Enter}");
+    expect(document.activeElement).toHaveAttribute("role", "gridcell");
   });
 
   it("navigates backward and forward between months", async () => {

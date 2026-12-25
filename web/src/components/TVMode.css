@@ -18,9 +18,9 @@ html[data-tv-mode="true"]
   outline: 4px solid var(--accent);
 }
 
-/* After a move to another section, focus is on the page itself, for screen
-   readers and so the next press starts there. A ring around something larger
-   than the screen shows only as a stray line along its edges. */
+/* If the menu item for a page is not on screen, the page has focus as a
+   whole. A ring around something larger than the screen shows only as a stray
+   line along its edges. */
 html[data-tv-mode="true"] :is(.app-content, .route-frame):focus-visible {
   outline: none;
 }
@@ -30,16 +30,31 @@ html[data-tv-mode="true"] :where(button, a, input, select) {
 }
 
 /* As wide as it is tall, or a button holding only an icon or a short word
-   (a watched tick, the calendar's arrows) becomes a narrow upright pill. */
-html[data-tv-mode="true"] :where(button),
+   (a watched tick, the calendar's arrows) becomes a narrow upright pill. Not
+   the large buttons: a set minimum lets a full row squeeze them until their
+   label runs over both ends, and their padding is wide enough already. */
+html[data-tv-mode="true"] :where(button:not(.btn)),
 html[data-tv-mode="true"] .search-filters .chip {
   min-width: 3.25rem;
+}
+
+/* The collapsed menu is as wide as one of those buttons plus its own padding
+   and border. At its usual 76px they ran over its right edge, and the ring
+   around the chosen one was cut off. */
+html[data-tv-mode="true"][data-nav-collapsed="true"] .app {
+  --nav-rail-width: calc(3.25rem + 20px * var(--density-scale) + 2px);
 }
 
 /* These two sit inside a key's text field, which is shorter than that. */
 html[data-tv-mode="true"] .settings-secret-btn {
   min-width: 36px;
   min-height: 36px;
+}
+
+/* "Get a key" under a field is a block link, as tall as any other target. */
+html[data-tv-mode="true"] .settings-field-help {
+  display: flex;
+  align-items: center;
 }
 
 html[data-tv-mode="true"] .settings-source-actions {
@@ -89,6 +104,16 @@ html[data-tv-mode="true"] .media-card:focus-visible .media-card-poster {
   html[data-tv-mode="true"] :where(.field, .settings-search, .watchlist-search) input:focus-visible {
     outline: none;
   }
+}
+
+/* Advice for whoever runs the server. On a TV it only covered the page title. */
+html[data-tv-mode="true"] .host-availability p + p {
+  display: none;
+}
+
+/* "See all" keeps its ring inside (see Rail.css), here a thicker one. */
+html[data-tv-mode="true"] .rail-see-all:focus-visible {
+  outline-offset: -4px;
 }
 
 /* A focused card lifts to the top of its rail, and the TV focus outline sits
@@ -205,7 +230,7 @@ html[data-tv-mode="true"] .discover > .discover-body:first-child {
 }
 
 html[data-tv-mode="true"] .wli-dialog.glass-hero {
-  max-height: calc(100dvh - var(--sp-xl) - var(--sp-xl));
+  max-height: calc(var(--screen-height) - var(--sp-xl) - var(--sp-xl));
   overflow-y: auto;
   background: var(--bg-2);
   backdrop-filter: none;
@@ -231,7 +256,7 @@ html[data-tv-mode="true"] .lib-removable .media-card-watched {
 
 html[data-tv-mode="true"] .profile-menu-pop {
   width: min(20rem, calc(100vw - var(--sp-xl) - var(--sp-xl)));
-  max-height: calc(100dvh - 3.25rem - var(--sp-xl) - var(--sp-xl));
+  max-height: calc(var(--screen-height) - 3.25rem - var(--sp-xl) - var(--sp-xl));
   overflow-y: auto;
 }
 

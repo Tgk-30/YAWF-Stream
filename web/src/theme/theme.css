@@ -93,6 +93,9 @@
   --safe-area-right: max(env(safe-area-inset-right, 0px), var(--native-safe-area-right));
   --safe-area-bottom: max(env(safe-area-inset-bottom, 0px), var(--native-safe-area-bottom));
   --safe-area-left: max(env(safe-area-inset-left, 0px), var(--native-safe-area-left));
+  /* For sums with other tokens. An older WebView doesn't know dvh and drops a
+     whole rule that mixes it with var(), the 100vh written before it included. */
+  --screen-height: 100vh;
 
   /* ---- Elevation / shadow ramp (neutral depth; accent glows stay bespoke) ---- */
   --shadow-sm: 0 3px 7px rgba(0, 0, 0, 0.1);
@@ -131,6 +134,12 @@
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --screen-height: 100dvh;
+  }
 }
 
 :root[data-density="compact"] {
@@ -625,6 +634,12 @@
   font-size: var(--fs-meta);
 }
 
+/* On Android, holding a button a little too long selected its label and
+   opened the Copy and Share menu. */
+:where(button, summary, [role="button"]) {
+  user-select: none;
+}
+
 /* Safari on iPhone and iPad zooms the page into any text box whose text is
    under 16px and stays there, cutting off the left of the screen. Only those
    browsers know this property. */
@@ -733,60 +748,6 @@ textarea::placeholder {
   animation-play-state: paused !important;
 }
 
-/* Interactive surfaces can mount after focus is lost, for example while a
-   native-player handoff or asynchronous stream failure is resolving. Their
-   one-shot entrance keyframes start at opacity: 0, so merely pausing all
-   animation work can leave the dialog completely invisible until Back or a
-   later focus event. Disable keyframes inside mounted surfaces instead: their
-   normal CSS is the fully visible resting state, while background loops remain
-   parked by the rules above. */
-:root[data-suspended] :is(
-    .detail,
-    .browse,
-    .player-backdrop,
-    .episode-streams,
-    .trailer-backdrop,
-    .profile-picker,
-    .welcome-scrim,
-    .first-run,
-    .cmdk-scrim
-  ),
-:root[data-suspended] :is(
-    .detail,
-    .browse,
-    .player-backdrop,
-    .episode-streams,
-    .trailer-backdrop,
-    .profile-picker,
-    .welcome-scrim,
-    .first-run,
-    .cmdk-scrim
-  ) *,
-:root[data-unfocused] :is(
-    .detail,
-    .browse,
-    .player-backdrop,
-    .episode-streams,
-    .trailer-backdrop,
-    .profile-picker,
-    .welcome-scrim,
-    .first-run,
-    .cmdk-scrim
-  ),
-:root[data-unfocused] :is(
-    .detail,
-    .browse,
-    .player-backdrop,
-    .episode-streams,
-    .trailer-backdrop,
-    .profile-picker,
-    .welcome-scrim,
-    .first-run,
-    .cmdk-scrim
-  ) * {
-  animation: none !important;
-}
-
 /* After input has been idle, park only the route under the interactive chrome.
    Overlays and player controls stay live for someone reading a long synopsis. */
 :root[data-input-idle] .route-frame *,
@@ -803,6 +764,48 @@ textarea::placeholder {
 :root[data-overlay-open] .route-frame *::before,
 :root[data-overlay-open] .route-frame *::after {
   animation-play-state: paused !important;
+}
+
+/* A screen or dialog can open after focus is lost, for example while a film
+   goes to another player. Its entrance starts invisible, so pausing it would
+   hide the whole thing. Finish entrances at once instead. Don't remove them
+   (`animation: none`): each one would play again when the window comes back,
+   and the page or the film would blink. The two slow picture drifts are
+   visible from their first frame, so they stay paused and simply go on. */
+:root:is([data-suspended], [data-unfocused], [data-input-idle]) :is(
+    .hero-backdrop-layer,
+    .hero-content
+  ),
+:root:is([data-suspended], [data-unfocused]) :is(
+    .route-frame,
+    .update-banner,
+    .browser-update-banner,
+    .profile-menu-pop,
+    .detail,
+    .browse,
+    .player-backdrop,
+    .episode-streams,
+    .trailer-backdrop,
+    .profile-picker,
+    .welcome-scrim,
+    .first-run,
+    .cmdk-scrim
+  ),
+:root:is([data-suspended], [data-unfocused]) :is(
+    .detail,
+    .browse,
+    .player-backdrop,
+    .episode-streams,
+    .trailer-backdrop,
+    .profile-picker,
+    .welcome-scrim,
+    .first-run,
+    .cmdk-scrim
+  ) :not(.detail-hero-backdrop-layer, .player-pause-art) {
+  animation-play-state: running !important;
+  animation-duration: 1ms !important;
+  animation-delay: -1s !important;
+  animation-iteration-count: 1 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

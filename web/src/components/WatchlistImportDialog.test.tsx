@@ -154,6 +154,20 @@ describe("WatchlistImportDialog", () => {
     expect(screen.getByText(/Organized in the IMDb import folder/i)).toBeInTheDocument();
   });
 
+  it("offers no upload in the Android TV app, which has no file picker", () => {
+    const view = render(<WatchlistImportDialog onClose={() => {}} watchlist={[]} />);
+    expect(screen.getByRole("button", { name: "Upload CSV" })).toBeInTheDocument();
+    view.unmount();
+    window.YawfAndroidTV = { play: vi.fn(), stop: vi.fn() };
+    try {
+      render(<WatchlistImportDialog onClose={() => {}} watchlist={[]} />);
+      expect(screen.queryByRole("button", { name: "Upload CSV" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Import" })).toBeInTheDocument();
+    } finally {
+      delete window.YawfAndroidTV;
+    }
+  });
+
   it("exports the watchlist as an IMDb CSV download", () => {
     const watchlist = [
       preview("tt0133093", { title: "The Matrix", year: 1999 }),

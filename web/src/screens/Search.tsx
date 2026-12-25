@@ -29,6 +29,7 @@ import { resolveAIRecommendation } from "../data/aiRecommendations";
 import { SortOption } from "../services/metadata/types";
 import type { TMDBService } from "../services/metadata/TMDBService";
 import { recordDiagnostic } from "../lib/diagnostics";
+import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import "./Search.css";
 
 type TypeFilter = "all" | "movie" | "series";
@@ -196,6 +197,8 @@ export function Search() {
 
   const serverMode = isServerMode();
   const { starters, retry: retryStarters } = useStarters(services.tmdb, serverMode);
+  useRetryWhenServerReturns(retryStarters != null, () => retryStarters?.());
+  useRetryWhenServerReturns(error != null, () => void runSearch(query, filter));
   const shownStarters =
     starters == null
       ? null
@@ -358,6 +361,7 @@ export function Search() {
           <input
             ref={inputRef}
             type="text"
+            enterKeyHint="search"
             placeholder="Search movies & shows"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

@@ -75,7 +75,7 @@ test("actual service worker caches the hashed worker asset without API/media rou
     fetch: async (_request, options) => { assert.equal(options, undefined); operations.push("fetch"); return response; },
   });
   let result;
-  handlers.get("fetch")({ request: { method: "GET", mode: "same-origin", url: `https://app.example/assets/${workerName}` }, respondWith: promise => { result = promise; } });
+  handlers.get("fetch")({ request: { method: "GET", mode: "same-origin", destination: "worker", headers: new Headers(), url: `https://app.example/assets/${workerName}` }, respondWith: promise => { result = promise; } });
   assert.equal(await result, response);
   await Promise.resolve();
   assert.deepEqual(operations, ["match", "fetch", "put"]);

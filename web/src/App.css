@@ -91,19 +91,12 @@
 /* Route transition - a brief lift + fade on each screen mount. The keyed
    .route-frame in App.tsx remounts per navigation, restarting this animation.
    Fill-mode `backwards` (not `both`) is deliberate: the frame's RESTING state is
-   the element's own styles (fully visible). The attention overrides below remove
-   the animation while the window is hidden or unfocused so a paused first frame
-   can never leave the actual screen transparent. */
+   the element's own styles (fully visible). theme.css finishes it at once while
+   the window is hidden or unfocused. */
 .route-frame {
   animation: routeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
-:root[data-suspended] .route-frame,
-:root[data-unfocused] .route-frame {
-  animation: none !important;
-  opacity: 1 !important;
-  transform: none !important;
-}
 @keyframes routeIn {
   from {
     opacity: 0;
@@ -123,7 +116,9 @@
 @media (max-width: 699px), (max-width: 950px) and (max-height: 500px) {
   .app {
     --nav-rail-width: 0px;
-    display: block;
+    /* Not `block`: the top margin of .app-content would move the whole page
+       down, make it taller than the screen and let it slide under the clock. */
+    display: flow-root;
   }
 
   .app-content {
@@ -232,15 +227,55 @@
     --nav-safe-left: 0px;
   }
 }
+/* At the bottom, beside the menu. At the top it lay over the page title and the
+   buttons there: Back, close, Import, "Save again". */
 .app-alert-stack {
   position: fixed;
-  top: max(var(--sp-lg), var(--safe-area-top));
-  left: 50%;
-  z-index: 1050;
+  bottom: max(var(--sp-lg), var(--safe-area-bottom));
+  left: calc(50% + var(--nav-safe-left, 0px) / 2);
+  /* Over the pages, a title, a list and the install card (40), but under every
+     menu and window. */
+  z-index: 41;
   display: grid;
   gap: var(--sp-sm);
-  width: min(680px, calc(100vw - 2 * var(--sp-lg)));
+  width: min(680px, calc(100vw - var(--nav-safe-left, 0px) - 2 * var(--sp-lg)));
   transform: translateX(-50%);
+}
+@media (min-width: 700px) {
+  :root[data-nav-position="bottom"] .app-alert-stack {
+    bottom: calc(58px * var(--density-scale) + var(--nav-gap) + 12px);
+  }
+}
+@media (max-width: 699px), (max-width: 950px) and (max-height: 500px) {
+  .app-alert-stack {
+    bottom: calc(var(--mobile-nav-bottom) + var(--mobile-nav-height) + var(--sp-sm));
+    /* The install card is 29 here. Over the More menu this kept Settings from
+       being pressed; the menu bar has the same number and comes later. */
+    z-index: 30;
+    width: min(680px, calc(100vw - 2 * var(--sp-md)));
+  }
+}
+/* While a message shows, the end of every page can be scrolled clear of it, and
+   the remote and the Tab key bring "Try again" out from under it. */
+.app:not([data-cast-dock]):has(> .app-alert-stack > *) :is(.app-content, .detail, .browse) {
+  --alert-room: calc(172px * var(--density-scale));
+  padding-bottom: var(--alert-room);
+  scroll-padding-bottom: var(--alert-room);
+}
+@media (min-width: 700px) {
+  :root[data-nav-position="bottom"] .app:not([data-cast-dock]):has(> .app-alert-stack > *) .app-content {
+    --alert-room: calc(236px * var(--density-scale) + var(--nav-gap));
+  }
+}
+@media (max-width: 699px), (max-width: 950px) and (max-height: 500px) {
+  .app:not([data-cast-dock]):has(> .app-alert-stack > *) :is(.app-content, .detail, .browse) {
+    --alert-room: calc(var(--mobile-nav-reserve) + 132px * var(--density-scale));
+  }
+}
+/* The bar that controls a TV has the bottom. */
+.app[data-cast-dock] .app-alert-stack {
+  top: max(var(--sp-lg), var(--safe-area-top));
+  bottom: auto;
 }
 
 /* A Home Screen app on iPhone and iPad (iOS 27) lays the page out as if the

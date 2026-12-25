@@ -21,7 +21,7 @@ vi.mock("../lib/serverMode", () => ({
   isServerMode: () => false,
   configuredServerURL: () => null,
   configuredServerURLSource: () => null,
-  desktopLocalModeURL: () => null,
+  appLocalModeURL: () => null,
   saveServerURL: vi.fn(),
 }));
 
@@ -86,6 +86,7 @@ vi.mock("qrcode", () => ({
 }));
 
 import { Settings } from "./Settings";
+import { keepUnsavedSettings } from "./settings/unsavedSettings";
 
 function renderUpdates() {
   const view = render(<Settings />);
@@ -96,6 +97,7 @@ function renderUpdates() {
 }
 
 beforeEach(() => {
+  keepUnsavedSettings(null);
   mockSettings = defaultSettings();
   mockIsTauri = true;
   mockIsDesktopTauri = false;

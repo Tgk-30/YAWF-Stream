@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getStore } from "../storage";
+import { useQuietRetry } from "../lib/useRetryWhenServerReturns";
 import { withoutSearchContinuation, type MediaPreview } from "../models/media";
 
 export interface LibraryMembership {
@@ -29,6 +30,7 @@ export function useLibraryMembership(
   itemRef.current = item;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [version, setVersion] = useState(0);
+  const [round, missed] = useQuietRetry();
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
 
@@ -47,12 +49,13 @@ export function useLibraryMembership(
         },
         () => {
           // Leave it unknown; the action stays unavailable rather than guessing.
+          if (!cancelled) missed();
         },
       );
     return () => {
       cancelled = true;
     };
-  }, [mediaId, version]);
+  }, [mediaId, version, round, missed]);
 
   const current = loaded != null && loaded.mediaId === mediaId ? loaded : null;
   const inLibrary = current == null ? null : current.entryIds.length > 0;

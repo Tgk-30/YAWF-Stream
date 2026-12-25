@@ -147,7 +147,7 @@
   min-width: 15px;
   height: 15px;
   padding: 0 calc(3px * var(--density-scale));
-  border: 1px solid color-mix(in srgb, var(--bg-1) 70%, transparent);
+  border: 1px solid var(--bg-1);
   border-radius: var(--r-pill);
   background: var(--accent);
   box-shadow: 0 2px 7px rgba(0, 0, 0, 0.38);
@@ -597,7 +597,7 @@
     height: 20px;
   }
 
-  .nav-rail-more-action span {
+  .nav-rail-more-action > span:last-child {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

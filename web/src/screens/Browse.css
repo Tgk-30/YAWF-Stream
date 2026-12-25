@@ -15,12 +15,7 @@
   inset: 0 0 0 var(--nav-safe-left, 96px);
   z-index: 0;
   pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--bg-1) 90%, transparent),
-    color-mix(in srgb, var(--bg-1) 96%, transparent)
-  );
-  backdrop-filter: blur(20px) saturate(1.2);
+  background: var(--bg-1);
 }
 .browse.has-filters-open {
   z-index: 42;
@@ -51,6 +46,16 @@
   margin: calc(-1 * var(--sp-sm)) 0 0;
   font-size: 0.8125rem;
   line-height: 1.45;
+}
+
+.browse-fixture-note.is-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-sm);
+}
+.browse-fixture-note p {
+  margin: 0;
 }
 
 .browse-back {

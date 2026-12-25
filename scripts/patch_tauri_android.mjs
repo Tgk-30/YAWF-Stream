@@ -1180,7 +1180,8 @@ function preSystemBarsMainActivity(packageName) {
 
 // Three approved additions to the current host: Server Mode players may start at
 // a position, the page may pick dark or light system bar icons, and it may save
-// its own exports to Downloads (YawfFileSaver.kt).
+// its own exports to Downloads (YawfFileSaver.kt). Leaving the app also keeps the
+// sign-in, as the TV app does.
 function patchedMainActivity(packageName) {
   let activity = preSystemBarsMainActivity(packageName);
   const replacements = [
@@ -1216,6 +1217,14 @@ function patchedMainActivity(packageName) {
     [`    if (challenge != null) reply.put("challenge", challenge)
 `, `    // Pages must not send a position to a host that did not offer to take it.
     if (challenge != null) reply.put("challenge", challenge).put("acceptsPositionMs", true)
+`],
+    // Android writes cookies up to half a minute late.
+    [`androidUpdater.onPause()
+    super.onPause()
+`, `androidUpdater.onPause()
+    super.onPause()
+    // An app that is swept away or updated before then would be signed out.
+    if (safeAreaWebView != null) CookieManager.getInstance().flush()
 `],
     // System bar icon contrast.
     ['private const val SERVER_PLAYER_BRIDGE_NAME = "__YAWF_SERVER_PLAYER__"\n',

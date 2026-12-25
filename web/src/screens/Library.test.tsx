@@ -10,7 +10,7 @@
 // stubs so we assert on item lists without MediaCard's image plumbing).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MediaPreview } from "../models/media";
 import type {
@@ -40,6 +40,9 @@ const removeFromLibraryFn = vi.fn<(...a: unknown[]) => Promise<void>>(async () =
 
 let mockServerMode = false;
 const listRequested = vi.fn(async () => ({ items: [] as { preview: MediaPreview }[] }));
+
+let kidsProfile = false;
+vi.mock("../lib/ServerSessionContext", () => ({ useIsKidProfile: () => kidsProfile }));
 
 vi.mock("../store/AppStore", () => ({
   useAppStore: () => ({
@@ -140,6 +143,7 @@ function entry(id: string, folderId: string | null, p: MediaPreview): LibraryEnt
 }
 
 beforeEach(() => {
+  kidsProfile = false;
   openDetail.mockClear();
   openBrowse.mockClear();
   navigate.mockClear();
@@ -175,6 +179,13 @@ describe("Library - loading + empty", () => {
     });
   });
 
+  it("does not offer a child viewer the search their profile lacks", async () => {
+    kidsProfile = true;
+    render(<Library />);
+    expect(await screen.findByRole("button", { name: /browse trending/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /search catalog/i })).not.toBeInTheDocument();
+  });
+
   it("renders the empty state with Browse + Search CTAs when nothing saved", async () => {
     render(<Library />);
     expect(await screen.findByText("Your library is empty")).toBeInTheDocument();
@@ -201,6 +212,22 @@ describe("Library - error", () => {
       await screen.findByText("Couldn't load your library"),
     ).toBeInTheDocument();
     expect(screen.getByText("disk gone")).toBeInTheDocument();
+    expect(screen.getByText(/from this device/)).toBeInTheDocument();
+  });
+
+  it("blames the server in Server Mode and reads again on Try again", async () => {
+    mockServerMode = true;
+    listLibraryImpl = async () => {
+      throw new Error("The server could not be reached.");
+    };
+    render(<Library />);
+    expect(await screen.findByText(/kept on the server, and it did not answer/)).toBeInTheDocument();
+    expect(screen.queryByText(/from this device/)).toBeNull();
+
+    listLibraryImpl = async () => [entry("e1", "__root__", preview("m1", "Die Hard"))];
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("card:Die Hard")).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load your library")).toBeNull();
   });
 });
 
@@ -357,6 +384,10 @@ describe("Library - requested rail (Server Mode)", () => {
     render(<Library />);
     await screen.findByText("Your library is empty");
     expect(screen.queryByTestId("rail")).not.toBeInTheDocument();
+
+    listRequested.mockResolvedValue({ items: [{ preview: preview("m9", "Ronin") }] });
+    act(() => void window.dispatchEvent(new Event("yawf:server-returned")));
+    expect(await screen.findByTestId("rail")).toHaveTextContent("Ronin");
   });
 });
 
@@ -405,6 +436,18 @@ describe("Library - folder management", () => {
     await waitFor(() =>
       expect(createFolderFn).toHaveBeenCalledWith("Comedy", "favorites", null),
     );
+  });
+
+  it("keeps the typed name when the folder could not be made", async () => {
+    withEntries();
+    createFolderFn.mockRejectedValueOnce(new Error("offline"));
+    render(<Library />);
+    await screen.findByText("card:Heat");
+    await userEvent.click(screen.getByRole("button", { name: /new folder/i }));
+    await userEvent.type(screen.getByPlaceholderText("Folder name"), "Comedy");
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+    await screen.findByText("offline");
+    expect(screen.getByPlaceholderText("Folder name")).toHaveValue("Comedy");
   });
 
   it("renames the selected folder", async () => {

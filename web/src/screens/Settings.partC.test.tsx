@@ -59,7 +59,7 @@ vi.mock("../lib/serverMode", () => ({
   isServerMode: () => mockServerMode,
   configuredServerURL: () => mockServerURL,
   configuredServerURLSource: () => mockServerURLSource,
-  desktopLocalModeURL: () => mockDesktopHome,
+  appLocalModeURL: () => mockDesktopHome,
   isBundledAndroidApp: () => mockBundledAndroidApp,
   saveServerURL: (v: string | null) => saveServerURL(v),
 }));
@@ -116,6 +116,7 @@ vi.mock("qrcode", () => ({
 }));
 
 import { Settings } from "./Settings";
+import { keepUnsavedSettings } from "./settings/unsavedSettings";
 
 // --- helpers ----------------------------------------------------------------
 
@@ -145,6 +146,7 @@ const statusBase = {
 };
 
 beforeEach(() => {
+  keepUnsavedSettings(null);
   mockSettings = defaultSettings();
   mockSimpleMode = false;
   mockDeviceKind = "mac";
@@ -155,7 +157,8 @@ beforeEach(() => {
   mockServerURL = null;
   mockServerURLSource = null;
   mockServerMode = false;
-  updateSettings.mockClear();
+  updateSettings.mockReset();
+  updateSettings.mockResolvedValue({ ok: true });
   saveServerURL.mockClear();
   desktopServerStatus.mockReset();
   startDesktopServer.mockReset();
@@ -493,6 +496,17 @@ describe("Settings · Install (setup paths)", () => {
     }
   });
 
+  it.each(["mac", "desktop"] as const)("does not send the desktop app to a browser (%s)", async (kind) => {
+    mockDeviceKind = kind;
+    mockIsTauri = true;
+    mockIsDesktopTauri = true;
+    renderAt("install");
+
+    expect(screen.getByText("Desktop app installed")).toBeInTheDocument();
+    expect(screen.queryByText(/your browser/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Help & updates" })).toBeInTheDocument();
+  });
+
   it("shows installed update guidance instead of browser installation inside the Android app", async () => {
     const user = userEvent.setup();
     mockDeviceKind = "android";
@@ -598,9 +612,11 @@ describe("Settings · Install (setup paths)", () => {
   });
 
   it("captures beforeinstallprompt, shows Install app, and runs promptInstall", async () => {
+    mockIsTauri = false;
+    mockIsDesktopTauri = false;
     const user = userEvent.setup();
     renderAt("install");
-    await screen.findByText("Host from this desktop");
+    await screen.findByRole("heading", { name: "Mac setup" });
 
     // Fire the captured PWA prompt event with a stub prompt()/userChoice.
     const prompt = vi.fn(async () => {});
@@ -619,8 +635,10 @@ describe("Settings · Install (setup paths)", () => {
   });
 
   it("marks installed and drops the prompt on appinstalled", async () => {
+    mockIsTauri = false;
+    mockIsDesktopTauri = false;
     renderAt("install");
-    await screen.findByText("Host from this desktop");
+    await screen.findByRole("heading", { name: "Mac setup" });
 
     // Provide a prompt first so the Install button exists.
     const evt = new Event("beforeinstallprompt") as Event & {

@@ -16,6 +16,7 @@ import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { Settings } from "./Settings";
+import { keepUnsavedSettings } from "./settings/unsavedSettings";
 import { defaultSettings } from "../data/settings";
 import type { AppSettings } from "../data/settings";
 import {
@@ -32,7 +33,7 @@ vi.mock("../lib/serverMode", () => ({
   isServerMode: () => mockServerMode,
   configuredServerURL: () => "https://srv.example.com",
   configuredServerURLSource: () => "saved",
-  desktopLocalModeURL: () => null,
+  appLocalModeURL: () => null,
   saveServerURL: vi.fn(),
 }));
 
@@ -272,6 +273,7 @@ async function gotoProvidersTab() {
 }
 
 beforeEach(() => {
+  keepUnsavedSettings(null);
   mockServerMode = true;
   mockSimpleMode = false;
   mockPendingSettingsSection = null;
@@ -344,6 +346,19 @@ describe("Settings tab gating (Server Mode)", () => {
     renderSettings();
     await userEvent.click(await screen.findByRole("button", { name: "API keys" }));
     expect(screen.queryByLabelText("Trakt connection")).not.toBeInTheDocument();
+  });
+
+  it("points the Android TV app to another device for profile data, since it has no file picker", async () => {
+    window.YawfAndroidTV = { play: vi.fn(), stop: vi.fn() };
+    try {
+      renderSettings();
+      await userEvent.click(await screen.findByRole("button", { name: "Privacy" }));
+      expect(screen.getByRole("button", { name: "Export current profile" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Choose profile data" })).not.toBeInTheDocument();
+      expect(screen.getByText(/open your server on a phone or computer/)).toBeInTheDocument();
+    } finally {
+      delete window.YawfAndroidTV;
+    }
   });
 
   it("imports a portable profile in merge mode from Privacy settings", async () => {
@@ -1170,7 +1185,7 @@ describe("Settings · Providers in Server Mode", () => {
     await screen.findByText(/This profile uses a TorBox credential shared by the server/);
     await userEvent.type(screen.getByPlaceholderText("API token"), "new-candidate");
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await screen.findByText(/Could not save to this device/);
+    await screen.findByText(/Could not save to the server/);
     expect(fetchCalls.filter((call) => call.path === "/api/credentials/effective")).toHaveLength(1);
   });
 

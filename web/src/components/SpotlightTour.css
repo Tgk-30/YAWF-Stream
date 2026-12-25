@@ -40,6 +40,8 @@
   z-index: 1;
   pointer-events: auto;
   outline: none;
+  max-height: calc(100% - 32px);
+  overflow-y: auto;
   padding:
     max(calc(18px * var(--density-scale)), var(--safe-area-top))
     max(calc(18px * var(--density-scale)), var(--safe-area-right))

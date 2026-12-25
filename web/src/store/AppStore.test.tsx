@@ -21,6 +21,7 @@ import {
 import { render, renderHook, act, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { MediaPreview } from "../models/media";
+import { LOST_SETTINGS_SAVED_EVENT, SERVER_RETURNED_EVENT } from "../lib/serverFetch";
 import type { AppServices, AppSettings } from "../data/settings";
 import type { CachedResolutionRecord } from "../storage/models";
 import { createProgressWriteQueue } from "./progressWriteQueue";
@@ -1130,6 +1131,51 @@ describe("updateSettings", () => {
         expect.any(Error),
       ),
     );
+    spy.mockRestore();
+  });
+
+  it("saves the changes of a failed save again with the next one", async () => {
+    // The next save was compared with the screen, which already showed the lost
+    // change, so it was skipped and never reached the server.
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = await renderStore();
+    saveSettingsToStore.mockClear();
+    saveSettingsToStore.mockRejectedValueOnce(new Error("The server could not be reached."));
+
+    const lost = settings({ theme: "noir" });
+    await act(async () => expect(await result.current.updateSettings(lost)).toEqual({ ok: false }));
+    const next = settings({ theme: "noir", dataSaver: true });
+    await act(async () => expect(await result.current.updateSettings(next)).toEqual({ ok: true }));
+    expect(saveSettingsToStore).toHaveBeenLastCalledWith(next, { previous: settings() });
+
+    // Stored now, so the one after that only sends its own change.
+    const last = settings({ theme: "noir" });
+    await act(async () => void (await result.current.updateSettings(last)));
+    expect(saveSettingsToStore).toHaveBeenLastCalledWith(last, { previous: next });
+    spy.mockRestore();
+  });
+
+  it("stores a lost change by itself when the server is back, once", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const saved = vi.fn();
+    window.addEventListener(LOST_SETTINGS_SAVED_EVENT, saved);
+    const { result } = await renderStore();
+    const serverIsBack = () =>
+      act(async () => void window.dispatchEvent(new Event(SERVER_RETURNED_EVENT)));
+    saveSettingsToStore.mockClear();
+    await serverIsBack();
+    expect(saveSettingsToStore).not.toHaveBeenCalled();
+
+    saveSettingsToStore.mockRejectedValueOnce(new Error("The server could not be reached."));
+    const lost = settings({ theme: "noir" });
+    await act(async () => expect(await result.current.updateSettings(lost)).toEqual({ ok: false }));
+    expect(saved).not.toHaveBeenCalled();
+    await serverIsBack();
+    expect(saveSettingsToStore).toHaveBeenLastCalledWith(lost, { previous: settings() });
+    expect(saved).toHaveBeenCalledTimes(1);
+    await serverIsBack();
+    expect(saveSettingsToStore).toHaveBeenCalledTimes(2);
+    window.removeEventListener(LOST_SETTINGS_SAVED_EVENT, saved);
     spy.mockRestore();
   });
 });

@@ -546,6 +546,20 @@ describe("TMDBService getRecommendations", () => {
 // MARK: - TTL response cache (TMDBServiceResponseCacheTests)
 
 describe("TMDBService TTL response cache", () => {
+  it("says in plain words that TMDB can't be reached", async () => {
+    const offline = new TMDBService("key", async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await expect(offline.search("Dune", "movie")).rejects.toMatchObject({
+      kind: "unreachable",
+      message: "TMDB could not be reached. Check your internet connection.",
+    });
+    const stopped = new TMDBService("key", async () => {
+      throw new DOMException("Stopped", "AbortError");
+    });
+    await expect(stopped.search("Dune", "movie")).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("getCast memoizes within TTL - second read served from cache, no extra network hit", async () => {
     // First hit returns valid credits; any subsequent hit returns a 500 that
     // would throw if a second network read actually occurred.
@@ -735,7 +749,7 @@ describe("TMDBService HTTP error mapping", () => {
     );
   });
 
-  it("maps an unhandled non-2xx status to httpError with the status code and body", async () => {
+  it("maps an unhandled non-2xx status to httpError with the status code", async () => {
     const mock = makeMockFetch(() => ({ status: 503, body: "service down" }));
     const service = new TMDBService("tmdb-key", mock.fetchImpl);
 
@@ -744,7 +758,6 @@ describe("TMDBService HTTP error mapping", () => {
     ).rejects.toMatchObject({
       kind: "httpError",
       statusCode: 503,
-      message: "TMDB HTTP 503: service down",
     });
   });
 

@@ -2,6 +2,7 @@
 // release dates, rendered as a navigable month cadence with a readable agenda.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { EmptyState } from "../components/EmptyState";
 import { Icon } from "../components/Icon";
 import { ImgWithFallback } from "../components/ImgWithFallback";
@@ -13,6 +14,7 @@ import {
 import { rememberEpisodeSelection } from "../lib/episodeOverrides";
 import { MediaPreview as MediaPreviewNS } from "../models/media";
 import { useAppStore } from "../store/AppStore";
+import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import "./LibraryScreens.css";
 import "./Calendar.css";
 
@@ -220,6 +222,7 @@ export function Calendar() {
   const [view, setView] = useState<CalendarView>(savedCalendarView);
   const [selectedDate, setSelectedDate] = useState(() => localISODate(new Date()));
   const dayRefs = useRef(new Map<string, HTMLDivElement>());
+  const dayPanelRef = useRef<HTMLElement>(null);
   const pendingFocusDate = useRef<string | null>(null);
   const filteredEntries = useMemo(
     () => state.entries.filter((entry) => filter === "all" || entry.kind === filter),
@@ -298,6 +301,7 @@ export function Calendar() {
     refreshCalendar();
     setMovieRefreshKey((current) => current + 1);
   };
+  useRetryWhenServerReturns(state.error != null, retryCalendar);
   const shiftMonth = (delta: number) => {
     setVisibleMonth((current) =>
       new Date(current.getFullYear(), current.getMonth() + delta, 1),
@@ -371,7 +375,7 @@ export function Calendar() {
         <div>
           <h1 className="lib-h1">Release calendar</h1>
           <p className="lib-sub t-secondary">
-            Followed episodes and TMDB movie releases on the dates they are scheduled.
+            Episodes of the series you saved, and TMDB movie releases, on the dates they are scheduled.
           </p>
         </div>
         <div className="cal-legend" aria-label="Calendar legend">
@@ -400,7 +404,7 @@ export function Calendar() {
           icon="calendar"
           title="Add a TMDB key to see release dates"
           subtitle="The calendar uses TMDB for episode air dates and movie release dates."
-          note="Add a key in Settings, then follow a TV show to track its episodes."
+          note="Add a key in Settings, then save a TV series to your Watchlist or Library to track its episodes."
           actions={(
             <button type="button" className="btn btn-prominent" onClick={openApiSettings}>
               API settings
@@ -411,24 +415,23 @@ export function Calendar() {
         <EmptyState
           icon="calendar"
           title="Couldn't load the release calendar"
-          subtitle="We couldn't reach TMDB for release dates. Check your connection and try again."
-          note={state.error}
+          subtitle={state.error}
           actions={(
-            <div className="cal-error-actions">
+            <>
               <button type="button" className="btn btn-prominent" onClick={retryCalendar}>
                 Try again
               </button>
               <button type="button" className="btn" onClick={openApiSettings}>
                 API settings
               </button>
-            </div>
+            </>
           )}
         />
       ) : state.entries.length === 0 && !state.hasSeries ? (
         <EmptyState
           icon="calendar"
-          title="No followed shows yet"
-          subtitle="Follow a TV series from its detail page to add its episode schedule here."
+          title="No series saved yet"
+          subtitle="Save a TV series to your Watchlist or Library to see its episodes here."
           actions={(
             <button type="button" className="btn" onClick={() => navigate("discover")}>
               Browse shows
@@ -439,7 +442,7 @@ export function Calendar() {
         <EmptyState
           icon="calendar"
           title="Nothing scheduled right now"
-          subtitle="None of your followed shows have recent or upcoming episodes in TMDB's current release window."
+          subtitle="None of your saved series have recent or upcoming episodes in TMDB's current release window."
         />
       ) : (
         <>
@@ -483,6 +486,13 @@ export function Calendar() {
             <span><strong>{monthEntries.filter((entry) => entry.kind === "episode").length}</strong> episodes</span>
             <span><strong>{monthEntries.filter((entry) => entry.kind === "movie").length}</strong> movies</span>
           </div>
+          {/* Movies alone keep the grid from ever being empty, so say here why
+              no episode shows up in it. */}
+          {!state.hasSeries && filter !== "movie" && (
+            <p className="cal-series-hint">
+              Save a TV series to your Watchlist or Library to see its episodes here.
+            </p>
+          )}
 
           {view === "month" ? (
             <div className="cal-month-layout">
@@ -546,7 +556,10 @@ export function Calendar() {
                           // release; selecting the day would cancel its click.
                           if (event.target !== event.currentTarget) return;
                           event.preventDefault();
-                          setSelectedDate(day.date);
+                          flushSync(() => setSelectedDate(day.date));
+                          // The day names two releases at most, and Down goes
+                          // on to the next week. Its list holds all of them.
+                          dayPanelRef.current?.querySelector("button")?.focus();
                           return;
                         }
                         if (moveCalendarFocus(day.date, event.key, event.shiftKey)) {
@@ -582,7 +595,7 @@ export function Calendar() {
                 </div>
               </section>
 
-              <aside className="cal-day-panel glass-rest" aria-live="polite">
+              <aside ref={dayPanelRef} className="cal-day-panel glass-rest" aria-live="polite">
                 <div className="cal-day-panel-head">
                   <span>{selectedDate === today ? "Today" : "Selected day"}</span>
                   <h2>{formatDay(selectedDate)}</h2>

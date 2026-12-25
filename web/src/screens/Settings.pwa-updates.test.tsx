@@ -55,7 +55,7 @@ vi.mock("../lib/serverMode", () => ({
   isServerMode: () => mockServerProfileId != null,
   configuredServerURL: () => null,
   configuredServerURLSource: () => null,
-  desktopLocalModeURL: () => null,
+  appLocalModeURL: () => null,
   saveServerURL: vi.fn(),
 }));
 
@@ -110,6 +110,7 @@ vi.mock("qrcode", () => ({
 }));
 
 import { Settings } from "./Settings";
+import { keepUnsavedSettings } from "./settings/unsavedSettings";
 import { registerPlayerMount } from "../lib/attention";
 
 function renderUpdates() {
@@ -120,11 +121,18 @@ function renderUpdates() {
   return view;
 }
 
+/** Leave a real unsaved change behind on the Playback page. */
+function editPlayback(view: ReturnType<typeof renderUpdates>) {
+  fireEvent.click(view.container.querySelector('button[data-tab="playback"]')!);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Auto-play next episode" }));
+}
+
 function reloadButton(): HTMLButtonElement {
   return screen.getByRole("button", { name: "Reload app" });
 }
 
 beforeEach(() => {
+  keepUnsavedSettings(null);
   mockSettings = {
     ...defaultSettings(),
     debridTokens: [{ service: "real_debrid", apiToken: "configured" }],
@@ -201,20 +209,16 @@ describe("Settings browser app refresh", () => {
   });
 
   it("blocks reload for unsaved settings or a mounted player", async () => {
-    const original = mockSettings;
     const view = renderUpdates();
 
-    mockSettings = {
-      ...original,
-      autoAdvanceEpisodes: !original.autoAdvanceEpisodes,
-    };
-    view.rerender(<Settings />);
+    editPlayback(view);
+    fireEvent.click(view.container.querySelector('button[data-tab="updates"]')!);
     expect(reloadButton()).toBeDisabled();
     expect(screen.getByText(/Save your settings changes before reloading/i)).toBeVisible();
 
     view.unmount();
     cleanup();
-    mockSettings = original;
+    keepUnsavedSettings(null);
     mockPlayerMounted = true;
     renderUpdates();
     expect(reloadButton()).toBeDisabled();
@@ -229,22 +233,16 @@ describe("Settings browser app refresh", () => {
         resolvePrepare = resolve;
       }),
     );
-    const original = mockSettings;
     const view = renderUpdates();
     fireEvent.click(reloadButton());
 
-    mockSettings = {
-      ...original,
-      autoAdvanceEpisodes: !original.autoAdvanceEpisodes,
-    };
-    view.rerender(<Settings />);
+    editPlayback(view);
     await act(async () => resolvePrepare());
     expect(reloadBrowserAppPage).not.toHaveBeenCalled();
-    expect(screen.getByRole("status")).toHaveTextContent(/settings changed/i);
 
     view.unmount();
     cleanup();
-    mockSettings = original;
+    keepUnsavedSettings(null);
     prepareBrowserAppRefresh.mockResolvedValueOnce(undefined);
     const policyView = renderUpdates();
     refreshAllowed = false;

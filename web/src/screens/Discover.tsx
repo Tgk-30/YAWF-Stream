@@ -9,13 +9,17 @@
 import type { MediaPreview } from "../models/media";
 import { useDiscover } from "../data/discover";
 import { useAppStore } from "../store/AppStore";
-import { hasResumePoint } from "../storage/models";
+import { resumeCards } from "../storage/models";
 import { type BrowseContext } from "../data/browse";
 import { HeroSpotlight } from "../components/HeroSpotlight";
 import { ContinueWatchingRail } from "../components/ContinueWatchingRail";
 import { Rail } from "../components/Rail";
 import { EmptyState } from "../components/EmptyState";
 import { useAttentionParked } from "../lib/attention";
+import { useIsKidProfile } from "../lib/ServerSessionContext";
+import { isServerMode } from "../lib/serverMode";
+import { isDesktopTauri } from "../lib/tauri";
+import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import "./Discover.css";
 
 interface DiscoverProps {
@@ -23,6 +27,7 @@ interface DiscoverProps {
 }
 
 export function Discover({ onSelect }: DiscoverProps) {
+  const isKid = useIsKidProfile();
   const {
     services,
     navigate,
@@ -35,13 +40,13 @@ export function Discover({ onSelect }: DiscoverProps) {
     settings,
   } = useAppStore();
   const attentionParked = useAttentionParked();
-  const { data, loading, railsLoading, error, source } = useDiscover(services.tmdb);
+  const { data, loading, railsLoading, error, source, retry } = useDiscover(services.tmdb);
+  useRetryWhenServerReturns(error != null, retry);
 
   // Continue Watching surfaces real resume points and explicit queued-next
-  // handoffs. Ordinary zero-progress viewed rows remain excluded.
-  const resumable = continueWatching.filter(
-    (row) => row.queuedNext || hasResumePoint(row),
-  );
+  // handoffs, one per title: a card opens the title at its newest episode.
+  // Ordinary zero-progress viewed rows remain excluded.
+  const resumable = resumeCards(continueWatching);
 
   // "See all" → open the full paginated Browse for a rail's exact category.
   const seeAll = (ctx: BrowseContext) => () => openBrowse(ctx);
@@ -129,24 +134,43 @@ export function Discover({ onSelect }: DiscoverProps) {
             <strong>Sample catalog</strong>
             <p>
               {error
-                ? `The live catalog could not be loaded: ${error} Showing bundled sample titles instead.`
+                ? `The live catalog could not be loaded: ${error.replace(/[.\s]*$/, "")}. Showing bundled sample titles instead.`
                 : "No catalog key is configured. These are bundled sample titles, not live trending results."}
             </p>
           </div>
-          <button type="button" className="btn" onClick={() => openSettingsSection("keys")}>
-            Open metadata settings
-          </button>
+          <div className="discover-catalog-actions">
+            {error != null && (
+              <button type="button" className="btn btn-prominent" onClick={retry}>
+                Try again
+              </button>
+            )}
+            {/* In Server Mode a failed catalog is the server's to fix, not a
+                missing key. */}
+            {(error == null || !isServerMode()) && (
+              <button type="button" className="btn" onClick={() => openSettingsSection("keys")}>
+                Open metadata settings
+              </button>
+            )}
+          </div>
         </section>
       )}
       {source === "offline" && (
         <section className="discover-catalog-notice glass-rest" role="status">
           <div>
             <strong>Offline catalog</strong>
-            <p>{error ?? "Live discovery is unavailable while Offline mode is active."}</p>
+            <p>{error}</p>
           </div>
-          <button type="button" className="btn" onClick={() => navigate("downloads")}>
-            Open Downloads
-          </button>
+          <div className="discover-catalog-actions">
+            {/* Only the desktop app keeps films. */}
+            {isDesktopTauri() && (
+              <button type="button" className="btn" onClick={() => navigate("downloads")}>
+                Open Downloads
+              </button>
+            )}
+            <button type="button" className="btn" onClick={() => openSettingsSection("privacy")}>
+              Privacy settings
+            </button>
+          </div>
         </section>
       )}
       {resumable.length > 0 && (
@@ -156,11 +180,13 @@ export function Discover({ onSelect }: DiscoverProps) {
         <EmptyState
           icon="discover"
           title="Nothing to discover yet"
-          subtitle="No discovery titles are available right now. Search the catalog to find something to watch."
+          subtitle={`No discovery titles are available right now.${isKid ? "" : " Search the catalog to find something to watch."}`}
           actions={
-            <button type="button" className="btn btn-prominent" onClick={() => navigate("search")}>
-              Search catalog
-            </button>
+            !isKid && (
+              <button type="button" className="btn btn-prominent" onClick={() => navigate("search")}>
+                Search catalog
+              </button>
+            )
           }
         />
       )}

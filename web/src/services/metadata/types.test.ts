@@ -325,23 +325,15 @@ describe("TMDBError", () => {
     expect(err.statusCode).toBeUndefined();
   });
 
-  it("httpError records the code in both message and statusCode", () => {
-    const err = TMDBError.httpError(503, "Service Unavailable");
+  it("httpError says it in plain words, without the answer's raw body", () => {
+    const err = TMDBError.httpError(503);
     expect(err.kind).toBe("httpError");
-    expect(err.message).toBe("TMDB HTTP 503: Service Unavailable");
+    expect(err.message).toBe("TMDB is having a problem (error 503). Try again later.");
     expect(err.statusCode).toBe(503);
   });
 
-  it("httpError handles an empty body", () => {
-    const err = TMDBError.httpError(500, "");
-    expect(err.message).toBe("TMDB HTTP 500: ");
-    expect(err.statusCode).toBe(500);
-  });
-
   it("httpError preserves a 0 status code (?? not ||)", () => {
-    const err = TMDBError.httpError(0, "weird");
-    expect(err.statusCode).toBe(0);
-    expect(err.message).toBe("TMDB HTTP 0: weird");
+    expect(TMDBError.httpError(0).statusCode).toBe(0);
   });
 
   it("can be thrown and caught as a TMDBError", () => {

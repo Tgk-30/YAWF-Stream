@@ -5,10 +5,10 @@
 // air dates/runtimes, per-episode resume bars, and an accent ring on the
 // selected episode. Selecting an episode re-drives the stream search below.
 //
-// Degraded mode (no guide): a plain season/episode stepper so streaming still
-// works - "Episode guide unavailable - pick the season and episode to search."
+// Degraded mode (no guide): a plain season/episode stepper with a "Find streams"
+// button, so streaming still works.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { TMDBService } from "../services/metadata/TMDBService";
 import type { Episode } from "../models/media";
 import { episodeIdFor, useEpisodes, useSeasons } from "../data/episodes";
@@ -16,7 +16,7 @@ import { seasonIsWatched } from "../data/watchedState";
 import { Icon } from "./Icon";
 import { ImgWithFallback } from "./ImgWithFallback";
 import { isNetworkAllowed } from "../lib/networkPolicy";
-import { episodeAirDateLabel } from "../lib/episodeAirDate";
+import { airsAfter, episodeAirDateLabel } from "../lib/episodeAirDate";
 import { localISODate } from "../lib/metadata";
 import "./EpisodePicker.css";
 
@@ -44,6 +44,8 @@ interface EpisodePickerProps {
   tmdb: TMDBService | null;
   selected: { season: number; episode: number };
   onSelect: (next: { season: number; episode: number }) => void;
+  /** The stepper moved to this episode; its streams are not wanted yet. */
+  onStep?: (next: { season: number; episode: number }) => void;
   /** `s2e5` → 0..1 resume fraction for this series' episodes. */
   progressByEpisodeId?: Record<string, number>;
   /** Episode ids the user has finished (drives the row check state). */
@@ -64,11 +66,6 @@ interface EpisodePickerProps {
   seriesWatched?: boolean;
 }
 
-/** True for an episode with a valid air date after today (the viewer's day). */
-function isUpcoming(ep: Episode, today: string): boolean {
-  return episodeAirDateLabel(ep.airDate) != null && ep.airDate! > today;
-}
-
 function metaLabel(ep: Episode, upcoming: boolean): string {
   const date = episodeAirDateLabel(ep.airDate);
   const bits = [
@@ -84,6 +81,7 @@ export function EpisodePicker({
   tmdb,
   selected,
   onSelect,
+  onStep,
   progressByEpisodeId = {},
   watchedEpisodeIds,
   onToggleWatched,
@@ -120,17 +118,29 @@ export function EpisodePicker({
     episode: episode.episodeNumber,
   }));
 
-  // Degraded stepper state mirrors the selection directly.
+  // Without a guide the numbers are stepped here first, and only "Find streams"
+  // opens the streams. The page follows a moment later, so its Play button fits
+  // the numbers without a search for every one passed on the way.
+  const [stepped, setStepped] = useState(selected);
+  const selectedSeason = selected.season;
+  const selectedEpisode = selected.episode;
+  useEffect(() => {
+    setStepped({ season: selectedSeason, episode: selectedEpisode });
+  }, [selectedSeason, selectedEpisode, tmdbId, imdbId]);
+  const onStepRef = useRef(onStep);
+  onStepRef.current = onStep;
+  useEffect(() => {
+    if (stepped.season === selectedSeason && stepped.episode === selectedEpisode) return;
+    const timer = setTimeout(() => onStepRef.current?.(stepped), 500);
+    return () => clearTimeout(timer);
+  }, [stepped, selectedSeason, selectedEpisode]);
+
   function step(field: "season" | "episode", delta: number) {
-    const next = {
-      season: Math.max(1, selected.season + (field === "season" ? delta : 0)),
+    setStepped((now) => ({
+      season: Math.max(1, now.season + (field === "season" ? delta : 0)),
       // Changing season resets the episode to 1 (a new season's numbering).
-      episode:
-        field === "season"
-          ? 1
-          : Math.max(1, selected.episode + delta),
-    };
-    onSelect(next);
+      episode: field === "season" ? 1 : Math.max(1, now.episode + delta),
+    }));
   }
 
   if (seasons.loading) {
@@ -161,7 +171,7 @@ export function EpisodePicker({
           <h3 className="episode-picker-title">Episodes</h3>
         </div>
         <p className="episode-picker-note t-secondary">
-          Episode guide unavailable - pick the season and episode to search.
+          Episode guide unavailable - pick the season and episode, then find streams.
         </p>
         <div className="episode-stepper-row">
           {(["season", "episode"] as const).map((field) => (
@@ -177,8 +187,8 @@ export function EpisodePicker({
               >
                 −
               </button>
-              <span className="episode-stepper-value">
-                {field === "season" ? selected.season : selected.episode}
+              <span className="episode-stepper-value" aria-live="polite">
+                {stepped[field]}
               </span>
               <button
                 type="button"
@@ -190,6 +200,13 @@ export function EpisodePicker({
               </button>
             </div>
           ))}
+          <button
+            type="button"
+            className="btn episode-stepper-find"
+            onClick={() => onSelect(stepped)}
+          >
+            Find streams
+          </button>
         </div>
       </section>
     );
@@ -290,7 +307,7 @@ export function EpisodePicker({
         {!episodes.loading &&
           episodes.episodes.map((ep) => {
             const id = episodeIdFor(ep.seasonNumber, ep.episodeNumber);
-            const upcoming = isUpcoming(ep, today);
+            const upcoming = airsAfter(ep.airDate, today);
             const isSelected =
               ep.seasonNumber === selected.season &&
               ep.episodeNumber === selected.episode;

@@ -13,8 +13,16 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
+/* Set once the film has faded in, like .mpv-active for the Mac's own player.
+   Banners and alerts stay: they show above the film. */
+html.film-covers-page .app > :is(.aurora-glow, .nav-rail, .app-content),
+html.film-covers-page .episode-streams {
+  visibility: hidden;
+}
 
 .player {
+  /* Under every see-through button, or its label fades over a white scene. */
+  --player-ground: rgba(10, 12, 20, 0.72);
   position: relative;
   width: 100%;
   height: 100%;
@@ -79,7 +87,7 @@
   border: 0;
   background:
     linear-gradient(to bottom, rgba(2, 3, 8, 0.82) 0%, rgba(3, 4, 10, 0.54) 48%, transparent 100%),
-    linear-gradient(90deg, rgba(5, 7, 15, 0.34), transparent 65%);
+    radial-gradient(farthest-side at 0 0, rgba(5, 7, 15, 0.34), transparent);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.25s ease;
@@ -129,7 +137,7 @@
   height: 38px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: calc(13px * var(--radius-scale));
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.055));
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.055)), var(--player-ground);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 5px 16px rgba(0, 0, 0, 0.16);
   color: rgba(255, 255, 255, 0.88);
   cursor: pointer;
@@ -139,7 +147,7 @@
 .player-close:hover,
 .player-info-button:hover {
   border-color: rgba(255, 255, 255, 0.25);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1)), var(--player-ground);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px rgba(0, 0, 0, 0.23);
   color: #fff;
   transform: translateY(-1px);
@@ -311,6 +319,10 @@
 .cast-local-placeholder svg {
   color: rgb(var(--accent-rgb));
 }
+.player-pip-placeholder {
+  /* A click still reaches the video, which plays or pauses. */
+  pointer-events: none;
+}
 .player-stage {
   position: absolute;
   inset: 0;
@@ -332,7 +344,7 @@
     max(calc(24px * var(--density-scale)), var(--safe-area-left));
   background:
     linear-gradient(to top, rgba(2, 3, 8, 0.82) 0%, rgba(3, 4, 10, 0.52) 48%, transparent 100%),
-    linear-gradient(90deg, rgba(6, 8, 17, 0.22), transparent 64%);
+    radial-gradient(farthest-side at 0 100%, rgba(6, 8, 17, 0.22), transparent);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.25s ease;
@@ -408,7 +420,7 @@
   bottom: calc(76px + var(--safe-area-bottom));
   z-index: 18;
   width: min(380px, calc(100% - 32px));
-  max-height: min(540px, calc(100% - 120px));
+  max-height: min(540px, calc(100% - 140px));
   overflow-y: auto;
   min-height: 0;
   overscroll-behavior: contain;
@@ -442,7 +454,8 @@
   justify-content: space-between;
   margin: calc(-1 * var(--sp-md)) calc(-1 * var(--sp-md)) var(--sp-md);
   padding: var(--sp-md);
-  background: rgba(10, 12, 20, 0.98);
+  /* Opaque: rows scroll underneath and must not shine through the title. */
+  background: rgb(10, 12, 20);
 }
 .player-options-disclosure-toggle {
   display: flex;
@@ -493,6 +506,10 @@
 .player-options-choice-row .chip.is-active {
   border-color: rgba(var(--accent-rgb), 0.68);
   background: rgba(var(--accent-rgb), 0.24);
+}
+.player-options-choice-row .chip:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 .player-options-sliders label {
   display: grid;
@@ -600,14 +617,14 @@
   padding: 0 calc(12px * var(--density-scale));
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: calc(13px * var(--radius-scale));
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.055));
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.055)), var(--player-ground);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 5px 16px rgba(0, 0, 0, 0.16);
   color: #fff;
   transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .player-osd .chip:hover {
   border-color: rgba(255, 255, 255, 0.25);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1)), var(--player-ground);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px rgba(0, 0, 0, 0.23);
   transform: translateY(-1px);
 }
@@ -616,7 +633,7 @@
 }
 .player-osd .chip.is-active {
   border-color: rgba(var(--accent-rgb), 0.55);
-  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.38), rgba(var(--accent-rgb), 0.18));
+  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.38), rgba(var(--accent-rgb), 0.18)), var(--player-ground);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 0 18px rgba(var(--accent-rgb), 0.2);
 }
 .player-osd .player-osd-icon-button {
@@ -743,10 +760,10 @@
   background: rgba(7, 9, 16, 0.92);
 }
 
-/* Captions menu popover. */
+/* Captions menu popover, above its button like Playback settings. */
 .captions-menu {
   position: absolute;
-  left: max(var(--sp-md), var(--safe-area-left));
+  right: max(24px, var(--safe-area-right));
   bottom: calc(76px + var(--safe-area-bottom));
   width: min(440px, calc(100% - var(--sp-xl)));
   max-height: 60vh;
@@ -984,6 +1001,12 @@
   padding: var(--sp-lg);
   border-radius: var(--r-lg);
 }
+/* Both can lie over a white scene, so they need a dark ground of their own. */
+.player-upnext.glass-raised,
+.scrub-tooltip.glass-raised {
+  background: rgba(10, 12, 20, 0.94);
+  backdrop-filter: none;
+}
 .player-upnext-title {
   font-size: 0.71875rem;
   font-weight: 700;
@@ -1046,15 +1069,33 @@
   .player-volume-control {
     display: none;
   }
+  /* Beside the play buttons, where a small window still has room. */
   .player-time,
   .player-speed-control {
-    display: none;
+    position: absolute;
+    top: 0;
+    display: flex;
+    align-items: center;
+    max-width: calc(50% - 76px);
+    height: 48px;
+  }
+  .player-time {
+    left: 0;
+    white-space: normal;
+  }
+  .player-speed-control {
+    right: 0;
+  }
+  .player-speed-control select {
+    max-width: 100%;
+    font-size: 0.6875rem;
   }
   .player-osd {
     padding-left: max(calc(12px * var(--density-scale)), var(--safe-area-left));
     padding-right: max(calc(12px * var(--density-scale)), var(--safe-area-right));
   }
   .player-osd-row {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(44px, 1fr) auto;
     grid-template-areas:
@@ -1163,6 +1204,12 @@
 }
 
 @media (min-width: 561px) and (max-width: 767px) and (min-height: 501px) {
+  /* Play has a row of its own here. An open panel ends above it. */
+  .player-options-menu,
+  .captions-menu {
+    bottom: calc(126px + var(--safe-area-bottom));
+    max-height: min(540px, calc(100% - 196px));
+  }
   .webview-player {
     --player-compact-osd-reserve: calc(
       calc(46px * var(--density-scale))
@@ -1364,10 +1411,13 @@
   transform: none;
 }
 
+/* A dark ground of their own, or the labels fade over a white scene. */
+.player.is-touch-player .player-close,
+.player.is-touch-player .player-info-button,
 .player-touch-transport .chip,
 .player-touch-actions .chip,
-.player-touch-display,
-.player-touch-more {
+.player-touch-osd .player-touch-display,
+.player-touch-osd .player-touch-more {
   border: 1px solid rgba(255, 255, 255, 0.15);
   background: linear-gradient(145deg, rgba(18, 21, 33, 0.88), rgba(7, 9, 17, 0.76));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.34);

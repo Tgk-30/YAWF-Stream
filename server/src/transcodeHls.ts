@@ -22,13 +22,28 @@ export function transcodeVideoRenditionQuality(asset: string): TranscodeVideoQua
   }
 }
 
+/** A file's own language tag as the short standard tag a playlist may carry
+ * ("eng" becomes "en"). Null when the file does not really say. */
+function playlistLanguage(language: string | null | undefined): string | null {
+  const tag = (language ?? "").trim();
+  if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}$/i.test(tag)) return null;
+  try {
+    const canonical = Intl.getCanonicalLocales(tag)[0] ?? null;
+    return canonical == null || /^(?:und|mis|mul|zxx)\b/.test(canonical) ? null : canonical;
+  } catch {
+    return null;
+  }
+}
+
 /** Bind every local HLS reference to the exact output generation. FFmpeg's
  * subtitle muxer writes a proper WebVTT media playlist but omits the EVENT
  * declaration, so add it when serving a growing media playlist. */
 export function rewriteTranscodeManifest(
   manifest: string,
   generation?: string,
+  subtitleLanguage?: string | null,
 ): string {
+  const language = playlistLanguage(subtitleLanguage);
   const suffix = generation == null
     ? ""
     : `?generation=${encodeURIComponent(generation)}`;
@@ -44,10 +59,12 @@ export function rewriteTranscodeManifest(
     )
     // FFmpeg names an embedded subtitle rendition "subtitle_0". Native players
     // (the Android TV app's Media3 menu) show that name as is, so give it the
-    // label the web player already uses.
+    // label the web player already uses. FFmpeg also leaves out the language,
+    // without which a choice of "English" made on the original file is lost.
     .replace(
-      /^(#EXT-X-MEDIA:(?=[^\n]*TYPE=SUBTITLES)[^\n]*?NAME=")subtitle_\d+(")/gm,
-      (_line, prefix: string, quote: string) => `${prefix}Embedded subtitles${quote}`,
+      /^(#EXT-X-MEDIA:(?=[^\n]*TYPE=SUBTITLES)[^\n]*?NAME=")subtitle_\d+"/gm,
+      (_line, prefix: string) =>
+        `${prefix}Embedded subtitles"${language == null ? "" : `,LANGUAGE="${language}"`}`,
     );
   if (
     rewritten.includes("#EXTINF:") &&

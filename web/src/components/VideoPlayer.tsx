@@ -123,13 +123,15 @@ import {
 import { registerPlayerMount } from "../lib/attention";
 import { copyText } from "../lib/copyText";
 import { recordDiagnostic } from "../lib/diagnostics";
-import { observePlaybackDiagnostics } from "../lib/playbackDiagnostics";
+import { bufferAhead, observePlaybackDiagnostics } from "../lib/playbackDiagnostics";
+import { watchEmptyStart } from "../lib/emptyStart";
 import { mediaErrorMessage, nextHlsRecovery } from "../lib/playerReliability";
 import {
   findPreferredLanguageMatch,
   normalizeLanguagePreference,
   PLAYBACK_LANGUAGE_OPTIONS,
 } from "../lib/languagePreference";
+import { FIRST_SUBTITLE, isFirstSubtitle } from "../lib/firstSubtitle";
 import { audioTrackLabel } from "../lib/audioTrackLabel";
 import { keepFirstFrame } from "../lib/linuxFirstFrame";
 import { keepPauseDuringSeek } from "../lib/pauseDuringSeek";
@@ -203,6 +205,9 @@ export interface PlaybackHandoffState {
    * viewer chooses, so a saved per-title choice still applies.
    */
   subtitlePreference?: string;
+  /** The subtitle on screen is the file's first one. The server's version of a
+   *  film carries only that track, and older servers do not say its language. */
+  subtitleIsFirst?: true;
 }
 
 type WebviewRecoverySnapshot = {
@@ -369,6 +374,29 @@ function playbackDecisionFor(
   }
   return "Direct Play";
 }
+
+/** The TV's own player gets languages, not track names. What was chosen for this
+ *  title, on any device, goes before the general settings. */
+function androidTVLanguages(
+  preferences: PlayerPreferenceDefaults | null | undefined,
+  saved: PlaybackPrefs | null | undefined,
+) {
+  const remembered = preferences?.rememberPerTitleTrackChoices === false ? null : saved;
+  const subtitle = remembered?.preferredSubId?.trim() || null;
+  const unnamed = subtitle != null && isFirstSubtitle(subtitle);
+  return {
+    audioLanguage: remembered?.preferredAudioLang ?? preferences?.defaultAudioLanguage ?? null,
+    subtitleLanguage: unnamed
+      ? null
+      : subtitle != null && subtitle !== "no" ? subtitle : preferences?.defaultSubtitleLanguage ?? null,
+    subtitlesEnabled: subtitle != null
+      ? subtitle !== "no"
+      : preferences?.defaultSubtitleBehavior === "preferred",
+  };
+}
+
+/** How far into a conversion that starts over the viewer can be put back. */
+const RESTARTED_CONVERSION_REACH_SECONDS = 30;
 
 /** The latest point a new converted part can start from. It needs some film
  *  left in it, so a jump to the very end lands just before it. */
@@ -2312,6 +2340,19 @@ export function VideoPlayer({
     focusChromeControl(origin.element);
   }, [detailsSection, focusChromeControl, playbackOwner, playerDialogRef]);
 
+  // The pages under a film keep their share of drawing memory although nobody
+  // sees them. On a phone that left too little for the film's own menus, which
+  // came out half drawn. Waits for the fade-in, or the page would vanish first.
+  // A layout effect, so the page is back before focus returns to it.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const timer = window.setTimeout(() => root.classList.add("film-covers-page"), 400);
+    return () => {
+      window.clearTimeout(timer);
+      root.classList.remove("film-covers-page");
+    };
+  }, []);
+
   useEffect(() => {
     recordDiagnostic("player", "session.started", "info", requestedEngine);
     const unregister = registerPlayerMount();
@@ -2997,7 +3038,17 @@ export function VideoPlayer({
                 ? activeSourceSwitchState?.paused ?? latestElementState.paused
                 : latestElementState.paused,
             };
-        switchToDeviceOriginal(latestAbsolutePositionRef.current, restoredState);
+        const position = latestAbsolutePositionRef.current;
+        switchToDeviceOriginal(position, restoredState);
+        // The previous stream may be the server's version as well. It starts
+        // converting again where the film was opened, so a place further on is
+        // minutes away and an earlier one is not in it at all. Retry asks for a
+        // new stream at the right place.
+        if (originalSourceIsServerOptimized &&
+          (position < timelineOffsetSeconds || position > timelineOffsetSeconds + RESTARTED_CONVERSION_REACH_SECONDS)) {
+          setExternalError(message);
+          return;
+        }
         const restoredCopy = originalSourceIsServerOptimized
           ? "The previous stream was restored."
           : "Device Original was restored.";
@@ -3120,6 +3171,7 @@ export function VideoPlayer({
       serverOptimized,
       setExternalActionStatus,
       switchToDeviceOriginal,
+      timelineOffsetSeconds,
       switchToServerOptimized,
       webviewSource,
       webviewPaused,
@@ -3497,10 +3549,7 @@ export function VideoPlayer({
       subtitle: subtitle ?? null,
       startPositionSeconds: Math.max(0, effectiveStartPositionSeconds ?? 0),
       authorization: playbackAuthorization ?? null,
-      audioLanguage: playerPreferences?.defaultAudioLanguage ?? null,
-      subtitleLanguage: playerPreferences?.defaultSubtitleLanguage ?? null,
-      subtitlesEnabled:
-        playerPreferences?.defaultSubtitleBehavior === "preferred",
+      ...androidTVLanguages(playerPreferences, savedPrefs),
       ...(androidTVSeeksTitleRef.current
         ? {
           titleTimeline: {
@@ -3675,6 +3724,8 @@ export function VideoPlayer({
   });
 
   if (androidTVNative) {
+    // The card is see-through and has its own way out.
+    const showsNextCard = androidTVEnded && upNext != null && onPlayNext != null;
     return createPortal(
       <div className="player-backdrop">
         <div
@@ -3683,8 +3734,8 @@ export function VideoPlayer({
           aria-modal="true"
           aria-label={`Playing ${title} on Android TV`}
         >
-          <span className="player-title">{title}</span>
-          {androidTVEnded && upNext != null && onPlayNext != null ? (
+          {!showsNextCard && <span className="player-title">{title}</span>}
+          {showsNextCard ? (
             <UpNextOverlay
               label={upNext.label}
               auto={autoCountdown}
@@ -3709,13 +3760,15 @@ export function VideoPlayer({
               )}
             </>
           )}
-          <button
-            type="button"
-            className="btn"
-            onClick={closeAndroidTV}
-          >
-            Close player
-          </button>
+          {!showsNextCard && (
+            <button
+              type="button"
+              className="btn"
+              onClick={closeAndroidTV}
+            >
+              Close player
+            </button>
+          )}
         </div>
       </div>,
       document.body,
@@ -3986,6 +4039,7 @@ export function VideoPlayer({
             onCancelNativeHlsSeekOptimization={cancelNativeHlsSeekOptimization}
             onSelectServerOptimized={selectServerOptimized}
             onSelectDeviceOriginal={selectDeviceOriginal}
+            originalNeedsServer={originalSourceIsServerOptimized}
             onAbsolutePositionChange={reportAbsolutePosition}
             onPlaybackError={(message, exactHandoffPending, recovery) =>
               void handleWebviewPlaybackError(message, exactHandoffPending, recovery)
@@ -4212,6 +4266,7 @@ function WebviewPlayer({
   onCancelNativeHlsSeekOptimization,
   onSelectServerOptimized,
   onSelectDeviceOriginal,
+  originalNeedsServer,
   onAbsolutePositionChange,
 }: {
   sourceIdentity: { key: string };
@@ -4356,6 +4411,9 @@ function WebviewPlayer({
     absolutePositionSeconds: number,
     handoffState?: PlaybackHandoffState,
   ) => void;
+  /** The film was opened in the server's version, because this device was not
+   *  expected to play the file itself. */
+  originalNeedsServer: boolean;
   onAbsolutePositionChange: (absolutePositionSeconds: number) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -4851,6 +4909,9 @@ function WebviewPlayer({
       if (!video.paused) video.pause();
       return;
     }
+    // Some decoders die whenever a paused film starts again. Each press of Play
+    // may be helped once more; only a press does this, so it can't go in circles.
+    if (shouldPlay && video.paused && verifiedPlaybackProgressReportedRef.current) onRecoveryPlaybackHealthyRef.current(video);
     const pendingRecoverySeek = pendingRecoverySeekFor(video);
     if (pendingRecoverySeek != null) pendingRecoverySeek.state.paused = !shouldPlay;
     const pendingNativeSeek = pendingNativeHlsSeekRef.current;
@@ -5188,6 +5249,11 @@ function WebviewPlayer({
   // name when it has none), which is what the restore path matches on.
   // Undefined until the viewer chooses, so a saved choice is left alone.
   const subtitleChoiceRef = useRef<string | undefined>(undefined);
+  const firstSubtitleShownRef = useRef(false);
+  const subtitleHandoffRef = useRef(() => ({
+    ...(subtitleChoiceRef.current === undefined ? {} : { subtitlePreference: subtitleChoiceRef.current }),
+    ...(firstSubtitleShownRef.current ? { subtitleIsFirst: true as const } : {}),
+  }));
   const captionControllerRef = useRef<{
     refresh: () => void;
     selectEmbedded: (id: string | null) => void;
@@ -5211,6 +5277,8 @@ function WebviewPlayer({
     // outranks the per-title preference loaded when the player opened.
     const handoffSubtitle = sourceSwitchStateRef.current?.subtitlePreference;
     if (handoffSubtitle !== undefined) subtitleChoiceRef.current = handoffSubtitle;
+    const handoffShowedFirst = sourceSwitchStateRef.current?.subtitleIsFirst === true;
+    firstSubtitleShownRef.current = handoffShowedFirst;
     const list = video.textTracks;
     let active = true;
     let updating = false;
@@ -5243,10 +5311,8 @@ function WebviewPlayer({
       (track) => track.kind === "subtitles" || track.kind === "captions",
     );
     const label = (name: string, language: string) => {
-      const friendly = name.trim();
-      return /^subtitle[_ -]?\d+$/i.test(friendly)
-        ? "Embedded subtitles"
-        : audioTrackLabel(friendly, language, "Embedded subtitles");
+      // The generic name says nothing the language does not say better.
+      return audioTrackLabel(isFirstSubtitle(name) ? "" : name, language, FIRST_SUBTITLE);
     };
     const inventory = (): Choice[] => {
       const hlsChoices = (hlsRef.current?.subtitleTracks ?? []).map((track, index) => ({
@@ -5310,14 +5376,16 @@ function WebviewPlayer({
             findPreferredLanguageMatch(language, choices, (choice) => choice.name);
           // A track with no language (Server Optimized subtitles) was saved by
           // its name. Older servers name it "subtitle_0" and newer ones
-          // "Embedded subtitles", so either saved name finds either track.
-          const generic = (name: string) =>
-            /^subtitle[_ -]?\d+$/i.test(name.trim()) || name.trim() === "Embedded subtitles";
-          const rememberedMatch = remembered === "no" || remembered == null
+          // "Embedded subtitles", so either saved name finds either track. It is
+          // the file's first track, which the original file calls "English".
+          const rememberedAsFirst = remembered != null && isFirstSubtitle(remembered);
+          const rememberedMatch = remembered === "no"
             ? null
-            : matchLanguage(remembered) ??
-              choices.find((choice) => choice.name.trim() === remembered) ??
-              (generic(remembered) ? choices.find((choice) => generic(choice.name)) : undefined) ??
+            : (remembered == null ? null : matchLanguage(remembered) ??
+                choices.find((choice) => choice.name.trim() === remembered)) ??
+              (rememberedAsFirst || handoffShowedFirst
+                ? choices.find((choice) => isFirstSubtitle(choice.name)) : undefined) ??
+              (rememberedAsFirst && hlsRef.current == null ? choices[0] : undefined) ??
               null;
           const preferredMatch = preferences?.defaultSubtitleBehavior === "preferred"
             ? matchLanguage(preferences.defaultSubtitleLanguage) : null;
@@ -5357,6 +5425,10 @@ function WebviewPlayer({
             !textTracks().some((track) => ownedTrack(track) == null &&
               track.label === choice.name && track.language === choice.language),
           );
+        if (!preferencePending || selected != null) {
+          firstSubtitleShownRef.current = selected != null &&
+            (selected === choices[0] || isFirstSubtitle(selected.name));
+        }
         const next = {
           tracks: choices.map(({ id, label }) => ({ id, label })),
           activeTrackId: selected?.id ?? null,
@@ -5574,6 +5646,7 @@ function WebviewPlayer({
         mediaWidth: video.videoWidth, mediaHeight: video.videoHeight,
         fit: presentation.getFitSnapshot(), position: subtitlePositionRef.current,
         fontScale, zoom: presentation.getAdjustmentsSnapshot().zoom,
+        ignoresLineAlign: typeof VTTCue === "function" && !("lineAlign" in VTTCue.prototype),
       };
       let fontSize = oldFont;
       for (const [cue, geometry] of currentCues) {
@@ -6818,6 +6891,10 @@ function WebviewPlayer({
         setPlaybackStatus((status) => status === "buffering" ? null : status);
       }
     };
+    // A paused film never gets that second of running clock, so there the label
+    // would stay for good. With enough loaded there is nothing to wait for.
+    const pausedWithFilmLoaded = () =>
+      video.paused && !video.seeking && (bufferAhead(video, video.currentTime) ?? 0) >= 1;
     const onTimeUpdate = () => {
       if (!currentMediaEvent(video, HTMLMediaElement.HAVE_CURRENT_DATA)) return;
       if (reportMissingPicture()) return;
@@ -6946,6 +7023,15 @@ function WebviewPlayer({
         // Not seekable yet; a subsequent canplay/durationchange will retry.
       }
     };
+    // Safari announces a converted film before it knows the picture's size, and
+    // sends "resize" once it does. Later ones are only changes of quality.
+    let sourceSizeKnown = false;
+    const reportSourceSize = () => {
+      const { videoWidth: width, videoHeight: height } = video;
+      if (sourceSizeKnown || width <= 0 || height <= 0) return;
+      sourceSizeKnown = true;
+      onSourceSizeRef.current({ width, height });
+    };
     const onLoadedMeta = () => {
       if (!currentMediaEvent(video, HTMLMediaElement.HAVE_METADATA)) return;
       if (Number.isFinite(video.duration)) {
@@ -6953,11 +7039,9 @@ function WebviewPlayer({
         const sourceDuration = video.duration + timelineOffsetRef.current;
         if (sourceDuration > 0) onSourceDurationKnownRef.current?.(sourceDuration);
       }
-      const width = video.videoWidth;
-      const height = video.videoHeight;
-      onSourceSizeRef.current(
-        width > 0 && height > 0 ? { width, height } : null,
-      );
+      sourceSizeKnown = false;
+      onSourceSizeRef.current(null);
+      reportSourceSize();
       applyResume();
       if (clockRef.current != null) {
         const offset = timelineOffsetRef.current;
@@ -7104,6 +7188,10 @@ function WebviewPlayer({
     };
     const onPause = () => {
       if (!currentMediaEvent(video) || (sourceLoadRef.current.reused && !video.paused)) return;
+      if (waitingFrom != null && pausedWithFilmLoaded()) {
+        waitingFrom = null;
+        setPlaybackStatus((status) => status === "buffering" ? null : status);
+      }
       if (watchNativeFullscreen && video.paused && nativeExitEligible()) {
         if (!ownedPlaybackPausedRef.current && verifiedPlaybackPlayingRef.current) {
           if (nativeFullscreenOpen) {
@@ -7235,7 +7323,7 @@ function WebviewPlayer({
     // Network stalled can occur while buffered media is still playing. Keep
     // readiness unchanged until waiting actually reports buffer starvation.
     const onWaiting = () => {
-      if (!currentMediaEvent(video)) return;
+      if (!currentMediaEvent(video) || pausedWithFilmLoaded()) return;
       waitingFrom = { time: video.currentTime, shown: shownFrames() ?? 0 };
       setPlaybackStatus(exactHandoffPendingRef.current ? "seeking" : "buffering");
     };
@@ -7327,6 +7415,7 @@ function WebviewPlayer({
     onPausedChange(handoff?.paused ?? false);
     video.addEventListener("timeupdate", onTimeUpdate);
     video.addEventListener("loadedmetadata", onLoadedMeta);
+    video.addEventListener("resize", reportSourceSize);
     video.addEventListener("loadeddata", applyResume);
     video.addEventListener("durationchange", onDurationChange);
     video.addEventListener("seeked", onSeekedForResume);
@@ -7368,6 +7457,7 @@ function WebviewPlayer({
       pendingHandoffPlaybackIntentRef.current = null;
       video.removeEventListener("timeupdate", onTimeUpdate);
       video.removeEventListener("loadedmetadata", onLoadedMeta);
+      video.removeEventListener("resize", reportSourceSize);
       video.removeEventListener("loadeddata", applyResume);
       video.removeEventListener("durationchange", onDurationChange);
       video.removeEventListener("seeked", onSeekedForResume);
@@ -7409,6 +7499,11 @@ function WebviewPlayer({
   useEffect(() => {
     startupReadyRef.current = false;
     setPlaybackStatus(exactHandoffPendingRef.current ? "seeking" : "starting");
+  }, [sourceIdentity, url]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    return video == null ? undefined : watchEmptyStart(video);
   }, [sourceIdentity, url]);
 
   useEffect(() => {
@@ -8095,7 +8190,7 @@ function WebviewPlayer({
     audioPreference: audioPreferenceRef.current.id != null || audioPreferenceRef.current.language != null
       ? { ...audioPreferenceRef.current }
       : null,
-    ...(subtitleChoiceRef.current === undefined ? {} : { subtitlePreference: subtitleChoiceRef.current }),
+    ...subtitleHandoffRef.current(),
   });
   const captureRecoverySnapshot = (video: HTMLVideoElement): WebviewRecoverySnapshot => {
     const pending = pendingRecoverySeekFor(video);
@@ -8537,7 +8632,10 @@ function WebviewPlayer({
           }
           break;
         case "f":
-        case "F": {
+        case "F":
+        case "F11": {
+          // A browser switches its own window with this key.
+          if (e.key === "F11" && !underTauri) break;
           e.preventDefault();
           if (e.repeat) break;
           const container = playerFullscreenContainer(video);
@@ -8708,6 +8806,7 @@ function WebviewPlayer({
       volume: video?.volume ?? volume,
       muted: video?.muted ?? muted,
       playbackRate: video?.playbackRate ?? playbackRate,
+      ...subtitleHandoffRef.current(),
     };
   }, [muted, paused, playbackRate, sourceIdentity, volume]);
 
@@ -9180,6 +9279,9 @@ function WebviewPlayer({
     }
   };
 
+  // The server may need a while for another language, and the film goes on in
+  // the old one meanwhile. Say so where the choice was made.
+  const [audioRequest, setAudioRequest] = useState<{ label: string; pending: boolean } | null>(null);
   const changeServerAudioTrack = (next: number) => {
     retireNativeAudioBinding();
     const selected = serverAudioTracks.find((track) => track.index === next) ?? null;
@@ -9190,6 +9292,8 @@ function WebviewPlayer({
       language: selected.language,
       label: selected.logicalLabel,
     };
+    const asked = { label: selected.label, pending: true };
+    setAudioRequest(asked);
     void onSelectServerOptimized(
       quality,
       absolutePlaybackPosition(),
@@ -9198,7 +9302,7 @@ function WebviewPlayer({
       preference,
       "follow-current",
       true,
-    );
+    ).finally(() => setAudioRequest((current) => current === asked ? { ...asked, pending: false } : current));
   };
 
   const matchedRetainedServerAudio = useMemo(
@@ -9620,6 +9724,14 @@ function WebviewPlayer({
       )}
 
       {suspended && <CastPlaceholder />}
+      {/* The browser leaves a line of its own and the subtitles here, under
+          the title and the controls. */}
+      {isPictureInPicture && !suspended && (
+        <div className="cast-local-placeholder player-pip-placeholder" aria-hidden="true">
+          <Icon name="picture-in-picture" size={36} />
+          <span>Playing in a small window</span>
+        </div>
+      )}
 
       {!touchPlayer && paused && !ended && subs.activeTrackId == null && embeddedCaptionState.activeTrackId == null &&
         !captionsOpen && !optionsOpen && !detailsOpen && !scrubbing && (
@@ -10124,6 +10236,12 @@ function WebviewPlayer({
                   ))}
                 </div>
               )}
+              {audioRequest?.pending === true && (
+                <p className="player-options-status" role="status">Getting {audioRequest.label} ready…</p>
+              )}
+              {touchAudioSheet && audioRequest?.pending === false && serverOptimizationError != null && (
+                <p className="player-options-status" role="alert">{serverOptimizationError}</p>
+              )}
               {audioInventoryPending ? (
                 <p className="player-options-status" role="status">
                   Loading audio tracks…
@@ -10239,7 +10357,7 @@ function WebviewPlayer({
                     type="button"
                     className={`chip${!automaticQualityIntent && activeServerOptimizedQuality == null ? " is-active" : ""}`}
                     aria-pressed={!automaticQualityIntent && activeServerOptimizedQuality == null}
-                    disabled={serverOptimizationPending && !automaticQualityReductionPending}
+                    disabled={originalNeedsServer || (serverOptimizationPending && !automaticQualityReductionPending)}
                     onClick={selectDeviceOriginal}
                   >
                     Device Original
@@ -10261,7 +10379,9 @@ function WebviewPlayer({
                   ))}
                 </div>
                 <small className="t-secondary">
-                  Server Optimized reduces data use and needs server processing. Device Original keeps the source quality.
+                  {originalNeedsServer
+                    ? "This device may not play the original file, so the server converts it."
+                    : "Server Optimized reduces data use and needs server processing. Device Original keeps the source quality."}
                 </small>
                 {automaticReductionLimitation != null && (
                   <p className="player-options-status" role="status">{automaticReductionLimitation}</p>
@@ -10274,7 +10394,7 @@ function WebviewPlayer({
                     Auto is using {automaticReductionQuality} to help with repeated buffering.
                   </p>
                 )}
-                {serverOptimizationPending && (
+                {serverOptimizationPending && audioRequest?.pending !== true && (
                   <p className="player-options-status" role="status">Preparing optimized playback while the current stream continues…</p>
                 )}
                 {serverOptimizationError != null && (

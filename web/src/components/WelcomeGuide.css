@@ -9,6 +9,7 @@
   inset: 0;
   z-index: 1400; /* above everything, incl. the command palette */
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   padding:
     max(calc(24px * var(--density-scale)), var(--safe-area-top))
@@ -28,6 +29,7 @@
   display: flex;
   flex-direction: column;
   width: min(460px, 100%);
+  max-height: 100%;
   padding: clamp(calc(24px * var(--density-scale)), 4vw, calc(36px * var(--density-scale)));
   border: 1px solid var(--glass-border);
   border-radius: var(--r-xl, calc(24px * var(--radius-scale)));
@@ -70,14 +72,19 @@
   background: var(--glass-tint-control);
 }
 
-/* Fixed-height stage so the card doesn't jump as step copy length changes. */
+/* The buttons below stay on screen: when a small window or large text leaves
+   too little room, only this part scrolls. */
 .welcome-stage {
   position: relative;
-  min-height: 232px;
+  min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden auto;
 }
+/* Fixed height so the card doesn't jump as step copy length changes. */
 .welcome-step {
   grid-area: 1 / 1;
+  min-height: 232px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -112,6 +119,7 @@
 }
 
 .welcome-halo {
+  flex: none;
   display: grid;
   place-items: center;
   width: 72px;
@@ -146,7 +154,11 @@
 }
 
 .welcome-cta {
+  max-width: 100%;
   margin-top: calc(18px * var(--density-scale));
+  /* Room for the focus ring, which the scrolling part would cut off. */
+  margin-bottom: calc(8px * var(--density-scale));
+  white-space: normal;
   display: inline-flex;
   align-items: center;
   gap: calc(8px * var(--density-scale));
@@ -217,5 +229,38 @@
   from {
     opacity: 0;
     transform: translateY(10px) scale(0.97);
+  }
+}
+
+/* A phone held sideways or a TV (540 lines): a wider, tighter card, so each
+   step fits. */
+@media (max-height: 560px) {
+  .welcome-card {
+    width: min(620px, 100%);
+    padding-block: calc(16px * var(--density-scale));
+  }
+  .welcome-step {
+    min-height: 0;
+  }
+  .welcome-halo {
+    width: 48px;
+    height: 48px;
+    margin-bottom: calc(10px * var(--density-scale));
+    border-radius: calc(15px * var(--radius-scale));
+  }
+  .welcome-body {
+    max-width: 54ch;
+  }
+  .welcome-cta,
+  .welcome-keys {
+    margin-top: calc(10px * var(--density-scale));
+  }
+  .welcome-dots {
+    margin: calc(12px * var(--density-scale)) 0;
+  }
+}
+@media (max-height: 340px) {
+  .welcome-halo {
+    display: none;
   }
 }

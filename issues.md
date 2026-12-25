@@ -3049,21 +3049,32 @@ Design observations rather than defects; each works as built.
   same screen, and the film is under Continue Watching. After three crashes in a
   minute it stops trying.
 - **Not fixed:** the crash itself. That needs a newer decoder from Ubuntu.
+- **Seen again:** once in five walks on 2026-12-24, at the start of a film. The app
+  came back by itself. No crash record was kept, so the cause is assumed, not proven.
 - **Verified:** a new test. In the Linux app the page was killed four times. It came
   back within seconds the first three times.
 
-## 232. On Linux without graphics acceleration, Pause can freeze the app (open)
+## 232. On Linux without graphics acceleration, Pause could freeze the app for good (the app now recovers)
 
-- **Where:** WebKit on Linux, not our code.
-- **What happens:** when graphics acceleration is switched off, pressing Pause can
+- **Where:** the freeze is in WebKit on Linux, not in our code. The recovery is in
+  `web/src-tauri/src/page_recovery.rs`.
+- **What happened:** when graphics acceleration is switched off, pressing Pause could
   freeze the window for good. Seen twice in about 90 pauses.
 - **Who it affects:** people who set `WEBKIT_DISABLE_DMABUF_RENDERER=1`, a common
   tip for graphics driver problems. Films also play badly then, at about one
   picture a second in our test.
 - **Cause:** the part that draws the film and the part that pauses it wait for each
   other. The recorded threads show it.
-- **What helps:** leave that setting off. With normal graphics films play smoothly,
-  and it did not freeze.
+- **What the app does now:** after a click or a key press it asks the page for a sign
+  of life. If none comes within 15 seconds, it loads the page again, at most three
+  times a minute. You stay signed in and on the same screen, and the film is under
+  Continue Watching.
+- **Not fixed:** the freeze itself. That is up to WebKit. Leaving that setting off
+  avoids it.
+- **Verified:** in the Linux app the page was frozen by hand and then clicked, twice.
+  It was back after 15.3 seconds and worked. A page that only took 11 seconds was left
+  alone. The real freeze did not come back in 350 more pauses, so the app has not been
+  seen recovering from that one.
 
 ## 233. On Linux, "Buffering…" stayed on a film that was playing (fixed)
 
@@ -3608,3 +3619,1300 @@ Design observations rather than defects; each works as built.
   starts on "Play now"; Back closes the card. A paired phone now shows a finished film
   as paused.
 - **Verified:** six new tests, and on the TV emulator with two episodes.
+
+## 295. On the TV, "Reload app" was wider than its button (fixed)
+
+- **Where:** `web/src/components/TVMode.css`, Settings > Help & updates.
+- **What happened:** the TV sets a minimum width for buttons. That also lets a full row
+  squeeze them, so the label ran over both ends of the button. "Get a free TMDB key" and
+  its neighbours sat at the top of a tall focus frame.
+- **Fix:** the large buttons keep the width of their label; the links are centred. In the
+  Server settings "Use Local Mode" is now the same size as "Reconnect" beside it.
+- **Verified:** a style test, and on the TV emulator.
+
+## 296. On the TV, passing an address field opened the keyboard (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`, Settings > Sources.
+- **What happened:** fields should wait for OK. The TV's browser ignores that wish for
+  address, e-mail and phone fields, so the remote was caught in the keyboard.
+- **Fix:** these fields are locked until OK, as number fields already were.
+- **Verified:** three new tests, and on the TV emulator, including typing after OK.
+
+## 297. On the TV, three buttons did nothing (fixed)
+
+- **Where:** `WatchlistImportDialog.tsx`, `ProfileMenu.tsx`, `Settings.tsx`.
+- **What happened:** "Upload CSV", "Choose profile data" and "Add photo" ask for a file,
+  and the TV app has no way to choose one.
+- **Fix:** they are not shown there. Settings says to use a phone or computer instead.
+- **Verified:** three new tests, and on the TV emulator.
+
+## 298. In guided setup, the provider menus had no arrow (fixed)
+
+- **Where:** `web/src/components/FirstRunWizard.css`.
+- **What happened:** "Real-Debrid" and "Anthropic" looked like fixed text, so nothing
+  showed that other services could be chosen.
+- **Fix:** the arrow is back.
+- **Verified:** a test that checks every menu's style, and in the pages.
+
+## 299. On the TV, a full calendar day could not be read to its end (fixed)
+
+- **Where:** `web/src/screens/Calendar.tsx`.
+- **What happened:** a day names two releases and then "+1 more". Its full list lies below
+  the month, but Down always went on to the next week and month.
+- **Fix:** OK (or Enter) on a day goes to that day's list. Up returns to the calendar.
+- **Verified:** a new test, and on the TV emulator.
+
+## 300. A child viewer was offered a search that is switched off (fixed)
+
+- **Where:** `Discover.tsx`, `History.tsx`, `Library.tsx`, `Watchlist.tsx`.
+- **What happened:** on empty screens "Search catalog" jumped to Discover instead, and
+  "Import list" could not have found anything.
+- **Fix:** both are gone for a child viewer.
+- **Verified:** four new tests, and on the TV emulator.
+
+## 301. The profile menu could open without anything to see (fixed)
+
+- **Where:** `ProfileMenu.css`, `UpdateBanner.css`, `BrowserUpdateBanner.css`.
+- **What happened:** the app stops animations while its window is not in front. The menu
+  and the two update notices start invisible and fade in, so they stayed invisible.
+- **Fix:** they appear at once there.
+- **Verified:** seen in the Mac app and repeated in Safari's engine; a test now checks
+  every such entrance.
+
+## 302. On the TV, the keyboard hid what its tick had done (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** after a wrong password the keyboard stayed over "Incorrect password",
+  and after a search it stayed over the results.
+- **Fix:** the tick closes the keyboard; the remote stays on the field. In a search field
+  the key now shows a magnifier. After the password it signs in instead of moving on to
+  the authenticator code, which few accounts have; whoever needs one is asked for it.
+- **Verified:** a new test, and on the TV emulator: search, wrong password, right password.
+
+## 303. On the TV, the remote started or stopped in three odd places (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** after "Sign out" the first press skipped the name and went to the
+  password. If signing in took over a second, the first press went to a film in the
+  middle of the page. Up from the top row reached the hidden "Skip to content" link.
+- **Fix:** the first press goes to the first field, or to the menu once signed in; the
+  link is left out for the remote.
+- **Verified:** three new tests (each fails without its change), and on the TV emulator.
+
+## 304. "Up next" was hard to read over a bright scene (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.css`.
+- **What happened:** the card was see-through, unlike the player's other panels. Over a
+  white picture its text had a contrast of about 2.5 to 1 and the countdown even less;
+  4.5 to 1 is the usual minimum. The small preview above the time bar had the same flaw.
+- **Fix:** both have the dark ground of the other panels.
+- **Verified:** a style test, and seen in the player over the test picture.
+
+## 305. Player buttons were pale over a bright scene (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.css`, `web/src/components/EmbeddedPlayer.css`.
+- **What happened:** on phones "Details", "Close", "More" and "Fullscreen" were
+  see-through, while the buttons beside them are dark. In the desktop apps every round
+  button was. Over white their labels and icons had a contrast of 2 or 3 to 1. For "More"
+  and "Fullscreen" the dark ground was already written down, but another rule won.
+- **Fix:** every button of both players has a dark ground of its own, also while it is
+  switched on or pointed at, which the first try had missed.
+- **Verified:** three style tests, on the phone emulator upright and sideways, and in the
+  Mac app, over the test picture's bright bars.
+
+## 306. The phone app called itself a browser (fixed)
+
+- **Where:** `web/src/screens/Downloads.tsx`.
+- **What happened:** without a server, the Downloads page of the Android app began with
+  "Browser builds can stream but cannot write debrid files to disk". Settings, Install &
+  setup, spoke of "the browser or desktop app you are using".
+- **Fix:** it says that films can't be saved to this device, and Settings speaks of the
+  device, in words that fit a phone and a browser alike.
+- **Verified:** the page's test, and on the phone emulator.
+
+## 307. "Save changes" could undo a change that was already stored (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`.
+- **What happened:** without a server, choosing "Advanced" is stored at once, but Settings
+  still offered "Save changes". Pressing it put "Simple" back. The same happened to a name
+  or picture changed under Settings, Profiles, and to a style chosen with Command K.
+- **Fix:** Settings takes such changes over and only counts what was edited on its pages.
+- **Verified:** two new tests (each fails without the change), in the browser and on the
+  phone emulator.
+
+## 308. Pause covered part of a subtitle on Android phones (fixed)
+
+- **Where:** `web/src/lib/captionLayout.ts`, `web/src/components/VideoPlayer.tsx`.
+- **What happened:** entry 56 lifts a subtitle above the center buttons. Chrome and
+  Android's web engine do not know the setting it uses (`lineAlign`) and let the subtitle
+  hang lower. On a sideways phone the Pause button hid part of the line. In Chrome on a
+  computer, two lines hung a little lower than meant.
+- **Fix:** in those engines the position now allows for the height of the subtitle.
+- **Verified:** two tests with the sizes measured on the phone, on the phone emulator, and
+  in Chrome with one and two lines.
+
+## 309. The shading behind the player's controls ended in a hard line (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.css`.
+- **What happened:** over a bright scene the dark shading at the top and bottom stopped
+  abruptly on the left two thirds of the picture.
+- **Fix:** it fades out on every side.
+- **Verified:** seen in Chrome and on the phone emulator, over the test picture.
+
+## 310. In the light style, a checkbox that was off could hardly be seen (fixed)
+
+- **Where:** `web/src/screens/Settings.css`.
+- **What happened:** "Data Saver" and others looked like a label without a box: a white
+  square on a white panel with a very faint edge.
+- **Fix:** the edge has the color of small text, in every style.
+- **Verified:** a style test, and seen in the light, dark and rose styles.
+
+## 311. On an old Android web engine, rows could start in the middle after turning (fixed)
+
+- **Where:** `web/src/components/Rail.tsx`, `ContinueWatchingRail.tsx`, and the new
+  `web/src/lib/useKeepRowStart.ts`.
+- **What happened:** if the app was opened sideways and a row was short enough to fit, the
+  row showed its second or third title first once the phone was upright. Chrome 145 keeps
+  the first title; engine version 91 of Android 11 does not.
+- **Fix:** a row that showed its first title still does after the window changes size. A
+  row you moved yourself stays where you left it.
+- **Verified:** two new tests, and on the phone emulator: turned both ways, with a row at
+  its start and with one moved to its last title.
+
+## 312. The phone app hid the way back from a server (fixed)
+
+- **Where:** `web/src/lib/serverMode.ts`, `web/src/screens/Settings.tsx`,
+  `web/src/components/ServerModeGate.tsx`.
+- **What happened:** after "Connect to a server", "Use Local Mode" in Settings was grey and
+  the sign-in page offered nothing. The choice only came up when Back reached the very
+  first page. After an evening in the app and "Sign out", that took 24 presses.
+- **Fix:** the button works in the phone app and is on its sign-in page, as in the desktop
+  app since entry 216. The apps themselves did not change.
+- **Verified:** two new tests, and on the phone emulator from both places.
+
+## 313. Held sideways, a phone cut off the buttons of the welcome tour (fixed)
+
+- **Where:** `web/src/components/WelcomeGuide.tsx`, `WelcomeGuide.css`.
+- **What happened:** the card grew with its text and could not scroll. Sideways, "Next" was
+  cut in half on two of the seven steps, and on a small iPhone it was out of reach. With
+  text at twice the size the last step was also wider than the phone.
+- **Fix:** the card never outgrows the window. Sideways it is wider and lower, so each step
+  fits. If the text is still too long, it scrolls and the buttons stay.
+- **Verified:** all steps at 830 x 393, 667 x 375 and 568 x 320, with double text at
+  390 x 844 and 667 x 375, and on the phone emulator.
+
+## 314. Held sideways, "Sign out" lay under the bottom bar (fixed)
+
+- **Where:** `web/src/components/ProfileMenu.css`.
+- **What happened:** the profile menu hung below the picture and ran behind the bottom bar.
+  "Sign out" could not be tapped, on a small iPhone "Switch profile" neither, and the menu
+  did not scroll.
+- **Fix:** sideways the menu opens beside the picture. In every phone layout it ends above
+  the bar and scrolls if it has to.
+- **Verified:** every button of the menu can be tapped at 830 x 393, 667 x 375, 568 x 320,
+  320 x 568 and 390 x 664, and on the phone emulator.
+
+## 315. Held sideways, the app tour ran off the lower edge (fixed)
+
+- **Where:** `web/src/components/SpotlightTour.tsx`, `SpotlightTour.css`.
+- **What happened:** the card was placed as if it were always 184 pixels high. It is taller,
+  so its lower edge was cut off sideways and with large text.
+- **Fix:** it is placed by its real height and never outgrows the window.
+- **Verified:** a new test, and seen at the same sizes as entry 313.
+
+## 316. On a computer, Settings > Connect to server failed with a normal server (fixed)
+
+- **Where:** `web/src/lib/connectServer.ts`, `web/src/screens/Settings.tsx`.
+- **What happened:** "That server is running, but it does not let this app connect to it
+  directly." A server only trusts its own pages, so this was the answer for nearly every
+  server. The same choice in the first-run guide worked. The message was also below the
+  edge of the window: after pressing "Connect" nothing seemed to happen.
+- **Fix:** the desktop app opens the server itself, as the first-run guide does and the
+  Android app since entry 97. A server that does trust the app is used as before. Messages
+  appear right under the address. The server's rules are unchanged.
+- **Verified:** a new test, and in the Mac and Linux apps with a wrong and a right address.
+
+## 317. Some fields had no name for a screen reader (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`, `settings/ServerStatusPanels.tsx`,
+  `web/src/components/HashListDialog.tsx`.
+- **What happened:** the server address, the password change, new members, invites, tokens
+  and profiles only showed a hint inside the field. It is gone once you type.
+- **Fix:** each has a name.
+- **Verified:** a check of every field and button on all screens and settings pages.
+
+## 318. The Linux app asked you to install it with your browser (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`, `web/src/components/FirstRunWizard.tsx`.
+- **What happened:** Settings > Install & setup in the Linux app said "Install this server.
+  Use your browser's install app action". The Mac app spoke of pinning a server address in
+  the browser. A failed token check in the first-run guide also blamed "your browser".
+- **Fix:** a desktop app says that it is installed and offers "Open Help & updates", like
+  the Android app. The token message says "this device".
+- **Verified:** a new test for both kinds of computer, and seen in the Mac and Linux apps.
+
+## 319. The page, or a playing film, faded in again at every return to the window (fixed)
+
+- **Where:** `web/src/theme/theme.css`, `web/src/App.css`, `web/src/components/HeroSpotlight.css`,
+  `ProfileMenu.css`, `UpdateBanner.css`, `BrowserUpdateBanner.css`.
+- **What happened:** while the window or tab was not in front, the opening effects of the
+  page, a title page, the player and the tour were switched off. Coming back switched them
+  on again, so they played from the start: the film or page blinked, from invisible.
+  In the Linux app the player was half see-through after VLC closed.
+- **Fix:** away from the window an opening effect is finished at once, not removed. The slow
+  zoom of a title picture stands still and goes on from there.
+- **Verified:** a new test, and measured on the start page, Search, Library, Settings, a
+  title page, a playing film and the tour, for a covered window and a hidden tab.
+
+## 320. On an old phone the film could stop for good after a jump and a pause (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** the video decoder of the Android 11 test phone often dies when a paused
+  film starts again. The player fetches a fresh stream by itself, but only once a minute.
+  Jumping or pausing again within that minute could end in "Playback interrupted".
+- **Fix:** each press of Play may be helped once more. Without a press it stays at once a
+  minute, so the player can't go in circles.
+- **Verified:** a new test. On the phone, eight rounds of jump, Play, Pause and Play: the
+  decoder died five times and the film went on each time. With the old rule the message
+  came in the third round.
+
+## 321. On an Android phone, closing the app soon after signing in signed you out (fixed)
+
+- **Where:** `scripts/patch_tauri_android.mjs` (the phone app's own start screen code).
+- **What happened:** Android writes a sign-in to disk up to half a minute late. Whoever
+  signed in to a server and swept the app away, or updated it, before then had to sign in
+  again. The TV app already took care of this.
+- **How it was found:** updating the published phone app 2.3.105 to this version.
+- **Fix:** the phone app writes it down when you leave the app.
+- **Verified:** a new test, and on the phone: signed in and stopped five seconds later, lost
+  before, kept three times out of three now.
+
+## 322. On a TV, nothing was highlighted while the welcome tour was open, or after it (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** if the tour was open when the TV app started, the highlight sat in
+  the menu behind it, or nowhere. After the tour nothing was highlighted either.
+- **Fix:** the tour starts on Next. After it, the menu has the highlight.
+- **Verified:** three new tests, and with the remote on a TV emulator from a cold start.
+
+## 323. On a TV, the last page of the welcome tour ran off the screen (fixed)
+
+- **Where:** `web/src/components/WelcomeGuide.css`.
+- **What happened:** "Get started" was partly cut off. A TV shows the page at 540 lines
+  high, and the smaller layout started at 480.
+- **Fix:** the smaller layout starts at 560 lines.
+- **Verified:** on the TV, in a low browser window and on a phone, upright and sideways.
+
+## 324. On a TV, some pages opened with nothing highlighted (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** after Play or Resume, on an episode's streams, on "Who's watching?"
+  and in the phone remote window OK did nothing, and the first arrow press could land on
+  a Back button.
+- **Fix:** they start on the first stream, on the profile in use, and on Close.
+- **Verified:** four new tests, and with the remote: Resume, OK, and the film plays.
+
+## 325. On a TV, Left went to the wrong place (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** Left from the page went to the button that folds the menu. Left or
+  Down from the × on a Watchlist poster skipped the poster itself.
+- **Fix:** Left goes to the section you are in, and from the × back to its poster.
+- **Verified:** new tests, and with the remote on the TV.
+
+## 326. The × on a Watchlist poster stuck out over its corner (fixed)
+
+- **Where:** `web/src/screens/LibraryScreens.css`.
+- **Fix:** it sits a little further in.
+- **Verified:** seen on the TV, on a desktop and at phone size, light and dark.
+
+## 327. On a TV, the folded menu cut off its own highlight (fixed)
+
+- **Where:** `web/src/components/TVMode.css`.
+- **What happened:** the folded menu is 76 pixels wide. A TV's buttons are larger than
+  what fits in it, so they stood off centre and the ring lost its right side.
+- **Fix:** on a TV the folded menu is as wide as its buttons need, at every text size.
+- **Verified:** a new test, and seen on the TV before and after.
+
+## 328. In the light style, some green and amber text was hard to read (fixed)
+
+- **Where:** `web/src/components/EpisodePicker.css`, `web/src/screens/Calendar.css`,
+  `web/src/screens/Settings.css`.
+- **What happened:** "Mark season unwatched", the calendar's "Movie" and a red button in
+  Settings used the pale colours of the dark style on white.
+- **Fix:** they use the light style's own colours.
+- **Verified:** a new test, and the watched texts seen in both styles.
+
+## 329. Clearing a search field lost your place (fixed)
+
+- **Where:** `web/src/components/GlobalSearch.tsx`, `web/src/components/SettingsSearch.tsx`.
+- **What happened:** after Clear you had to click in the field again before typing. On a
+  TV the highlight was gone.
+- **Fix:** Clear puts you back in the field.
+- **Verified:** tests for both, and in the browser.
+
+## 330. On Linux, "Buffering…" could stay on a paused film (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** pausing within a second of Play left "Buffering…" on the picture
+  until the film ran again. Found in the pictures of the pause test for entry 232.
+- **Cause:** see entry 233. The label only went away once the film had run for a second.
+- **Fix:** a paused film with at least a second loaded ahead is not buffering.
+- **Verified:** two new tests, and 21 quick pauses in the Linux app without graphics
+  acceleration: no label on the paused picture.
+
+## 331. Two small flaws on the Settings pages (fixed)
+
+- **Where:** `web/src/screens/Settings.css`.
+- **What happened:** the highlight around a fold-out row had square corners around a
+  rounded row, and the text under Export touched the button.
+- **Verified:** seen on the TV.
+
+## 332. The TV didn't say where to open the phone remote (fixed)
+
+- **Where:** `web/src/components/TVPairingDock.tsx`, `web/src/components/TVRemote.css`.
+- **What happened:** the window with the code said "Open /remote on your phone". That is
+  only the end of an address.
+- **Fix:** it shows the whole address, for example `192.168.1.20:43110/remote`. On the
+  server's own computer, whose address is no use to a phone, it says to put /remote after
+  the server's address. The window is also lower, and scrolls if the text is very large.
+- **Verified:** three new tests, and seen at a TV's size with every text size.
+
+## 333. On the Mac, the top strip of a film was hidden (fixed)
+
+- **Where:** `web/src-tauri/src/render_player/surface_macos.rs`,
+  `web/src/components/EmbeddedPlayer.css`.
+- **What happened:** a grey title bar covered the top 32 points of the picture whenever
+  the page had been scrolled before pressing play, and the stream list is usually below
+  the fold. Without scrolling, the picture showed through the bar, with the window's name
+  written over it.
+- **Cause:** the film is laid out over the whole window, title bar included. Recent macOS
+  versions paint the title bar over a page that has been scrolled.
+- **Fix:** the title bar is clear while a film plays, so the whole picture shows. The
+  player's own buttons start below the strip, because clicks there belong to the window.
+  Everything goes back when the film closes.
+- **Verified:** new tests, and in the Mac app: film opened from a scrolled page, closed
+  and opened again, to full screen and back, and closed from full screen.
+
+## 334. On the Mac, a paused film turned black when the window changed size (fixed)
+
+- **Where:** `web/src-tauri/src/render_player/surface_macos.rs`.
+- **What happened:** pause a film and change the size of the window, and the picture is
+  black until you press play. The same after leaving full screen, for a film that was
+  opened in full screen. Found while trying entry 333 in full screen.
+- **Cause:** after a change of size macOS can ask for the picture twice, the second time
+  with an empty canvas. The app only painted when there was a new frame, and a paused
+  film has none.
+- **Fix:** it paints every time it is asked. Without a new frame that is the current one.
+- **Verified:** in the Mac app, before and after: single and quick repeated changes of
+  size, and every aspect ratio, all while paused.
+
+## 335. The Mac player showed the aspect ratio as "1.333333" (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`. Windows uses the same player.
+  Linux and phones use the web player, which has no such row.
+- **Fix:** the row says 4:3, like the button you press.
+- **Verified:** test extended, and seen in the Mac app.
+
+## 336. On phones, the details window covered part of Details and Close (fixed)
+
+- **Where:** `web/src/components/player/PlayerInfoPopover.css`.
+- **What happened:** open a film and tap Details. The window that opens is meant to
+  start below the two buttons. On the Android phone it hid their lowest 10 points.
+  On an iPhone with a notch it would hide them completely. Found in the phone app.
+- **Cause:** the buttons move down for the status bar, the window didn't.
+- **Fix:** the window moves down with them.
+- **Verified:** a new test for seven status bar heights, and seen in the phone app
+  and with an iPhone's notch and an iPad's status bar in the browser.
+
+## 337. On Android phones, the menus in a film could come out half drawn (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`, `web/src/components/VideoPlayer.css`.
+- **What happened:** turn the phone sideways and back during a film, then open its
+  settings. Headings, a quality button and the whole lower part could be missing until
+  the menu was closed. Found on the Android 11 test phone.
+- **Cause:** the pages under the film kept their drawing memory although nobody can
+  see them: about 420 MB together, more than Android gives the app. Android then says
+  "tile memory limits exceeded, some content may not draw" and leaves parts out.
+- **Fix:** once the film has faded in, the pages under it are no longer drawn. The
+  Mac app always did this for its own player. About 150 MB is left in use.
+- **Known cost:** on the test phone the page needs about 0.2 seconds longer to come
+  back when the film closes. It comes back complete.
+- **Verified:** a new test. On the phone, the same steps three times: every menu
+  complete and no warning. With the change switched off, the fault was back.
+
+## 338. On older Android, seven windows had no height limit (fixed)
+
+- **Where:** `PlayerInfoPopover.css`, `PlayerPauseOverlay.css` (three times),
+  `Settings.css`, `TVMode.css` (twice); new `--screen-height` in `theme.css`.
+- **What happened:** these windows are meant to stay as tall as the screen allows and
+  scroll. On older Android, like the test phone's Android 11, they had no limit. On a
+  small phone with large text the end of the film's details lay below the screen.
+  Found when a layout check looked at the same rule.
+- **Cause:** the limit used a newer unit (dvh) next to one of our own values. An older
+  Android drops the whole rule then, including the older one written above it.
+- **Fix:** one shared screen height that uses the newer unit only where it's known.
+- **Verified:** a new layout check that fails on the old rules. On the Android 11 test
+  phone, set to a small screen and the largest text, the details window and the erase
+  window end above the bottom edge and scroll to their last line. With the old rule the
+  details window ran 45 points off the screen.
+
+## 339. On the TV, the profile menu couldn't be used with the remote (fixed)
+
+- **Where:** `web/src/components/ProfileMenu.tsx`, `web/src/components/ProfileMenu.css`.
+- **What happened:** open the profile menu on the TV's Watchlist and press Down. The
+  remote went to the Import button behind the menu instead of the menu's own buttons,
+  and the menu stayed open over the page. The round remove buttons of the titles also
+  lay on top of the menu. On tablets they did too. Phones were fine.
+- **Fix:** on the TV the remote only moves through the menu while it's open, and Back
+  closes it. Elsewhere it closes when the Tab key leaves it. The open menu lies above
+  the titles.
+- **Verified:** two new tests. On the TV emulator the remote reaches every button, up
+  and down, and Back returns to the profile button. In the browser at tablet size
+  nothing lies over the menu, and Tab walks through it.
+
+## 340. In Safari, the film's details said it was waiting for media (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** open Player details during a converted film on an iPhone or iPad.
+  The Source line said "Waiting for media" although the film was playing.
+- **Cause:** YAWF Stream asked for the picture size once, when the film was announced.
+  Safari learns the size a moment later and says so with its own signal.
+- **Fix:** YAWF Stream listens to that signal too.
+- **Verified:** a new test that fails without the fix. Seen in Safari's engine on this
+  Mac at iPhone and iPad size.
+
+## 341. In Safari, the moving background of the sign-in page stood still (fixed)
+
+- **Where:** `server/src/app.ts`, `web/public/sw.js`.
+- **What happened:** the sign-in page and the first setup pages have a slowly moving
+  background. On iPhone, iPad and in Safari on a Mac it never moved.
+- **Cause:** Safari only plays a video if the server can send it in parts. The server
+  always sent the whole file. The app's offline helper also dropped the part of the
+  request that asks for a piece.
+- **Fix:** the server sends its videos in parts when asked, and the offline helper
+  leaves videos alone. Films always worked, they are sent in another way.
+- **Verified:** new tests for both. In Safari's engine on this Mac the background moves
+  and repeats. Chrome and Firefox get it in parts too, also with the offline helper.
+  Not seen in the real Safari, which has the helper; its engine here runs without it.
+
+## 342. With the server off, the installed web app looked like a brand-new one (fixed)
+
+- **Where:** `web/public/sw.js`, `web/src/components/ServerModeGate.tsx`.
+- **What happened:** open the web app while the server is off or the device is offline.
+  Instead of saying so, it showed "Welcome to YAWF Stream" and asked for keys, as if
+  everything were gone. With a proxy in front of the server, only the proxy's bare
+  error page appeared. Nothing was lost: with the server back, all was there again.
+- **Cause:** a small file tells the page that it belongs to a server. The offline
+  helper kept the page but not that file.
+- **Fix:** it keeps the last copy of both and uses them when the server can't be
+  reached or a proxy reports an error. The page that already existed for this now
+  appears: "Server unavailable" or "Device offline", with Retry. It said "Failed to
+  fetch" there; now it says that the server could not be reached.
+- **Verified:** new tests. In Chrome at desktop and phone size: server off, a proxy
+  error and no network; each said so, and Retry brought the signed-in app back. In
+  Firefox without a network. In the Android app on the Android 11 test phone.
+
+## 343. In a small window on a computer, the film showed no time and no speed (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.css`.
+- **What happened:** make the browser window narrower than 561 points and play a film
+  with the mouse. The time and the speed list were missing. Phones have their own
+  buttons and always showed both.
+- **Fix:** both stand beside the play buttons, where there is room.
+- **Verified:** in Chrome from 320 to 561 points wide, for a film, an episode and a film
+  of over two hours: nothing overlaps, and the speed can be changed.
+
+## 344. In the Linux app, the welcome pages had no moving background (fixed)
+
+- **Where:** `web/src/components/AmbientVideo.tsx`.
+- **What happened:** the first welcome pages have a moving background like the sign-in
+  page (341). In the Linux app they were plain dark.
+- **Cause:** the app's built-in pages have an address of their own, and Linux's video
+  part can't read a video from there.
+- **Fix:** when a background can't be played from its address, the app loads the file
+  itself and plays that, two seconds later so that a slow computer draws the page
+  first. It tries once; without it, the page stays dark as before.
+- **Verified:** a new test. In the Linux app the background moves on the welcome pages.
+
+## 345. On Android, holding a button opened a Copy and Share menu (fixed)
+
+- **Where:** `web/src/theme/theme.css`.
+- **What happened:** press a button a little too long, or while the phone is slow. Its
+  label was selected and Android's "Copy, Share, Select all" menu appeared over it.
+- **Fix:** the text on buttons can't be selected any more. Other text still can.
+- **Verified:** a new test. On the Android 11 test phone, holding "See all" and
+  "Watchlist" selects nothing, and a normal tap still opens them.
+
+## 346. On Android 11, some colours were missing and pages showed through (fixed)
+
+- **Where:** eight stylesheets, seen first in `web/src/screens/Browse.css`.
+- **What happened:** open a "See all" list on a phone whose browser part was never
+  updated. The page behind it showed through, so the years and ratings were hard to
+  read. The help bubbles, the bar under "Erase all data", the header picture and the
+  red outlines of the Delete buttons lost their colour the same way.
+- **Cause:** ten colours were mixed with a function that this older browser does not
+  know, and it then drops the whole colour.
+- **Fix:** plain colours that every supported browser knows. The list page is now
+  solid instead of nearly solid. The other panels look the same as before.
+- **Verified:** the test phone's own browser was asked about all 2,356 style rules in
+  the app; what is left has a fallback or is decoration. A new test keeps the function
+  out. Looked at on the phone, and in Chrome in three themes at desktop and phone size.
+
+## 347. On Android 11, "Erase all data" did not sign out of the server (fixed)
+
+- **Where:** `web/src/data/factoryReset.ts`.
+- **What happened:** the reset first signs out of the connected server. On the same
+  older browser this step failed without a word, and the server kept the sign-in. The
+  data on the phone was erased as it should be.
+- **Fix:** the time limit for that step is made in a way every supported browser knows.
+- **Verified:** two new tests, one without the missing function and one with a server
+  that never answers. Both fail with the old code.
+
+## 348. On a TV with an older browser part, the arrow keys failed (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** each arrow key used a function that browsers from before July 2021
+  do not have, so the step to the next button failed. Found by reading the built app,
+  not by seeing it on a TV.
+- **Fix:** the same step without that function. The built app has no other call to a
+  function that the oldest supported browser lacks.
+- **Verified:** on the test phone, whose browser is that old, the arrow keys move
+  through the TV pages. Not seen on a real older TV.
+
+## 349. On phones, the help bubbles had a thick empty strip (fixed)
+
+- **Where:** `web/src/components/InfoTip.css`.
+- **What happened:** the bubble behind an "i" button had empty space above and below its
+  text, as tall as the phone's status and navigation bars.
+- **Fix:** the bubble no longer adds the height of those bars.
+- **Verified:** on the Android 11 test phone.
+
+## 350. In Safari and the Mac app, pressing an "i" button did nothing (fixed)
+
+- **Where:** `web/src/components/InfoTip.tsx`.
+- **What happened:** the help bubble opened when the pointer rested on the "i" or the
+  Tab key reached it. Safari does not move to a button that is pressed, so a press by a
+  screen reader or another helper program opened nothing. On an iPhone or iPad the
+  bubble could stay open after a tap elsewhere.
+- **Fix:** a press opens the bubble and moves to the button, so leaving it closes the
+  bubble.
+- **Verified:** a new test. In the Mac app, pressing the button through the Mac's
+  accessibility interface opens the bubble. The iPhone case follows from the same
+  cause and was not seen on a device.
+
+## 351. On a TV, a page opened from the menu showed no highlight (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** choose a page in the menu with the remote. The page opened, but
+  nothing on the screen was highlighted until the next key.
+- **Cause:** opening a page moves the keyboard to the page as a whole, which has no ring.
+- **Fix:** on a TV the highlight stays on the menu entry that was used. Right enters the
+  page.
+- **Verified:** a new test, and every page in the TV app with the remote only.
+
+## 352. On a TV, a "See all" list opened with nothing highlighted (fixed)
+
+- **Where:** the same file.
+- **What happened:** open a "See all" list. No title was highlighted, and the first
+  press of Down went to the Back button above the list.
+- **Fix:** the list starts on its first title. Back is one press up.
+- **Verified:** a new test, and in the TV app: first title, open it, Back returns to the
+  same title.
+
+## 353. The ring around "See all" was cut off (fixed)
+
+- **Where:** `web/src/components/Rail.css` and `TVMode.css`.
+- **What happened:** the highlight around "See all" missed its right side, on a TV and
+  with the Tab key on a computer.
+- **Fix:** the ring is drawn inside the button's edge.
+- **Verified:** looked at in the TV app and in Chrome.
+
+## 354. Settings said "Saved" although nothing was saved (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx` and `web/src/store/AppStore.tsx`.
+- **What happened:** the server is away and you choose another style. The style changed
+  and Settings said "Saved". After a reload the old style was back. The Save button did
+  tell you when it failed, but was then greyed out, so you could not try again. And a
+  later save left the lost change out, so it never arrived.
+- **Cause:** the styles did not wait for the answer. After a failed save, the app
+  compared the next one with the screen instead of with what the server had.
+- **Fix:** the styles wait for the answer as well. A failed save says so, also on a
+  phone, where the reason was hidden. "Save again" stays possible, and every later save
+  includes what was lost.
+- **Verified:** two new tests. In Chrome with the server really gone: the message, then
+  the server back, "Save again", and the style is still there after a reload.
+
+## 355. When a page could not load, the menu did not work either (fixed)
+
+- **Where:** `web/src/components/ErrorBoundary.css`.
+- **What happened:** open a page for the first time while the server is away. "App files
+  could not load" appeared. The menu beside it looked normal, but no button in it could
+  be pressed.
+- **Cause:** the invisible box around the message was as large as the window.
+- **Fix:** only the message itself takes clicks.
+- **Verified:** a new test, and in Chrome: after the message, the other pages open.
+
+## 356. Losing the server was reported late, or in the wrong words (fixed)
+
+- **Where:** a new `web/src/lib/serverFetch.ts`, `HostAvailabilityBanner.tsx`,
+  `Library.tsx`.
+- **What happened:** "Server connection lost" could take up to a minute to appear. Until
+  then, pressing "In watchlist" simply did nothing. The Watchlist said "Failed to
+  fetch". The Library said reading "from this device" had failed and asked to reopen the
+  app.
+- **Fix:** the first thing that can't reach the server brings the message up at once.
+  Every page says "The server could not be reached". The Library names the server and has
+  "Try again".
+- **Verified:** new tests. In Chrome at desktop and phone size and in the TV app: the
+  server was stopped while the app was open, then every page and the main actions tried.
+
+## 357. With the server away, pages gave a wrong reason and stayed broken (fixed)
+
+- **Where:** `Browse.tsx`, `Discover.tsx`, `Calendar.tsx`, `Detail.tsx`,
+  `StreamPicker.tsx`.
+- **What happened:** a genre list said it needed a TMDB key. Discover offered the
+  metadata settings. A film offered "Set up streaming" although that was done. Lists and
+  streams had no way to try again, and none of them recovered when the server was back.
+- **Fix:** each gives the real reason and "Try again". When the server answers again,
+  they load by themselves, within about ten seconds.
+- **Verified:** new tests, and in Chrome: Library, Calendar, Discover and a film page
+  all came back without a press.
+
+## 358. A small window that could not load took the whole app down (fixed)
+
+- **Where:** `web/src/App.tsx`.
+- **What happened:** choose "Switch profile" for the first time while the server is away.
+  The whole app was replaced by "App files could not load". The keyboard help, the
+  welcome tour and the quick switcher could do the same, a running film included.
+- **Fix:** only that window fails, and it has a Close button. The password lock is not
+  part of this: if it can't load, the app stays closed.
+- **Verified:** a new test, and "Switch profile" in Chrome.
+
+## 359. "Server connection lost" lay over the buttons you needed (fixed)
+
+- **Where:** `web/src/App.css`, `HostAvailabilityBanner.css` and `TVMode.css`.
+- **What happened:** the message lay at the top. On a phone it was seven lines tall and
+  covered Back, the close button of a film, the page title and the Save button. It also
+  lay over the More menu, so Settings could not be pressed. On a tablet it covered
+  "Save again", the very button you need then.
+- **Fix:** it sits at the bottom on every screen, above the menu bar on a phone and over
+  the "Install" card. It is under every menu and window, and shorter on a phone and a
+  TV. While it shows, the end of every page can be scrolled clear of it, and the TV
+  remote brings a button out from under it. The warning about the monthly cap shares
+  this place.
+- **Verified:** a new test, and looked at on every page in Chrome at desktop and phone
+  size, in Safari's engine at iPhone and iPad size, in Firefox and in the TV app.
+
+## 360. On a TV, "Retry" left no highlight behind (fixed)
+
+- **Where:** `web/src/components/HostAvailabilityBanner.tsx`.
+- **What happened:** press Retry in "Server connection lost". When the server answered,
+  the message and its button went away, and nothing was highlighted.
+- **Fix:** the page gets the highlight back.
+- **Verified:** a new test, and in the TV app.
+
+## 361. The public downloads and updates answer "not found" (open, needs a decision)
+
+- **Where:** the public download page, and every installed app that looks for updates.
+- **What happens:** checked on 2026-12-24 the way a visitor would. All fourteen links to
+  GitHub on the download page answer 404: the Mac, Linux, Android phone, Android TV and
+  server files. So do the update file for the desktop apps and the lists the phone app
+  and the server updater read. The Docker image can still be fetched.
+- **Cause:** the repository is private now, and GitHub hides the releases of a private
+  repository.
+- **Not changed:** this is the owner's choice. Installed apps look at that address, so
+  only making the repository, or at least that address, public again helps them. New
+  downloads could also come from a separate public place, with new links on the page.
+
+## 362. After a short hiccup a page stayed on "Couldn't load" (fixed)
+
+- **Where:** `web/src/components/HostAvailabilityBanner.tsx`.
+- **What happened:** the connection fails for a second while you open the Library, for
+  example when the Wi-Fi changes. The server is fine again at once, so no message
+  appears, but the Library stayed on "Couldn't load your library" until "Try again" was
+  pressed. Found in Firefox.
+- **Fix:** when a request failed and the server turns out to be there, the page loads
+  again by itself. At most once a minute, in case only that one request keeps failing.
+- **Verified:** a new test, and in Firefox at two sizes.
+
+## 363. A change that was not saved could be lost without you noticing (fixed)
+
+- **Where:** `web/src/store/AppStore.tsx`, `web/src/screens/Settings.tsx`.
+- **What happened:** the server is away and you choose another style further down in
+  Settings, or in the quick switcher. "Could not save" and "Save again" (354) are at the
+  top of Settings, out of sight. Once the server was back, its message went away and
+  nothing told you that the style was still not stored. Seen in a picture of the Linux
+  app.
+- **Fix:** when the server is back, the app stores what it missed by itself, also when
+  you have left Settings. "Save again" stays for the time in between.
+- **Verified:** two new tests, and in the phone and Linux apps: change the style without
+  a server, open another page, server back, reload, the style is still there.
+
+## 364. The Mac player said "ENG · subrip" for English subtitles (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`, the player inside the Mac app.
+- **What happened:** the menu for sound said "English", the one for subtitles "ENG ·
+  subrip". Every other player says "English". The summary for people who listen to the
+  screen said only "Subtitles ." when the track had no title of its own, and "Audio no"
+  instead of "off".
+- **Fix:** subtitles are named by language, without their format, and get a number only
+  when two would have the same name. The spoken summary uses the same names.
+- **Verified:** a new test, and in the Mac app.
+
+## 365. The mark for "subtitles on" pushed the icon up in the Mac player (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.css`.
+- **What happened:** with subtitles on, or at another speed, the button shows a short
+  text ("CC", "1.5×"). It was meant to stand beside the icon but stood below it, in
+  purple on grey, which is hard to read.
+- **Fix:** beside the icon, in white.
+- **Verified:** in the Mac app.
+
+## 366. Some parts of a page stayed away after the server was back (fixed)
+
+- **Where:** `web/src/lib/useRetryWhenServerReturns.ts` and the places that use it.
+- **What happened:** parts that load without a message of their own did not come back by
+  themselves: "Your watching" in History, the marks for watched titles and episodes, the
+  Library button of a title and "Requested by your household". Search and its trending
+  titles waited for "Try again", and the red line in the Watchlist stayed although
+  everything had loaded. Seen in the Mac app.
+- **Fix:** all of them load again when the server is back, like the pages themselves.
+- **Verified:** seven new or extended tests, and in the Mac app.
+
+## 367. The name of a new folder was lost when it could not be saved (fixed)
+
+- **Where:** `web/src/screens/Library.tsx`, `web/src/screens/Watchlist.tsx`.
+- **What happened:** you type a name for a folder and the server does not answer. The
+  field closed and the name was gone. The same when renaming.
+- **Fix:** the field stays open with what you typed, so you can save it again.
+- **Verified:** two tests.
+
+## 368. In the Mac player the time bar ran through the subtitle line (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** you pause to read a line, the controls appear, and the time bar runs
+  through the text. The other players move the line above the controls. Also, a title
+  without saved choices showed 90% for "Subtitle position" while the line stood at 100%.
+- **Fix:** while the controls show, the line stands above the time bar and then goes back
+  to the chosen place. While Playback settings is open it stands at the chosen place, so
+  the slider shows what it does. The place is now always sent to the player at the start.
+  The note under "Streaming mode" now says the same as in the other players, instead of
+  "switches to webview HLS after the manifest is ready".
+- **Verified:** a new test, and in the Mac app: playing, paused, with the settings open.
+
+## 369. Choosing a smaller quality in the Mac app turned the subtitles off (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`, `web/src/lib/firstSubtitle.ts`.
+- **What happened:** you watch with English subtitles, open Playback settings and choose
+  360p. The film goes on at the same place, but the subtitles are off. The way back to
+  Device Original lost them too. And a film started on the Mac kept only the number of
+  its subtitle, which no other device can use.
+- **Fix:** the choice goes along in both directions. Smaller qualities carry only the
+  first subtitle of a file, without its language, so both sides know that one by the
+  same name. The Mac app now remembers the language instead of the number.
+- **Verified:** eight new tests, and in the Mac app: subtitles on, 360p, the line is
+  still there, Device Original, still there.
+
+## 370. On iPhone, iPad and Mac "Reload app" did not help the first time (fixed)
+
+- **Where:** `web/src/lib/browserAppRefresh.ts`, `web/src/components/ErrorBoundary.tsx`.
+- **What happened:** you open a page for the first time while the connection is gone:
+  "App files could not load". The connection returns, you press "Reload app", and the same
+  card is back. Safari's engine remembers that the file failed and refuses it again
+  without asking the server. In the Mac app a second press worked. In Safari's engine
+  three more did not.
+- **Fix:** before the reload the app fetches the missed files once, past that memory.
+- **Verified:** two tests, in Safari's engine (one press is enough) and in the Mac app.
+
+## 371. In the Mac player a menu opened on its first entry, not on the active one (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** with the keyboard, opening Subtitles stood on "Off" although
+  English was on, and Speed on 0.25×. Pressing Enter or Space right away switched the
+  subtitles off or slowed the film down. The code meant to start on the active entry.
+- **Fix:** it does now.
+- **Verified:** a corrected test, which had expected the first entry, and in the Mac app.
+
+## 372. The Mac player took a broken connection for the end of the film (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** the server disappears while a film plays at 0:18, and you jump to a
+  later part. After a few seconds the player said "Playback ended" at 5:00 and offered
+  Replay. The playback engine skips a part it cannot load, stands at the very end by
+  itself and reports the end. The film would also count as watched, and a series would
+  go on to the next episode.
+- **Fix:** a place at the very end that nobody asked for and nobody watched up to is not
+  taken over. The player tries a fresh stream at the place you chose, and if that fails
+  it says so and offers Retry. Jumping to the end yourself still ends the film.
+- **Verified:** two tests, the engine's own reports recorded with a film in both forms,
+  and in the Mac app: 4:30 is kept, and Retry goes on there once the server is back.
+
+## 373. No sign of loading while the Mac player looked for a later part (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** after a jump to a part that is not loaded yet the picture stood
+  still, for up to ten seconds, as if the app had frozen.
+- **Fix:** the loading ring appears when a jump takes longer than half a second, also
+  while the film is paused.
+- **Verified:** a test, and in the Mac app.
+
+## 374. The place in a film was lost when the server was away (fixed)
+
+- **Where:** `web/src/store/progressWriteQueue.ts`, `web/src/store/AppStore.tsx`.
+- **What happened:** a film goes on for a while from what is already loaded. The place it
+  reached could not be stored, was dropped, and after the server was back the film
+  opened at the older place. Same in every app and browser.
+- **Fix:** the newest place of each title waits and is stored when the server is back.
+  Continue Watching shows it right away. Changing the profile drops it, so it never
+  lands with someone else.
+- **Verified:** two tests, and in the Mac app: watched on to 1:31 without the server,
+  closed, and 1:31 was stored by itself after it returned.
+
+## 375. On Linux a film converted by the server never started at some places (fixed)
+
+- **Where:** new `web/src/lib/emptyStart.ts`, `web/src/components/VideoPlayer.tsx`.
+- **What happened:** in the Linux app, with another language or a smaller quality chosen,
+  jumping back to the very start showed "Synchronizing playback…" and nothing else, every
+  time. The same when a film was opened again at a place right on a full second, about
+  one start in twenty. After 45 seconds the app gave up and played the original file, in
+  its first language instead of the chosen one. The first picture of a converted film
+  lies about a tenth of a second after its start, and the browser engine of Linux waits
+  for that missing tenth forever. Safari's engine lets such a small gap pass.
+- **Fix:** a jump that waits just before the first picture goes on to that picture.
+- **Verified:** seven tests, and in the Linux app: before the fix 9 of 9 jumps to the
+  start hung and 2 of 40 starts in the middle.
+
+## 376. Text shone through the title of the player's settings (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.css`.
+- **What happened:** on the phone held sideways, rows of "Playback settings" could be seen
+  faintly behind the title while scrolling.
+- **Fix:** the title has a solid background, like the one of the subtitle list.
+- **Verified:** a test, and in the phone app.
+
+## 377. Subtitles went off when a film changed to the server's version (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** in the Linux app you watch with English subtitles and choose French
+  sound or a smaller quality. The film goes on, but the subtitles are off. Safari can
+  show the subtitles of some files by itself and uses the same code, so it must have
+  had this too (not tried). Going back with "Device Original" forgot the choice as well. The original file calls the track "English", the
+  server's version of the film carries the same track without its language, and nothing
+  told the player that they are one and the same. Like 369, which was the Mac app's own
+  player.
+- **Fix:** the player passes on that the chosen subtitle is the file's first one, and
+  "Device Original" keeps the choice too.
+- **Verified:** seven tests, and in the Linux app: English subtitles on, French chosen,
+  the line is still there, also after closing the film and opening it again.
+
+## 378. Subtitles chosen on one device were off on another (fixed)
+
+- **Where:** `server/src/transcode.ts`, `transcodeSession.ts`, `transcodeHls.ts`, `app.ts`;
+  the name in the menu in `web/src/components/VideoPlayer.tsx`.
+- **What happened:** you watch a film on the Mac with English subtitles and go on with it
+  on the phone. The phone plays the server's version of the film, and the subtitles are
+  off. The choice is saved as "English", but the server never said which language its one
+  subtitle track is in, so the phone could not find it.
+- **Fix:** the server passes on the language that the file itself gives for that track.
+  The menu then says "English" as well, instead of "Embedded subtitles".
+- **Limit:** the server's version carries only the file's first subtitle track. When
+  another one was chosen, subtitles stay off there.
+- **Verified:** eight new server tests and one player test. In the phone app and in Safari's
+  engine at iPhone and iPad size: a film last watched on the Mac with English subtitles
+  now shows them by itself.
+
+## 379. "Device Original" froze or moved a film on phones and in browsers (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`, `VideoPlayer.css`.
+- **What happened:** a phone, tablet or browser usually cannot play an MKV file itself, so
+  the film opens in the server's version. "Device Original" in the player's settings then
+  went back to that first version, which starts converting again where the film was
+  opened. Far into a film you saw a still picture from its beginning with
+  "Synchronizing playback…", and on a slow server "Playback interrupted" after 40
+  seconds. After jumping back to before that place, the film was thrown forward to it.
+  The same wait came when another quality or language broke off by itself.
+- **Fix:** "Device Original" cannot be chosen for such a film, looks like it, and the text
+  below says why. When a quality or language breaks off, the player offers "Retry
+  playback" at once, which continues at the right place.
+- **Verified:** three tests and a style check. In the phone app with a test server that
+  converts at twice the film's speed: before, frozen for 40 seconds and then the error.
+
+## 380. Choosing a language on a phone gave no sign while the server worked (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** with a slow server another language takes about ten seconds. The film
+  goes on, but the "Audio tracks" panel on phones and tablets kept the old language
+  marked and said nothing, as if the tap had been missed. When it failed, it did not say
+  so either: both messages were in a part of the panel that phones do not show.
+- **Fix:** the panel says "Getting French ready…" right below the languages, and says when
+  it did not work.
+- **Verified:** two tests, and in the phone app with the slow test server.
+
+## 381. The TV did not use the languages chosen for a film (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`, the TV app's `MainActivity.java`.
+- **What happened:** a film watched on the phone with English subtitles started on the TV
+  without them. The TV's own player was only told the general setting, never the choice
+  remembered for the film.
+- **Fix:** it gets the remembered subtitles, "Off" and sound language first. When the
+  wanted subtitles are not in the stream, none are shown, instead of another language.
+- **Limit:** what is chosen in the TV player's own menu is not remembered, and the server's
+  version of a film has one sound track there.
+- **Verified:** four tests, and on the TV emulator with the remote: before, no subtitles;
+  after, the lines appear by themselves and the menu has "English" ticked.
+
+## 382. The calendar did not say how to get episodes into it (fixed)
+
+- **Where:** `web/src/screens/Calendar.tsx`, `Calendar.css`.
+- **What happened:** the calendar lists episodes only of series saved to the Watchlist or
+  Library. Without one, but with film releases, it showed "0 episodes" and an empty month,
+  even with a series half watched, and gave no reason. Its texts spoke of "followed"
+  shows, and no button in the app is called "Follow".
+- **Fix:** while no series is saved, a line above the month says "Save a TV series to your
+  Watchlist or Library to see its episodes here." The other texts use the same words.
+- **Verified:** a test, and in the browser with a new household: the line is there, and is
+  gone once a series is saved and its episodes appear.
+
+## 383. The desktop player showed subtitles that were switched off (fixed)
+
+- **Found by:** the separate Windows test of 2026-12-24 (its D7). The Mac app uses the same
+  player; on Linux films play in the page, where "off" was kept.
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** "Subtitles off", chosen for a film or as the default in Settings, was
+  sent before the player existed. The player ignored it, and nothing sent it again. The
+  film's own subtitles showed, and closing the film stored them as the new choice.
+- **Fix:** "off" is sent after the film is loaded and before its first picture, so no line
+  flashes up, and once more when the player is ready.
+- **Verified:** new tests, which fail without the change, and in the Mac app.
+
+## 384. "Reveal in folder" did nothing when the file was gone (fixed)
+
+- **Found by:** the Windows test.
+- **Where:** `web/src/screens/Downloads.tsx`, `web/src-tauri/src/lib.rs`.
+- **What happened:** a downloaded film that was moved or deleted outside the app stayed in the
+  list. The button did nothing and said nothing.
+- **Fix:** the app looks for the file first. The row says "Could not show the file. The file is
+  no longer in that folder."
+- **Verified:** a new test, and in the Mac app.
+
+## 385. A web page could start any program as the "player" (security, fixed)
+
+- **Found by:** the review of the Windows fixes, by reading the code.
+- **Where:** `web/src-tauri/src/lib.rs`, `open_in_external_player`.
+- **What happened:** the page gives the name of the player and the address of the film. On
+  Linux the name was started as a program, on a Mac it was given to `open -a`, and the
+  address was not checked. The pages of a server the app is connected to may use this
+  command as well, so a hostile server could have started a program on the computer.
+- **Fix:** only the nine players the app offers are accepted, and only a web address or an
+  existing film on this computer. A Mac without any player hands on web addresses only.
+- **Verified:** new tests with other program names, options and addresses. Not tried as an
+  attack.
+
+## 386. Leaving Settings threw away what was not saved (fixed)
+
+- **Found by:** the Windows test noted it. Seen again in Chrome.
+- **Where:** `web/src/screens/Settings.tsx`, `Settings.css`, `settings/unsavedSettings.ts`.
+- **What happened:** "Save changes" is at the top of the page. Further down it was out of
+  sight, so a key could be typed, Settings left, and the key was gone without a word.
+- **Fix:** as long as something is not saved, a bar with "Discard" and "Save changes" stays
+  in sight at the bottom. Leaving Settings keeps what was typed until the app is closed, and a
+  dot on Settings in the menu says so. On a phone the page no longer jumps at the first
+  change. After saving with the remote the highlight goes back to the setting that was
+  changed.
+- **Verified:** new tests, and in Chrome at six sizes, with the "server can't be reached"
+  message on screen, with the Tab key, and with the remote's arrow keys only.
+- **Also:** coming back to Settings opens the page with the unsaved change, not Appearance.
+
+## 387. A failed film catalog was explained in the browser's words (fixed)
+
+- **Found by:** the Windows test.
+- **Where:** `web/src/services/metadata/TMDBService.ts`, `web/src/screens/Discover.tsx`.
+- **What happened:** without internet, Discover said "Failed to fetch Showing bundled sample
+  titles instead."
+- **Fix:** "TMDB could not be reached. Check your internet connection. Showing bundled sample
+  titles instead."
+- **Verified:** new tests.
+
+## 388. No way to ask again after a source had failed (fixed)
+
+- **Found by:** the Windows test.
+- **Where:** `web/src/components/StreamPicker.tsx`.
+- **What happened:** the stream list named the source that couldn't be reached, but the only
+  way to search again was to leave the title and open it once more.
+- **Fix:** a "Try again" button next to that message.
+- **Verified:** a new test.
+
+## 389. A deleted download left its empty folder behind (fixed)
+
+- **Found by:** the Windows test.
+- **Where:** `web/src-tauri/src/downloads.rs`.
+- **Fix:** with the last file, the folders the app made for the film or the series go too. The
+  folder the person chose, and folders with anything left in them, are never removed.
+- **Verified:** a new test with films, a second copy, an episode and folders of the person's
+  own.
+
+## 390. Three small flaws (fixed)
+
+- **Found by:** the Windows test, and while looking at 386.
+- F11 did nothing in a film in the desktop apps. It switches full screen now, like F.
+- Until a track was chosen, a screen reader read "Audio . Subtitles ." It says "not known
+  yet" now.
+- In the "More" list on phones the number on Calendar was cut off.
+- **Noted, not changed:** the desktop app does not remember the size of its window.
+
+## 391. Sources on this computer or the home network are refused in the apps (open, needs a decision)
+
+- **Found by:** the Windows test (its D1), in the real app.
+- **Where:** `web/src-tauri/capabilities/default.json` and `mobile.json`.
+- **What happens:** without a server, the Mac, Windows, Linux and phone apps may only open
+  addresses on the usual web ports, 80 and 443. Jackett (9117), Prowlarr (9696), Ollama
+  (11434) and any own address with a port are always refused. The browser version with a
+  server is not affected, because the server asks them.
+- **Why it is open:** this rule limits what the app's pages may reach, and loosening it is the
+  owner's decision. Suggested: allow every port for the app's own pages only, not for
+  the pages of a server. They may already reach every address on the usual ports.
+
+## 392. A connected server may write and delete files on the computer (open, needs a decision)
+
+- **Found while:** looking at 385, by reading the code.
+- **Where:** `web/src-tauri/permissions/remote-desktop-commands.toml`.
+- **What happens:** when the desktop app is connected to a server, that server's pages may
+  use the app's download commands, which write and delete files at any place the person may.
+  The pages hide Downloads in that mode, so they don't need them. With one's own server
+  this is no danger, with somebody else's it is.
+- **Why it is open:** it changes what pages may do in the app. Suggested: take the download
+  and conversion commands away from server pages.
+
+## 393. Opening a saved film in Offline mode crashed the app (fixed)
+
+- **Found by:** using the phone app without a server: a film was saved to the Watchlist, then
+  Settings > Privacy > Offline, then the film was opened. The original has it too.
+- **Where:** `web/src/screens/Detail.tsx`.
+- **What happened:** "Something went wrong" with a technical text, for every title that was
+  not opened before while online. The page for that case returned before its last hook, and
+  it had no way back either.
+- **Fix:** the page says "... isn't saved on this device" and why, with "Go back".
+- **Verified:** a new test, which fails with the old order, and seen at phone and desktop size.
+
+## 394. Without an episode guide, every "+" opened the streams page (fixed)
+
+- **Found by:** the same walk.
+- **Where:** `web/src/components/EpisodePicker.tsx`, `Detail.tsx`.
+- **What happened:** the plain chooser for season and episode left the page at each press, so
+  season 3 episode 7 took eight round trips, and season 1 episode 1 could only be opened by
+  pressing "-". An IMDb id that had already been found was also thrown away when the
+  rest of the details failed, so there was nothing to search with.
+- **Fix:** the numbers are stepped in place, and a "Find streams" button opens the streams.
+  The buttons are 44 pixels on phones. The found id is kept.
+- **Verified:** new tests; seen going from S1 E1 to the streams of S2 E3 with TMDB failing.
+
+## 395. A title page blamed the key when the internet was away (fixed)
+
+- **Where:** `web/src/screens/Detail.tsx`, `web/src/data/detail.ts`.
+- **What happened:** without a server, a title that could not be loaded said "add a free TMDB
+  key" and "Check the TMDB key in Settings", although a key was saved.
+- **Fix:** it gives the reason and "Try again" in both places. A key that TMDB refuses is
+  named as such, with the way to Settings. "Add a key" shows only when there is none.
+- **Verified:** new tests; seen with the connection gone, with a refused key, and "Try again"
+  bringing the film and its streams back.
+
+## 396. Offline mode did not say it was a setting (fixed)
+
+- **Where:** `web/src/data/discover.ts`, `Discover.tsx`, `StreamPicker.tsx`, `Detail.tsx`.
+- **What happened:** Discover said "You are offline. Connect to browse new titles", and phones
+  and browsers were pointed to downloaded films they cannot keep.
+- **Fix:** it says Offline mode is on and offers "Privacy settings". Downloads are mentioned
+  only in the desktop app.
+- **Verified:** a new test; seen after a restart in Offline mode.
+
+## 397. "Failed to fetch" and whole addresses in messages (fixed)
+
+- **Where:** `web/src/lib/http.ts`, `web/src/services/metadata/types.ts`, `Settings.tsx`.
+- **What happened:** starting a stream without internet said "Failed to fetch". The desktop
+  and phone apps use the system's words instead, which contain the whole address of the
+  request and with some services the key in it. TMDB errors showed the raw answer. A
+  failed account test always blamed the token.
+- **Fix:** one place turns this into "api.real-debrid.com could not be reached. Check your
+  connection." An address the app may not open (see 391) is named as that.
+- **Verified:** new tests, and seen.
+
+## 398. Small flaws around failures (fixed)
+
+- The calendar's failure card had its reason dressed as a button and its two buttons off
+  centre. Notes in such cards are plain text now.
+- "Try again" in a list that failed stood in the middle of the sentence.
+- While typing in Settings on Android, the save bar floated above the keyboard with a strip
+  of the page below it. It sits on the keyboard now.
+- The page of History loads when it is needed, which makes the first start 1.5 KB lighter.
+
+## 399. Real-Debrid users saw a warning on every title (fixed)
+
+- **Found by:** using the app with a Real-Debrid account in the test household.
+- **Where:** `web/src/components/StreamPicker.tsx`.
+- **What happened:** Real-Debrid stopped telling which releases are ready at once, for
+  everybody. The app showed a yellow box on every film and episode for it: "Your
+  provider did not return cache status", with "Check provider", although nothing was wrong.
+- **Fix:** one quiet line. "Check provider" now stands next to the message when a release could
+  not be started.
+- **Verified:** changed tests; seen on the phone.
+
+## 400. On phones a page could slide under the clock (fixed)
+
+- **Found by:** using the final phone app: opening Settings from a film page.
+- **Where:** `web/src/App.css` (`.app` on phones).
+- **What happened:** the gap that keeps the page below the status bar also pushed the whole page
+  down by the same 24 points, because the frame around it was a plain block. The page became
+  taller than the screen, and anything that scrolls to a place could slide it under the clock
+  and leave it there.
+- **Fix:** the frame keeps the gap inside itself, so the page is as tall as the screen.
+- **Verified:** measured on the phone (854 points before, 830 of 830 after); the layout check
+  refuses the old way.
+
+## 401. After Back, a film opened again with old choices (fixed)
+
+- **Found by:** using the final phone app: subtitles off, Back, the same film again.
+- **Where:** `web/src/screens/Detail.tsx`.
+- **What happened:** the film came back a few seconds earlier, and with the subtitles that had
+  just been switched off. The app reads its list of started films when a film is closed. That
+  read ran on a timer. With the phone's Back button on a slow phone it came before the player had
+  handed in its last place and choices. The server had the right ones; the page used the old.
+- **Fix:** the list is read after the player is gone.
+- **Verified:** a new test, which fails with the timer; the same steps on the phone, where the
+  film opened at 25 seconds with subtitles off (before: at 20 to 22 seconds, with subtitles).
+
+## 402. With Real-Debrid the next episode never started by itself (fixed)
+
+- **Found by:** playing an episode to its end on the phone.
+- **Where:** `web/src/screens/Detail.tsx`, `web/src/components/StreamPicker.tsx`.
+- **What happened:** "Auto-play next episode" only starts a release that is known to be ready.
+  Real-Debrid no longer tells that (399), so after the countdown the list of releases opened, on
+  every episode, without a reason. "Show cached streams only", which is on by default, hid
+  every release from the automatic start as well; the list already ignored it in this case.
+- **Fix:** if the next episode is in the release that was just playing (a season pack), that one
+  starts, because it is in the account already. The check that the file is the right episode
+  stays. Otherwise the list opens and says why.
+- **Verified:** two new tests; seen on the phone.
+
+## 403. The notice before Quick setup could not be read by a new user (fixed)
+
+- **Found by:** going through the first start of the final Mac app.
+- **Where:** `web/src/components/FirstRunWizard.tsx`, `FirstRunWizard.css`, `Settings.tsx`.
+- **What happened:** the first page a new user has to agree with spoke of "build-supplied catalog
+  credentials", "key-validation requests" and "ratings enrichment". The three notes and the tick
+  stood against each other without a gap. Four other places said that Windows is "held until its
+  signing gate passes".
+- **Fix:** the same facts in plain words, with room between the notes and the tick. About
+  Windows the app now says that there is no version yet.
+- **Verified:** the tests of the notice; looked at in the Mac, Linux and phone apps.
+
+## 404. Sources asked to turn on what was already on (fixed)
+
+- **Found by:** the same walk, on Settings > Sources after Quick setup.
+- **Where:** `web/src/screens/Settings.tsx`.
+- **What happened:** with the built-in scrapers ticked, the page still said "Add a source or
+  explicitly enable the public built-in scrapers".
+- **Fix:** it says that they are on; the advice only shows while they are off.
+- **Verified:** a test for both cases; looked at in the Mac app.
+
+## 405. Two explanations still described Instant streams only (fixed)
+
+- **Found by:** going through Settings and the tour on the TV with the final pages.
+- **Where:** `web/src/screens/Settings.tsx`, `web/src/components/WelcomeGuide.tsx`,
+  `TierOnboarding.tsx`.
+- **What happened:** the tour told everybody to pick "a stream marked green Instant", and the
+  help for "Auto-play next episode" said that only an instant stream starts by itself. With
+  Real-Debrid that mark never shows (399), and since 402 a season pack goes on by itself too.
+- **Fix:** both say what really happens, and "Show cached streams only" says when it has no
+  effect.
+- **Verified:** the tests of the tour and Settings; looked at in the browser.
+
+## 406. An episode that has not aired yet was "Up next" and started by itself (fixed)
+
+- **Found by:** playing the newest episode of a series to its end on the TV.
+- **Where:** `web/src/screens/Detail.tsx`.
+- **What happened:** after S2 E2 the card said "Up next S2 E3, playing in 9s", although E3 airs
+  four days later. For a real series that ends in an empty list of releases, after every new
+  episode of a show somebody follows week by week.
+- **Fix:** an episode (or a new season) with a later date is not offered. The day is the
+  viewer's own, as in the episode list; Continue Watching used the day in London before.
+- **Verified:** two new tests that fail without the change; seen in the browser and on the TV.
+
+## 407. Discover showed a series twice, and both cards opened the same episode (fixed)
+
+- **Found by:** leaving two episodes of one series unfinished on the TV.
+- **Where:** `web/src/screens/Discover.tsx`, `web/src/storage/models.ts`.
+- **What happened:** Continue Watching had a card for S1 E2 and one for S2 E3. A card opens the
+  title at the episode watched last, so the second one opened S1 E2 as well. History already
+  showed one card per title.
+- **Fix:** Discover and History use the same rule: one card per title, the newest episode.
+- **Verified:** a new test that fails without the change; seen on the TV.
+
+## 408. The subtitle panel opened on the other side of the screen (fixed)
+
+- **Found by:** looking at the pictures of the last complete walk in the browser.
+- **Where:** `web/src/components/VideoPlayer.css`.
+- **What happened:** the CC button is at the bottom right, its panel opened at the bottom left.
+  In a window of medium width both panels also covered half of Play.
+- **Fix:** it opens above its button, where Playback settings opens too. Where Play has a row of
+  its own, both end above that row.
+- **Verified:** looked at in the browser at five widths.
+
+## 409. Picture in picture left stray text behind the player's controls (fixed)
+
+- **Found by:** looking at the pictures of the last complete walk in the browser.
+- **Where:** `web/src/components/VideoPlayer.tsx`, `VideoPlayer.css`.
+- **What happened:** with the film in its small window, Chrome's own line "Playing in
+  picture-in-picture" stood across YAWF's title, and the subtitle lay on the seek bar.
+- **Fix:** the big page shows an icon and "Playing in a small window". A click still pauses.
+- **Verified:** the test of the button; looked at in the browser.
+
+## 410. One button of a title page stood alone on a second line (fixed)
+
+- **Found by:** the same pictures.
+- **Where:** `web/src/components/DetailHero.css`.
+- **What happened:** the row of buttons was as narrow as the text above it, so "Request" went to
+  a line of its own, with half the page empty beside it.
+- **Fix:** only the text keeps that width; the buttons use the room there is.
+- **Verified:** looked at in the browser at three widths.
+
+## 411. In the Mac and Linux player the subtitle panel said Off while a subtitle showed (fixed)
+
+- **Found by:** opening "Search and translate subtitles" in the last Mac build.
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** the panel knew downloaded subtitles only. With the film's own English line on
+  the screen it had "Off" ticked, did not list English, and pressing Off changed nothing.
+- **Fix:** it lists the film's own subtitles as the browser's player does, and Off turns them off.
+- **Verified:** a new test; seen in the Mac app.
+
+## 412. The Mac, Windows and Linux player ignored the chosen look of subtitles (size fixed, colors open)
+
+- **Found by:** pressing the buttons under "Appearance" in the subtitle panel of the Mac app.
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`, `web/src/components/player/CaptionsMenu.tsx`.
+- **What happened:** size, color and background from Settings and from the panel changed nothing in
+  the app's own player. Playback settings had a second size, which was forgotten after each film.
+  The TV app's player ignored all three: it follows the TV's own caption settings.
+- **Fix:** there is one size, used by every player except the TV's, and it is kept. The panel no
+  longer offers color and background where the player cannot change them, and Settings says on a
+  TV and in a desktop app what applies there.
+- **Still open:** color and background in the desktop app's own player. The app allows its pages only a
+  fixed list of player settings, and these two are not on it. Adding them needs the owner's yes.
+- **Verified:** a new test; seen in the Mac app.
+
+## 413. One of the native tests could fail by chance (fixed)
+
+- **Found by:** the last run of the native tests.
+- **Where:** the tests in `web/src-tauri/src/server_host.rs`.
+- **What happened:** the test of a server that dies while starting took a free port and gave it
+  back. Another test could get the same port and answer in the dead server's place.
+- **Fix:** the server is already gone when the test looks for the first time.
+- **Verified:** the native tests.
+
+## 414. The Mac player listed every sound device twice (fixed)
+
+- **Found by:** opening "Audio output device" in the Mac app's player.
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** macOS has two sound systems and each brings its own list, so "MacBook Pro
+  Speakers" and the others stood there twice. "Autoselect device" was "System default" again.
+- **Fix:** each device once. Two different devices with the same name both stay.
+- **Verified:** a new test; seen in the Mac app.

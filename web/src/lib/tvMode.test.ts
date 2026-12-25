@@ -51,6 +51,22 @@ describe("TV mode", () => {
     ).toBe(left);
   });
 
+  it("goes from a button on a card back to the card, not past it", () => {
+    // Watchlist on TV: Remove sits in the poster's top right corner.
+    const menu = candidate(20, 120, 130, 60);
+    const search = candidate(230, 20, 390, 60);
+    const card = candidate(230, 130, 210, 380);
+    const remove = candidate(360, 140, 66, 66);
+    const nextCard = candidate(480, 130, 210, 380);
+    const all = [menu, search, card, remove, nextCard];
+
+    expect(nextSpatialCandidate(remove, all, "left")).toBe(card);
+    expect(nextSpatialCandidate(remove, all, "down")).toBe(card);
+    expect(nextSpatialCandidate(remove, all, "right")).toBe(nextCard);
+    expect(nextSpatialCandidate(remove, all, "up")).toBe(search);
+    expect(nextSpatialCandidate(card, all, "left")).toBe(menu);
+  });
+
   it("moves down from a small chip to the full-width row right below it", () => {
     // Detail on TV: quality chips sit at the left; the stream rows below span
     // the width, and a poster further down lines up with the chips.

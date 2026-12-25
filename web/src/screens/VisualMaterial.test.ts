@@ -18,11 +18,11 @@ describe("overlay material regressions", () => {
     expect(episodeStreamsRule).not.toMatch(/^\s*(?:-webkit-)?backdrop-filter\s*:/m);
   });
 
-  it("keeps Browse deep enough to conceal its covered screen while retaining blur", () => {
+  it("keeps Browse opaque over its covered screen without a full-viewport filter", () => {
     const css = readFileSync("src/screens/Browse.css", "utf8");
-    expect(css).toMatch(
-      /\.browse::before\s*\{[\s\S]*?var\(--bg-1\) 90%[\s\S]*?var\(--bg-1\) 96%[\s\S]*?backdrop-filter:\s*blur\(20px\)/,
-    );
+    const surface = css.match(/\.browse::before\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(surface).toMatch(/background:\s*var\(--bg-1\);/);
+    expect(surface).not.toMatch(/^\s*(?:-webkit-)?backdrop-filter\s*:/m);
   });
 
   it("uses an opaque captions popover over live video", () => {

@@ -2,6 +2,8 @@
 // MediaCards with a trailing-edge fade mask (mirrors DiscoverView.catalogSection
 // + railFadeMask). Renders nothing when there are no items.
 
+import { useRef } from "react";
+import { useKeepRowStart } from "../lib/useKeepRowStart";
 import type { MediaPreview } from "../models/media";
 import { MediaCard } from "./MediaCard";
 import "./Rail.css";
@@ -35,6 +37,8 @@ export function Rail({
   ranked,
   showPosterRatings = false,
 }: RailProps) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  useKeepRowStart(rowRef, items.length > 0);
   if (items.length === 0) return null;
   // Cap only rails that offer a See-all path - capping a rail without one
   // (Library household, History, Detail "More like this") strands content.
@@ -53,7 +57,7 @@ export function Rail({
           </button>
         )}
       </div>
-      <div className="rail-scroll rail-fade">
+      <div className="rail-scroll rail-fade" ref={rowRef}>
         <div className="rail-track">
           {shown.map((item, i) => (
             <MediaCard

@@ -39,6 +39,7 @@ describe("GlobalSearch", () => {
     expect(clear).toBeInTheDocument();
     await userEvent.click(clear);
     expect(input.value).toBe("");
+    expect(input).toHaveFocus();
     expect(
       screen.queryByRole("button", { name: "Clear search" }),
     ).not.toBeInTheDocument();

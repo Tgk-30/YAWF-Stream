@@ -17,6 +17,15 @@ function px(block: string, property: string): number {
   return Number(match?.[1]);
 }
 
+// The check is placed from the poster's edge. The remove button is placed from
+// the card around it, which adds one step of padding.
+function removeRight(): number {
+  const match = /\n\s*right: calc\(var\(--sp-sm\) \+ (\d+)px\);/.exec(rule(libraryCss, ".lib-remove"));
+  expect(match).not.toBeNull();
+  expect(rule(cardCss, ".media-card")).toMatch(/\n\s*padding: var\(--sp-sm\)/);
+  return Number(match?.[1]);
+}
+
 // A watched title in Watchlist shows a check in the card's top-right corner,
 // where the remove button also sits. On phones, tablets and the TV the remove
 // button is always shown and is larger, so it covered the check entirely.
@@ -24,7 +33,7 @@ describe("Watchlist card corner", () => {
   it("keeps the watched check beside the remove button on desktop", () => {
     const remove = rule(libraryCss, ".lib-remove");
     const badge = rule(libraryCss, ".lib-removable .media-card-watched");
-    expect(px(badge, "right")).toBeGreaterThan(px(remove, "right") + px(remove, "width"));
+    expect(px(badge, "right")).toBeGreaterThan(removeRight() + px(remove, "width"));
     // Other grids keep the usual corner.
     expect(px(rule(cardCss, ".media-card-watched"), "right")).toBe(7);
   });
@@ -39,9 +48,7 @@ describe("Watchlist card corner", () => {
     expect(media).toBeGreaterThanOrEqual(0);
     const remove = rule(libraryCss, "  .lib-remove", media);
     const badge = rule(libraryCss, "  .lib-removable .media-card-watched", media);
-    expect(px(badge, "right")).toBeGreaterThan(
-      px(rule(libraryCss, ".lib-remove"), "right") + px(remove, "width"),
-    );
+    expect(px(badge, "right")).toBeGreaterThan(removeRight() + px(remove, "width"));
   });
 
   it("keeps it beside the TV's remove button", () => {
@@ -51,5 +58,6 @@ describe("Watchlist card corner", () => {
     expect(rule(tvCss, 'html[data-tv-mode="true"] .lib-removable .media-card-watched')).toContain(
       "right: calc(6px + 3.25rem + 6px);",
     );
+    expect(removeRight()).toBeLessThanOrEqual(6);
   });
 });

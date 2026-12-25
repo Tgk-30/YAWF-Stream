@@ -46,6 +46,48 @@ describe("appearance CSS controls", () => {
     expect(unscaled).toEqual([]);
   });
 
+  it.each([
+    ".episode-rollup-btn.is-watched",
+    ".episode-rollup-series-btn.is-watched",
+    ".cal-release-kind--movie",
+    ".settings-profile-remove:hover",
+  ])("takes the text colour of %s from the style, so it stays readable on white", (selector) => {
+    const rule = css.slice(css.indexOf(`\n${selector} {`)).split("}")[0];
+    expect(rule).toMatch(/\n\s*color: var\(--(?:success|warning|danger)\);/);
+  });
+
+  it("leaves out color-mix, which Android 11 drops together with the whole colour", () => {
+    expect(css).not.toContain("color-mix(");
+  });
+
+  it("lets clicks reach the menu while a page shows its error card", () => {
+    const boundary = readFileSync(new URL("../components/ErrorBoundary.css", import.meta.url), "utf8");
+    const rule = (selector: string) => boundary.split(`${selector} {`)[1]?.split("}")[0];
+    expect(rule(".error-boundary")).toContain("pointer-events: none;");
+    expect(rule(".error-boundary-card")).toContain("pointer-events: auto;");
+    expect(rule(".error-boundary-overlay")).toContain("pointer-events: auto;");
+  });
+
+  it("shows the connection message over the install card and under menus", () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+    const phone = "@media (max-width: 699px)";
+    const layer = (text: string | undefined) => Number(/z-index: (\d+);/.exec(text ?? "")?.[1]);
+    const [, wide, small] = read("../App.css").split(/^ *\.app-alert-stack \{/m);
+    const card = read("../components/InstallPrompt.css");
+    expect(layer(wide)).toBeGreaterThan(layer(card));
+    expect(layer(wide)).toBeLessThan(layer(read("../components/WatchlistImportDialog.css")));
+    expect(layer(small)).toBeGreaterThan(layer(card.split(phone)[1]));
+    // Equal is enough on a phone: the menu bar comes later in the page.
+    const menu = read("../components/NavRail.css").split("position: fixed;\n    top: auto;")[1];
+    expect(layer(small)).toBeLessThanOrEqual(layer(menu));
+  });
+
+  it("keeps a long press on a button from selecting its label", () => {
+    const theme = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
+    const rule = theme.split(':where(button, summary, [role="button"]) {')[1]?.split("}")[0];
+    expect(rule).toContain("user-select: none;");
+  });
+
   it("allows an explicit normal-motion choice to override the OS preference", () => {
     const theme = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
     expect(theme).toContain(':root:not([data-motion="normal"]) *');

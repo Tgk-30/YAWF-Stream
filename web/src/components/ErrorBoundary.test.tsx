@@ -5,11 +5,13 @@ import type { ReactNode } from "react";
 
 const refreshMocks = vi.hoisted(() => ({
   prepare: vi.fn<() => Promise<void>>(),
+  fetchMissed: vi.fn(async () => undefined),
   assertAllowed: vi.fn(),
   reload: vi.fn(),
 }));
 vi.mock("../lib/browserAppRefresh", () => ({
   prepareBrowserAppRefresh: refreshMocks.prepare,
+  fetchMissedAppFiles: refreshMocks.fetchMissed,
   assertBrowserAppRefreshAllowed: refreshMocks.assertAllowed,
   reloadBrowserAppPage: refreshMocks.reload,
 }));
@@ -113,6 +115,10 @@ describe("ErrorBoundary", () => {
     screen.getByRole("button", { name: "Reload app" }).click();
     await waitFor(() => expect(refreshMocks.reload).toHaveBeenCalledTimes(1));
     expect(refreshMocks.prepare).toHaveBeenCalledTimes(1);
+    // Safari would fail the same file again without this.
+    expect(refreshMocks.fetchMissed.mock.invocationCallOrder[0]).toBeLessThan(
+      refreshMocks.reload.mock.invocationCallOrder[0]!,
+    );
     expect(refreshMocks.assertAllowed).toHaveBeenCalledTimes(1);
   });
 

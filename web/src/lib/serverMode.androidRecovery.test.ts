@@ -157,26 +157,42 @@ it.each([
   vi.stubGlobal("navigator", { userAgent: `Mozilla/5.0 (${system}) AppleWebKit/605.1.15` });
   page("https://saved.example/", false, true);
   const hosted = await import("./serverMode");
-  expect(hosted.desktopLocalModeURL()).toBe(`${home}#yawf-local-mode`);
+  expect(hosted.appLocalModeURL()).toBe(`${home}#yawf-local-mode`);
   expect(hosted.consumeLocalModeEntry()).toBe(false);
 
-  vi.resetModules(); page(hosted.desktopLocalModeURL()!, false, true);
+  vi.resetModules(); page(hosted.appLocalModeURL()!, false, true);
   const local = await import("./serverMode");
   expect(local.consumeLocalModeEntry()).toBe(true);
   expect(local.followServerURL()).toBeNull();
   expect(local.configuredServerURL()).toBeNull();
-  expect(local.desktopLocalModeURL()).toBeNull();
+  expect(local.appLocalModeURL()).toBeNull();
 
   vi.resetModules(); page(home, false, true);
   expect((await import("./serverMode")).followServerURL()).toBeNull();
 });
 
+it("offers the phone app its own pages while it shows a server", async () => {
+  vi.stubGlobal("localStorage", storage());
+  vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Linux; Android 11)" });
+  page("https://saved.example/", false, false);
+  Object.assign(window, { __YAWF_NATIVE_SAFE_AREA__: { getInsets: () => "" } });
+  const { appLocalModeURL } = await import("./serverMode");
+  expect(appLocalModeURL()).toBe("http://tauri.localhost/#yawf-local-mode");
+
+  vi.resetModules(); page("http://tauri.localhost/#yawf-local-mode", true, true);
+  Object.assign(window, { __YAWF_NATIVE_SAFE_AREA__: { getInsets: () => "" } });
+  const local = await import("./serverMode");
+  expect(local.appLocalModeURL()).toBeNull();
+  expect(local.consumeLocalModeEntry()).toBe(true);
+  expect(local.followServerURL()).toBeNull();
+});
+
 it.each([
-  ["a browser", "Mozilla/5.0 (X11; Linux x86_64)", false, false],
-  ["the Android app", "Mozilla/5.0 (Linux; Android 11)", true, true],
-])("offers no desktop way back in %s", async (_name, userAgent, android, tauri) => {
+  ["a browser on a computer", "Mozilla/5.0 (X11; Linux x86_64)"],
+  ["a browser on a phone", "Mozilla/5.0 (Linux; Android 11)"],
+])("offers no way back in %s", async (_name, userAgent) => {
   vi.stubGlobal("localStorage", storage());
   vi.stubGlobal("navigator", { userAgent });
-  page("https://saved.example/", android, tauri);
-  expect((await import("./serverMode")).desktopLocalModeURL()).toBeNull();
+  page("https://saved.example/", false, false);
+  expect((await import("./serverMode")).appLocalModeURL()).toBeNull();
 });

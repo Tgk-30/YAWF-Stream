@@ -207,6 +207,7 @@ type TMDBErrorKind =
   | "unauthorized"
   | "notFound"
   | "rateLimited"
+  | "unreachable"
   | "httpError";
 
 export class TMDBError extends Error {
@@ -243,7 +244,14 @@ export class TMDBError extends Error {
       "TMDB rate limit exceeded. Try again shortly.",
     );
   }
-  static httpError(code: number, body: string): TMDBError {
-    return new TMDBError("httpError", `TMDB HTTP ${code}: ${body}`, code);
+  /** In place of the browser's own words, such as "Failed to fetch". */
+  static unreachable(): TMDBError {
+    return new TMDBError(
+      "unreachable",
+      "TMDB could not be reached. Check your internet connection.",
+    );
+  }
+  static httpError(code: number): TMDBError {
+    return new TMDBError("httpError", `TMDB is having a problem (error ${code}). Try again later.`, code);
   }
 }

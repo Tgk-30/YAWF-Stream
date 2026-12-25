@@ -34,17 +34,6 @@
 .cal-dot--episode { background: rgb(var(--accent-rgb)); }
 .cal-dot--movie { background: #d6a85f; }
 
-.cal-error-actions {
-  display: grid;
-  width: min(280px, 100%);
-  gap: calc(12px * var(--density-scale));
-}
-
-.cal-error-actions .btn {
-  justify-content: center;
-  width: 100%;
-}
-
 .cal-controls {
   display: flex;
   align-items: center;
@@ -102,6 +91,12 @@
   color: var(--text-primary);
   font-size: 1.0625rem;
   font-variant-numeric: tabular-nums;
+}
+
+.cal-series-hint {
+  margin: var(--sp-xs) 0 0;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
 }
 
 .cal-month-layout {
@@ -478,7 +473,7 @@
   background: rgba(var(--accent-rgb), 0.13);
 }
 .cal-release-kind--movie {
-  color: #e4bd7b;
+  color: var(--warning);
   background: rgba(214, 168, 95, 0.14);
 }
 .cal-agenda-empty {
@@ -494,6 +489,7 @@
   top: var(--sp-lg);
   display: flex;
   min-height: 360px;
+  max-height: calc(100vh - 72px);
   max-height: calc(100dvh - 72px);
   flex-direction: column;
   gap: var(--sp-md);

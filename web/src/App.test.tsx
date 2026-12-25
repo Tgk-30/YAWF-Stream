@@ -16,7 +16,7 @@ import {
 } from "vitest";
 import { registerPlayerMount } from "./lib/attention";
 import { setCastLive } from "./lib/castLive";
-import { act, cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 
 // --- Store mock ---------------------------------------------------------
 // App reads a slice of useAppStore; we drive it via a mutable object so each
@@ -308,9 +308,17 @@ vi.mock("./components/InstallPrompt", () => ({
   ),
 }));
 
+let shortcutsBroken = false;
+function brokenWindow(): null {
+  if (shortcutsBroken) {
+    throw new Error("Failed to fetch dynamically imported module: /assets/KeyboardShortcuts-abc.js");
+  }
+  return null;
+}
 vi.mock("./components/KeyboardShortcuts", () => ({
   KeyboardShortcuts: ({ onClose }: { onClose: () => void }) => (
     <button type="button" data-testid="keyboard-shortcuts" onClick={onClose}>
+      {brokenWindow()}
       shortcuts
     </button>
   ),
@@ -1369,6 +1377,25 @@ describe("modal overlays and event listeners", () => {
     expect(await screen.findByTestId("keyboard-shortcuts")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("keyboard-shortcuts"));
     expect(screen.queryByTestId("keyboard-shortcuts")).not.toBeInTheDocument();
+  });
+
+  it("keeps the page when a small window cannot load, and closes that window", async () => {
+    // It used to take the whole app down, a running film included.
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    shortcutsBroken = true;
+    try {
+      render(<App />);
+      fireEvent(window, new Event("ds:open-shortcuts"));
+      const card = await screen.findByRole("alert");
+      expect(card).toHaveTextContent("App files could not load");
+      expect(screen.getByTestId("global-search")).toBeInTheDocument();
+      fireEvent.click(within(card).getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByTestId("global-search")).toBeInTheDocument();
+    } finally {
+      shortcutsBroken = false;
+      quiet.mockRestore();
+    }
   });
 
   it("opens the spotlight tour from ds:open-tour", async () => {
