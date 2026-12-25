@@ -28,6 +28,14 @@
   }
 }
 
+/* A remote scrolls without a scroll bar, and its lane cut the picture off. */
+html[data-tv-mode="true"] .server-gate {
+  scrollbar-width: none;
+}
+html[data-tv-mode="true"] .server-gate::-webkit-scrollbar {
+  display: none;
+}
+
 @media (max-width: 600px), (max-height: 500px) {
   .server-gate {
     --server-gate-gutter: max(16px, calc(16px * var(--density-scale)));

@@ -22,6 +22,7 @@ import {
 } from "../lib/serverAccess";
 import { AmbientVideo } from "./AmbientVideo";
 import { recordDiagnostic } from "../lib/diagnostics";
+import { isTVMode } from "../lib/tvMode";
 import "./ServerModeGate.css";
 
 const STRUCTURED_ERROR_LIMIT = 8_192;
@@ -688,6 +689,8 @@ function AuthForm({
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               autoComplete="username"
+              // After signing out, a remote would otherwise have nothing to start from.
+              autoFocus={isTVMode()}
               required
               minLength={3}
             />

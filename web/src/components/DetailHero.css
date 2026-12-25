@@ -9,6 +9,13 @@
     inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   isolation: isolate;
 }
+/* The picture is larger than the card. With "hidden" a focused button could
+   scroll the inside of the card, and the bare picture showed below the fade. */
+@supports (overflow: clip) {
+  .detail-hero {
+    overflow: clip;
+  }
+}
 
 .detail-hero-backdrop-layer {
   position: absolute;
