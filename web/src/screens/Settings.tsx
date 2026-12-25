@@ -41,6 +41,7 @@ import {
   fetchAccountProfiles,
   importServerPortableProfile,
   setProfileMaturity,
+  signOutOfServer,
   testServerDebridToken,
 } from "../lib/serverApi";
 import {
@@ -276,15 +277,11 @@ function defaultSourcePreset(type: StoredIndexerType): SourcePreset {
   return SOURCE_PRESETS.find((preset) => preset.type === type) ?? SOURCE_PRESETS[0];
 }
 
-function sourceURLChoices(type: StoredIndexerType, current: string) {
-  const base = SOURCE_PRESETS.filter((preset) => preset.type === type).map((preset) => ({
+function sourceURLChoices(type: StoredIndexerType) {
+  return SOURCE_PRESETS.filter((preset) => preset.type === type).map((preset) => ({
     label: preset.label,
     value: preset.baseURL,
   }));
-  const trimmed = current.trim();
-  return trimmed.length > 0 && !base.some((option) => option.value === trimmed)
-    ? [{ label: "Current custom URL", value: trimmed }, ...base]
-    : base;
 }
 
 type Tab = Exclude<SettingsSection, "assistant">;
@@ -498,6 +495,25 @@ async function serverRequest<T>(
 
 const loadSavedProviderStatus = () =>
   serverRequest<unknown>("GET", "/api/credentials/effective");
+
+/** The server never sends a saved key back, so its field is empty. This says in
+ * the empty field that there is one. */
+function useSavedKeyPlaceholder(profileId: string | null, revision: number) {
+  const [scopes, setScopes] = useState<Record<string, unknown>>({});
+  useEffect(() => {
+    if (profileId == null) return;
+    let active = true;
+    void loadSavedProviderStatus().then((response) => {
+      const rows = (response as { credentials?: unknown } | null)?.credentials;
+      if (!active || !Array.isArray(rows)) return;
+      setScopes(Object.fromEntries(rows.map((row) => [String(row?.provider), row?.scope])));
+    }, () => {});
+    return () => { active = false; };
+  }, [profileId, revision]);
+  return (provider: string, empty: string) =>
+    scopes[provider] === "profile" ? "Saved for this profile"
+      : scopes[provider] === "server" ? "Shared by the server" : empty;
+}
 
 type PhysicalOrientation = "portrait" | "landscape";
 type PhysicalOrientationSource = "legacyAngle" | "screenType" | "screenShape";
@@ -1078,7 +1094,7 @@ export function Settings() {
           <ServerTab key={serverSession?.profileId ?? "no-profile"} />
         )}
         {tab === "keys" && (
-          <KeysTab draft={draft} patch={patch} keyPanel={keyPanel} setKeyPanel={setKeyPanel} />
+          <KeysTab draft={draft} patch={patch} keyPanel={keyPanel} setKeyPanel={setKeyPanel} providerStatusRevision={providerStatusRevision} />
         )}
         {tab === "debrid" && <DebridTab draft={draft} patch={patch} providerStatusRevision={providerStatusRevision} profileId={serverMode ? serverSession?.profileId ?? null : activeProfile?.id ?? null} />}
         {tab === "sources" && <SourcesTab draft={draft} patch={patch} />}
@@ -2374,14 +2390,7 @@ const CUSTOM_STREAM_SIZE_CAP = "custom";
 
 function LanguageRegionTab({ draft, patch }: TabProps) {
   return (
-    <div className="settings-form">
-      <div className="settings-section-heading">
-        <div>
-          <span className="settings-kicker">Language</span>
-          <h2>Language and region</h2>
-        </div>
-      </div>
-
+    <div className="settings-fields">
       <div className="settings-control-grid">
         <Field
           label="Interface language"
@@ -2440,8 +2449,8 @@ function LanguageRegionTab({ draft, patch }: TabProps) {
       </div>
 
       <p className="settings-hint t-secondary">
-        These settings are stored per profile and follow that profile in Server
-        Mode. Save to rebuild the catalog client with the new locale.
+        These choices belong to this profile. Save to see titles in the new
+        language and region.
       </p>
     </div>
   );
@@ -4305,8 +4314,7 @@ function ServerTab() {
     setMessage(null);
     setError(null);
     try {
-      await serverRequest("POST", "/api/auth/logout");
-      window.location.reload();
+      await signOutOfServer();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -5146,8 +5154,11 @@ function KeysTab({
   patch,
   keyPanel,
   setKeyPanel,
-}: TabProps & { keyPanel: KeyPanel; setKeyPanel: (panel: KeyPanel) => void }) {
+  providerStatusRevision,
+}: TabProps & { keyPanel: KeyPanel; setKeyPanel: (panel: KeyPanel) => void; providerStatusRevision: number }) {
   const serverMode = isServerMode();
+  const profileId = useServerSession()?.profileId ?? null;
+  const placeholder = useSavedKeyPlaceholder(serverMode ? profileId : null, providerStatusRevision);
   const keyPanels: Array<{
     id: KeyPanel;
     label: string;
@@ -5168,8 +5179,9 @@ function KeysTab({
   return (
     <div className="settings-fields">
       <SettingsInfo label="About credential storage">
-        Secrets stay in this profile. Desktop builds keep them in secure device
-        storage when available.
+        {serverMode
+          ? "Keys are kept on the server and never sent back to this device. A key you save here replaces the shared one for this profile."
+          : "Secrets stay in this profile. Desktop builds keep them in secure device storage when available."}
       </SettingsInfo>
 
       <div className="settings-subsection-picker is-option-only">
@@ -5217,7 +5229,7 @@ function KeysTab({
                 <SecretInput
                   value={draft.tmdbKey}
                   onChange={(e) => patch({ tmdbKey: e.target.value })}
-                  placeholder="v3 API key"
+                  placeholder={placeholder("tmdb", "v3 API key")}
                 />
               </Field>
 
@@ -5227,7 +5239,7 @@ function KeysTab({
                   <SecretInput
                     value={draft.omdbKey}
                     onChange={(e) => patch({ omdbKey: e.target.value })}
-                    placeholder="OMDB key"
+                    placeholder={placeholder("omdb", "OMDB key")}
                   />
                 </Field>
               </AdvancedOnly>
@@ -5241,7 +5253,7 @@ function KeysTab({
                 <SecretInput
                   value={draft.openSubtitlesApiKey}
                   onChange={(e) => patch({ openSubtitlesApiKey: e.target.value })}
-                  placeholder="OpenSubtitles key"
+                  placeholder={placeholder("opensubtitles", "OpenSubtitles key")}
                 />
               </Field>
             </section>
@@ -5298,7 +5310,7 @@ function KeysTab({
                 <SecretInput
                   value={draft.aiApiKey}
                   onChange={(e) => patch({ aiApiKey: e.target.value })}
-                  placeholder="API key"
+                  placeholder={placeholder(draft.aiProvider, "API key")}
                 />
               </Field>
             )}
@@ -5735,6 +5747,9 @@ function SourcesTab({ draft, patch }: TabProps) {
   const [customUrlSourceIds, setCustomUrlSourceIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  // The URL field that was just opened that way. Its text starts out selected,
+  // so typing or pasting replaces the preset's address.
+  const openedUrlFieldRef = useRef<string | null>(null);
   function setCustomUrl(id: string, custom: boolean) {
     setCustomUrlSourceIds((current) => {
       if (current.has(id) === custom) return current;
@@ -5846,7 +5861,7 @@ function SourcesTab({ draft, patch }: TabProps) {
         </p>
       ) : (
         draft.sources.map((s, i) => {
-          const choices = sourceURLChoices(s.type, s.baseURL);
+          const choices = sourceURLChoices(s.type);
           const urlSelectValue =
             !customUrlSourceIds.has(s.id) &&
             choices.some((choice) => choice.value === s.baseURL)
@@ -5948,6 +5963,7 @@ function SourcesTab({ draft, patch }: TabProps) {
                     onChange={(event) => {
                       const custom = event.target.value === CUSTOM_SOURCE_URL;
                       setCustomUrl(s.id, custom);
+                      openedUrlFieldRef.current = custom ? s.id : null;
                       if (!custom) {
                         updateSource(s.id, { baseURL: event.target.value });
                       }
@@ -5965,6 +5981,12 @@ function SourcesTab({ draft, patch }: TabProps) {
                   <label className="settings-source-control">
                     <span>Custom URL</span>
                     <input
+                      ref={(field) => {
+                        if (field == null || openedUrlFieldRef.current !== s.id) return;
+                        openedUrlFieldRef.current = null;
+                        field.focus();
+                        field.select();
+                      }}
                       type="url"
                       className="settings-source-url-input"
                       value={s.baseURL}

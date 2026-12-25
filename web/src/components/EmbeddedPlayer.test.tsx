@@ -285,6 +285,22 @@ describe("EmbeddedPlayer precise native seeking", () => {
     expect(renderPlayerMock.command).toHaveBeenCalledWith("seek", [40.25, "absolute"]);
   });
 
+  it("keeps the shortcuts working after a control was clicked with the mouse", async () => {
+    await renderReadyPlayer();
+    emitProperty("time-pos", 100);
+    renderPlayerMock.command.mockClear();
+    renderPlayerMock.setProperty.mockClear();
+    const forward = screen.getByRole("button", { name: "Forward 10 seconds" });
+    fireEvent.pointerDown(forward);
+    forward.focus();
+
+    fireEvent.keyDown(forward, { key: "ArrowLeft" });
+    expect(renderPlayerMock.command).toHaveBeenCalledWith("seek", [95, "absolute"]);
+    fireEvent.keyDown(forward, { key: " " });
+    expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("pause", true);
+    expect(forward).not.toHaveFocus();
+  });
+
   it("does not implicitly resume paused playback while skipping", async () => {
     await renderReadyPlayer();
     emitProperty("time-pos", 25.3);

@@ -64,14 +64,18 @@ export function PhoneRemote() {
   const [status, setStatus] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
 
-  const unpaired = useCallback(() => {
+  const forgetTV = useCallback((message: string) => {
     setRemote(null);
     setState(null);
     saveSession(null);
     // The old code has been used, so don't leave it to be tried again.
     setCode("");
-    setStatus("The TV has disconnected this phone. Enter the code it shows now.");
+    setStatus(message);
   }, []);
+  const unpaired = useCallback(
+    () => forgetTV("The TV has disconnected this phone. Enter the code it shows now."),
+    [forgetTV],
+  );
 
   const pair = async () => {
     setStatus("Pairing…");
@@ -160,7 +164,13 @@ export function PhoneRemote() {
       </header>
 
       {remote == null ? (
-        <section className="phone-remote-card glass-raised">
+        <form
+          className="phone-remote-card glass-raised"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void pair();
+          }}
+        >
           <label htmlFor="pairing-code">Code shown on the TV</label>
           <input
             id="pairing-code"
@@ -175,15 +185,14 @@ export function PhoneRemote() {
             placeholder="000000"
           />
           <button
-            type="button"
+            type="submit"
             className="btn btn-prominent"
             disabled={code.length !== 6}
-            onClick={() => void pair()}
           >
             Pair remote
           </button>
           {status != null && <p role="status">{status}</p>}
-        </section>
+        </form>
       ) : (
         <section className="phone-remote-card glass-raised">
           <div className="phone-remote-now">
@@ -255,11 +264,7 @@ export function PhoneRemote() {
           <button
             type="button"
             className="btn phone-remote-disconnect"
-            onClick={() => {
-              setRemote(null);
-              setState(null);
-              saveSession(null);
-            }}
+            onClick={() => forgetTV("This phone is disconnected from the TV.")}
           >
             Disconnect this phone
           </button>

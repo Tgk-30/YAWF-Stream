@@ -22,10 +22,12 @@ export async function loadWatchlist(): Promise<MediaPreview[]> {
   return rows.map((r) => r.preview);
 }
 
-/** Load the watch history from the Store, most-recently-watched first. */
+/** Load the watched titles from the Store, most-recently-watched first. A show
+ * has a row per episode; it is one title here. */
 export async function loadHistory(): Promise<MediaPreview[]> {
   const rows = await getStore().listHistory(100);
-  return rows.map((r) => r.preview);
+  const seen = new Set<string>();
+  return rows.map((r) => r.preview).filter((p) => !seen.has(p.id) && seen.add(p.id));
 }
 
 /** Load the "continue watching" rows (incomplete, with resume positions). */

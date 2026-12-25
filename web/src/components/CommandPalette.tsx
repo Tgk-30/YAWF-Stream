@@ -154,8 +154,12 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
         )
       : commands;
     if (q && !isKid) {
-      // A catalog search is always offered for the typed text, at the top.
+      // A catalog search is always offered for the typed text. Only a screen whose
+      // name starts with that text comes before it, so "cal" and Enter opens Calendar.
+      const isScreen = (c: Command) =>
+        c.id.startsWith("nav:") && (c.keywords ?? "").toLowerCase().startsWith(q);
       return [
+        ...matches.filter(isScreen),
         {
           id: "search-run",
           label: `Search catalog for “${query.trim()}”`,
@@ -165,7 +169,7 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
             close();
           },
         },
-        ...matches,
+        ...matches.filter((c) => !isScreen(c)),
       ];
     }
     return matches;

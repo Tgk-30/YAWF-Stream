@@ -137,6 +137,13 @@
   margin-top: var(--sp-lg, calc(16px * var(--density-scale)));
 }
 
+.search-trending-failed {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-md);
+}
+
 .search-screen .media-card-reveal {
   opacity: 1 !important;
   background: linear-gradient(

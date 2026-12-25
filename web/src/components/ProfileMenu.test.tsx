@@ -36,7 +36,9 @@ vi.mock("../store/AppStore", () => ({
   }),
 }));
 vi.mock("../lib/serverMode", () => ({ isServerMode: () => isServerMode }));
-let serverSession: { profileId: string; displayName: string } | null = null;
+const signOutOfServer = vi.fn<() => Promise<void>>();
+vi.mock("../lib/serverApi", () => ({ signOutOfServer: () => signOutOfServer() }));
+let serverSession: { profileId: string; displayName: string; isKid?: boolean } | null = null;
 let serverProfiles: Array<{ id: string; avatarColor: string | null }> = [];
 vi.mock("../lib/ServerSessionContext", () => ({
   useServerSession: () => serverSession,
@@ -546,4 +548,23 @@ describe("ProfileMenu scoped Escape lifecycle", () => {
       expect(screen.getByRole("dialog", { name: "Profile" })).toBeInTheDocument();
     } finally { target.removeEventListener("keydown", owner); }
   });
+});
+
+it("signs out of the server from the menu, but not from a kids profile", async () => {
+  isServerMode = true;
+  serverSession = { profileId: "p1", displayName: "Mia" };
+  signOutOfServer.mockRejectedValueOnce(new Error("offline"));
+  const view = render(<ProfileMenu />);
+  const user = await openPopover();
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("You are still signed in.");
+  signOutOfServer.mockResolvedValueOnce(undefined);
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(signOutOfServer).toHaveBeenCalledTimes(2);
+  view.unmount();
+
+  serverSession = { profileId: "p2", displayName: "Kim", isKid: true };
+  render(<ProfileMenu />);
+  await openPopover();
+  expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
 });

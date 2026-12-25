@@ -61,7 +61,9 @@ const exportServerPortableProfile = vi.fn();
 const importServerPortableProfile = vi.fn();
 const testServerDebridToken = vi.fn();
 
+const signOutOfServer = vi.fn(async () => {});
 vi.mock("../lib/serverApi", () => ({
+  signOutOfServer: () => signOutOfServer(),
   fetchAccountProfiles: () => fetchAccountProfiles(),
   setProfileMaturity: (id: string, body: unknown) => setProfileMaturity(id, body),
   exportServerPortableProfile: () => exportServerPortableProfile(),
@@ -1102,19 +1104,28 @@ describe("ServerConnectionPanel + logout", () => {
 
   it("signs out via the session row", async () => {
     seedRefresh("member");
-    route("POST", "/api/auth/logout", {});
-    const reload = vi.fn();
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      value: { ...window.location, reload, origin: "https://srv.example.com" },
-    });
     renderSettings();
     await gotoServerTab();
 
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
-    await waitFor(() =>
-      expect(fetchCalls.some((c) => c.method === "POST" && c.path === "/api/auth/logout")).toBe(true),
-    );
+    expect(signOutOfServer).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Settings · API keys in Server Mode", () => {
+  it("says in an empty field that the server has that key", async () => {
+    route("GET", "/api/credentials/effective", {
+      credentials: [
+        { provider: "tmdb", scope: "server", id: "t", label: "Shared", isActive: true },
+        { provider: "omdb", scope: "profile", id: "o", label: "Mine", isActive: true },
+        { provider: "opensubtitles", scope: null, id: null, label: null },
+      ],
+    });
+    renderSettings();
+    await userEvent.click(await screen.findByRole("button", { name: "API keys" }));
+    expect(await screen.findByPlaceholderText("Shared by the server")).toHaveValue("");
+    expect(screen.getByPlaceholderText("Saved for this profile")).toHaveValue("");
+    expect(screen.getByPlaceholderText("OpenSubtitles key")).toBeInTheDocument();
   });
 });
 

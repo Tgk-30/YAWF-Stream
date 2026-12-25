@@ -3222,8 +3222,9 @@ Design observations rather than defects; each works as built.
 - **Where:** `web/src/components/MediaGrid.css`.
 - **What happened:** two were just too wide to fit next to each other, so half of the
   screen stayed empty. Search and "See all" already showed two.
-- **Fix:** two per row up to 479 pixels wide. Someone who chose large posters still
-  gets one.
+- **Fix:** two per row up to 479 pixels wide.
+- **Later:** Daylight room and Warm Rose use large posters, so phones in those two
+  styles still showed one per row. They now show two, each filling its half.
 - **Verified:** a new test, and measured at six widths and all three poster sizes.
 
 ## 252. One profile picture was an empty box on Android 11 (fixed)
@@ -3286,8 +3287,8 @@ Design observations rather than defects; each works as built.
 - **Fix:** the player says "Jumping to 4:49…", the newest jump wins, and a failure is
   shown over the film.
 - **Verified:** new tests, and on the iPhone simulator.
-- **Not explained:** once, a jump was lost although the server had answered. It did not
-  happen again in more than 23 tries.
+- **Later:** a jump that was lost once on the iPhone, although the server had answered,
+  is explained by issue 270.
 
 ## 259. The "Up next" card lay under the player's buttons (fixed)
 
@@ -3389,3 +3390,148 @@ Design observations rather than defects; each works as built.
   the desktop app, the server and the website pass.
 - **Left alone:** `vite`, `parse5` and `semver` as build tools. Their faults need a
   development server that is open to the network, or hostile build files.
+
+## 270. A jump in the first seconds of a film could be lost (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **How it was found:** issues 270 to 286 come from one long session with the finished
+  version, used like a new owner would, with a picture of every step.
+- **What happened:** someone with a remembered audio language who jumped right after the
+  start stayed where they were. The player was still preparing that language and dropped
+  the jump without a word.
+- **Fix:** the jump wins, and the server prepares the new place in the remembered
+  language at once. If that fails, the language is still brought back.
+- **Verified:** two new tests, and by hand: the film went on at 1:20 in French.
+
+## 271. A converted film stopped for a moment after six seconds (fixed)
+
+- **Where:** new file `web/src/lib/growingPlaylist.ts`, `web/src/components/VideoPlayer.tsx`.
+- **What happened:** "Buffering…" came up six seconds after every start and every far
+  jump, when the server converts the film.
+- **Cause:** the server prepares the film in pieces of six seconds. The player asked for
+  the second piece only when the first one had run out.
+- **Fix:** while little is prepared, the player asks after one second, and again until
+  the next piece is there. With enough film ahead nothing changes.
+- **Verified:** measured over 40 seconds on a fast computer: one stop of 0.1 seconds
+  before, none in two runs after. Five new tests.
+- **Limit:** iPhones and iPads that play with Apple's own player are not changed.
+
+## 272. Android phone browsers got the desktop player (fixed)
+
+- **Where:** `web/src/lib/platform.ts`, `web/src/components/VideoPlayer.tsx`.
+- **What happened:** in Chrome on an Android phone the player showed no time and no
+  speed. A double tap opened full screen instead of jumping ten seconds.
+- **Fix:** Android phones and tablets get the touch player that iPhones, iPads and the
+  Android app already had. A TV box, which also calls itself Android, does not.
+- **Verified:** two tests, and with a finger at four sizes from 320 to 1180 points.
+  Chrome pretended to be the phone. A real Android phone was not available.
+
+## 273. After a click with the mouse, Space, F and M did nothing (fixed)
+
+- **Where:** new file `web/src/lib/playerKeys.ts`, `web/src/components/VideoPlayer.tsx`,
+  `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** the volume slider, the seek bar, the speed list or a button kept the
+  keyboard after a click. Space then pressed that button again or did nothing.
+- **Fix:** after a click the keys belong to the film again. Someone who moves with Tab
+  still operates the control.
+- **Verified:** new tests for both players, and by hand.
+
+## 274. The seek bar did not say where a click would land (fixed)
+
+- **Where:** `web/src/components/player/ScrubBar.tsx`, `web/src/components/VideoPlayer.css`.
+- **What happened:** the time under the mouse only came with a small picture, and
+  converted films often have none.
+- **Fix:** the time always shows.
+- **Verified:** a new test, and by hand.
+
+## 275. A translated subtitle lost its delay (fixed)
+
+- **Where:** `web/src/components/player/useSubtitleTracks.ts`.
+- **What happened:** after moving a subtitle by a quarter of a second, its translation
+  started at zero again. Choosing the same file twice also listed it twice.
+- **Fix:** the translation keeps the delay, and a file that is there already is shown.
+- **Verified:** two new tests.
+
+## 276. "Remove" on the Watchlist could not be clicked with a mouse (fixed)
+
+- **Where:** `web/src/screens/LibraryScreens.css`.
+- **What happened:** the card grows under the mouse and lay over the button.
+- **Fix:** the button lies on top.
+- **Verified:** a new test, and by hand.
+
+## 277. History showed a show once per episode (fixed)
+
+- **Where:** `web/src/data/library.ts`, `web/src/data/watchStats.ts`,
+  `web/src/components/WatchStatsCard.css`.
+- **What happened:** "Recently opened" had the same card several times, and "Titles"
+  counted episodes. On phones the four numbers were squeezed into one row.
+- **Fix:** one card per show, titles are counted once, and phones show two by two.
+- **Verified:** new tests, and by hand.
+
+## 278. Invited people could not sign out (fixed)
+
+- **Where:** `web/src/components/ProfileMenu.tsx`, `web/src/lib/serverApi.ts`.
+- **What happened:** the only "Sign out" is on a settings page that Simple mode hides,
+  and everyone who is invited starts in Simple mode.
+- **Fix:** the menu behind the profile picture has "Sign out". Kids profiles do not.
+- **Verified:** new tests, and by hand on the desktop and the phone.
+
+## 279. "Trending now" on the search page was never trending (fixed)
+
+- **Where:** `web/src/screens/Search.tsx`.
+- **What happened:** it showed the same 17 built-in titles, also on a server with a full
+  catalogue.
+- **Fix:** it shows what is trending in that catalogue. The built-in titles are left for
+  an app without one.
+- **Verified:** a new test, and by hand.
+
+## 280. "calen" and Enter searched for a film called "calen" (fixed)
+
+- **Where:** `web/src/components/CommandPalette.tsx`.
+- **Fix:** in the quick search, a screen whose name matches comes first.
+- **Verified:** a new test.
+
+## 281. Your own source address was never shown again (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`.
+- **What happened:** Settings, Sources only said "Current custom URL". After choosing
+  "Custom URL", typing was added to the old address.
+- **Fix:** the address is shown, and the field is ready to be typed over.
+- **Verified:** new tests.
+
+## 282. Keys that the server has looked as if they were missing (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`.
+- **Fix:** an empty field on the API keys page says "Shared by the server" or "Saved for
+  this profile".
+- **Verified:** a new test, and by hand.
+
+## 283. "Skip setup" lay over the list of steps (fixed)
+
+- **Where:** `web/src/components/FirstRunWizard.css`.
+- **Fix:** it sits in the corner of the card.
+- **Verified:** on a brand-new server at three sizes.
+
+## 284. "Reset" of the menu did not go back to the start (fixed)
+
+- **Where:** `web/src/screens/settings/AppearanceSettings.tsx`.
+- **What happened:** it showed the Assistant, which a new profile hides.
+- **Fix:** Reset gives the menu of a new profile.
+- **Verified:** a new test.
+
+## 285. The phone remote said "Connected" after disconnecting (fixed)
+
+- **Where:** `web/src/components/PhoneRemote.tsx`, `web/src/components/TVRemote.css`.
+- **What happened:** it also kept the used code, and the Go key of the phone's keyboard
+  did not pair.
+- **Fix:** it says that the phone is disconnected and empties the field. Go pairs.
+- **Verified:** two new tests, and by hand with a TV window.
+
+## 286. Small things on two settings pages (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`, `web/src/screens/Settings.css`,
+  `web/src/components/SettingsSearch.css`.
+- **What happened:** a lone "Language" line stood over the page Language & region, and
+  the settings search had a second, square frame.
+- **Fix:** both are gone.
+- **Verified:** by hand.

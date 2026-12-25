@@ -34,6 +34,7 @@ import {
   type MpvObservableProperty,
 } from "../lib/renderPlayer";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useControlKeys } from "../lib/playerKeys";
 import { openInExternalPlayer } from "../lib/tauri";
 import { externalPlayerError } from "./player/externalPlayerError";
 import {
@@ -388,8 +389,8 @@ function parseAudioDevices(raw: unknown): AudioDevice[] {
   });
 }
 
-/** Let focused sliders, menu buttons, and text inputs keep their native keys.
- * Escape remains global so overlay layering is predictable. */
+/** An open menu or details panel keeps the keys of its own controls. Escape
+ * remains global so overlay layering is predictable. */
 function isInteractiveTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (el == null) return false;
@@ -2136,6 +2137,7 @@ export function EmbeddedPlayer({
   );
 
   // ── Keyboard shortcuts ─────────────────────────────────────────────────────
+  const controlKeepsKey = useControlKeys();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -2155,7 +2157,7 @@ export function EmbeddedPlayer({
         else doClose();
         return;
       }
-      if (isInteractiveTarget(e.target)) return;
+      if (menu != null || detailsSection != null ? isInteractiveTarget(e.target) : controlKeepsKey(e.target, e.key)) return;
       switch (e.key) {
         case " ":
         case "k":
@@ -2220,7 +2222,7 @@ export function EmbeddedPlayer({
   }, [
     togglePause, relSeek, changeVolume, volume, toggleMute, toggleFullscreen,
     applySpeed, speed, doClose, seekTo, nudgeControls, menu, fullscreen,
-    detailsSection, refreshTracks, dismissUpNext,
+    detailsSection, refreshTracks, dismissUpNext, controlKeepsKey,
   ]);
 
   const nativeSourceSize = useMemo<PixelSize | null>(() => {

@@ -733,6 +733,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.scrub-tooltip.is-numeric-only {
+  padding: calc(7px * var(--density-scale)) calc(10px * var(--density-scale));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(7, 9, 16, 0.92);
+}
+
 /* Captions menu popover. */
 .captions-menu {
   position: absolute;
@@ -1538,12 +1544,6 @@
   font-size: 0.6875rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-}
-
-.scrubbar-wrap.is-touch .scrub-tooltip.is-numeric-only {
-  padding: calc(7px * var(--density-scale)) calc(10px * var(--density-scale));
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(7, 9, 16, 0.92);
 }
 
 .player-touch-seek-feedback {

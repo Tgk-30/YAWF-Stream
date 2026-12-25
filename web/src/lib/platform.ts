@@ -2,6 +2,8 @@
 // and the mobile InstallPrompt card. Moved verbatim from screens/Settings.tsx - 
 // the iPad-as-Mac detection via maxTouchPoints is intentional, do not "fix".
 
+import { isTVMode } from "./tvMode";
+
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
@@ -36,6 +38,14 @@ export function isStandaloneDisplay(): boolean {
     nav.standalone === true ||
     window.matchMedia?.("(display-mode: standalone)").matches === true
   );
+}
+
+/**
+ * A browser on an Android phone or tablet that is used with a finger. A TV box
+ * also calls itself Android, but it has a remote and no touch screen.
+ */
+export function isAndroidTouchBrowser(kind: DeviceKind = deviceKind()): boolean {
+  return kind === "android" && (navigator.maxTouchPoints ?? 0) > 0 && !isTVMode();
 }
 
 /** A phone/tablet browser session - the only place the install card belongs. */

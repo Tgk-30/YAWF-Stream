@@ -21,6 +21,12 @@
   grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: var(--sp-sm);
 }
+/* Phones: two and two, not three and one. */
+@media (max-width: 479px) {
+  .watch-stats-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .watch-stats-tile {
   display: flex;
   flex-direction: column;

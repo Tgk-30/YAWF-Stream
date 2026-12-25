@@ -68,6 +68,22 @@ describe("PhoneRemote", () => {
     expect(fetchState).toHaveBeenCalledTimes(calls);
   });
 
+  it("says that it is disconnected and forgets the used code", async () => {
+    await pairedPhone();
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect this phone" }));
+    expect(screen.getByRole("status")).toHaveTextContent("This phone is disconnected from the TV.");
+    expect(screen.getByLabelText("Code shown on the TV")).toHaveValue("");
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("pairs with the Go key of the phone's keyboard", async () => {
+    render(<PhoneRemote />);
+    const code = screen.getByLabelText("Code shown on the TV");
+    fireEvent.change(code, { target: { value: "123456" } });
+    await act(async () => { fireEvent.submit(code.closest("form")!); });
+    expect(pairPhone).toHaveBeenCalledTimes(1);
+  });
+
   it("says when a press didn't reach the TV, and stays paired", async () => {
     await pairedPhone();
     send.mockRejectedValueOnce(new TypeError("Failed to fetch"));

@@ -71,6 +71,7 @@ const { hlsInstances, hlsIsSupported } = vi.hoisted(() => ({
     config: {
       startPosition?: number;
       workerPath?: string;
+      pLoader?: unknown;
       preferManagedMediaSource?: boolean;
       xhrSetup?: (xhr: XMLHttpRequest, url?: string) => void;
       manifestLoadPolicy?: {
@@ -190,6 +191,7 @@ vi.mock("hls.js", () => {
       SUBTITLE_TRACKS_UPDATED: "subtitleTracksUpdated",
       SUBTITLE_TRACK_SWITCH: "subtitleTrackSwitch",
     };
+    static DefaultConfig = { loader: class {} };
     static ErrorTypes = { NETWORK_ERROR: "networkError" };
     static ErrorDetails = {
       MANIFEST_LOAD_ERROR: "manifestLoadError",
@@ -606,6 +608,7 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.__YAWF_SERVER_URL__ = undefined;
   delete window.YawfAndroidTV;
+  delete (navigator as unknown as Record<string, unknown>).maxTouchPoints;
   delete (window as unknown as Record<string, unknown>).__YAWF_TAURI_MOBILE__;
   delete (window as unknown as Record<string, unknown>).__YAWF_TAURI_ANDROID__;
   delete (window as unknown as Record<string, unknown>).__YAWF_NATIVE_SAFE_AREA__;
@@ -621,7 +624,7 @@ afterEach(() => {
 // ---- Top-level shell + branch selection -----------------------------------
 
 describe("VideoPlayer shell", () => {
-  it("uses the shared touch player only for iOS browsers and marked Android app documents", () => {
+  it("uses the shared touch player for iOS browsers, Android touch browsers and marked Android app documents", () => {
     deviceKindMock.mockReturnValue("ios");
     const ios = render(
       <VideoPlayer url="https://x/movie.mp4" title="Touch film" onClose={() => {}} />,
@@ -647,7 +650,18 @@ describe("VideoPlayer shell", () => {
 
     delete (window as unknown as Record<string, unknown>).__YAWF_NATIVE_SAFE_AREA__;
     deviceKindMock.mockReturnValue("android");
-    render(<VideoPlayer url="https://x/movie.mp4" title="Browser" onClose={() => {}} />);
+    Object.defineProperty(navigator, "maxTouchPoints", { configurable: true, value: 5 });
+    const androidPhone = render(
+      <VideoPlayer url="https://x/movie.mp4" title="Android phone browser" onClose={() => {}} />,
+    );
+    expect(document.querySelector(".player")).toHaveClass("is-touch-player");
+    expect(screen.getByRole("button", { name: "Back 10 seconds" })).toHaveTextContent("Back 10");
+    expect(screen.queryByLabelText("Volume")).toBeNull();
+    androidPhone.unmount();
+
+    // A TV box also calls itself Android, but it has a remote and no touch screen.
+    delete (navigator as unknown as Record<string, unknown>).maxTouchPoints;
+    render(<VideoPlayer url="https://x/movie.mp4" title="TV box browser" onClose={() => {}} />);
     expect(document.querySelector(".player")).not.toHaveClass("is-touch-player");
     expect(document.querySelector(".player-touch-controls")).toBeNull();
     expect(screen.getByLabelText("Volume")).toBeInTheDocument();
@@ -13251,17 +13265,19 @@ describe("WebviewPlayer", () => {
     });
 
     describe("[far-jump] a jump past the prepared part", () => {
-      async function setupFarJump() {
+      async function setupFarJump(rememberedFrench = false) {
         globalThis.__YAWF_SERVER_URL__ = "https://server.example";
-        const pending: Array<{ start: number; signal: AbortSignal; answer: (ok: boolean) => void }> = [];
+        const pending: Array<{ start: number; audio: string | null; signal: AbortSignal; answer: (ok: boolean) => void }> = [];
         vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-          const start = Number(new URL(String(input)).searchParams.get("start"));
+          const asked = new URL(String(input)).searchParams;
+          const start = Number(asked.get("start"));
+          const audio = asked.get("audio");
           const playlist = (status = 200) => new Response("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n", { status });
-          if (start === 0) return Promise.resolve(playlist());
+          if (start === 0 && audio == null) return Promise.resolve(playlist());
           return new Promise<Response>((resolve, reject) => {
             const signal = init!.signal!;
             signal.addEventListener("abort", () => reject(signal.reason));
-            pending.push({ start, signal, answer: (ok) => resolve(playlist(ok ? 200 : 500)) });
+            pending.push({ start, audio, signal, answer: (ok) => resolve(playlist(ok ? 200 : 500)) });
           });
         }));
         render(
@@ -13271,14 +13287,18 @@ describe("WebviewPlayer", () => {
             title="Example Movie"
             serverOptimized={{
               qualities: ["480p"],
-              loadSourceInfo: async () => ({ durationSeconds: 600 }),
-              request: async (_quality: string, position: number) => ({
-                url: `https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=${position}`,
+              loadSourceInfo: async () => (rememberedFrench ? { durationSeconds: 600, tracks: [
+                { index: 0, language: "eng", label: "English", default: true },
+                { index: 1, language: "fra", label: "French", default: false },
+              ] } : { durationSeconds: 600 }),
+              request: async (_quality: string, position: number, audioTrack?: number) => ({
+                url: `https://server.example/api/stream/session-1/index.m3u8?quality=480p&start=${position}${audioTrack == null ? "" : `&audio=${audioTrack}`}`,
                 timelineOffsetSeconds: position,
                 startPositionSeconds: 0,
                 quality: "480p" as const,
               }),
             }}
+            savedPrefs={rememberedFrench ? { preferredAudioId: "1", preferredAudioLang: "fra" } : undefined}
             onClose={() => {}}
           />,
         );
@@ -13333,6 +13353,31 @@ describe("WebviewPlayer", () => {
         expect(document.querySelector("video.player-video")).toBe(video);
         await jump("7", 2);
         expect(screen.getByText("Jumping to 7:00…")).toBeInTheDocument();
+      });
+
+      it("wins over the remembered language that is still being prepared, and is prepared in it", async () => {
+        const { video, pending, jump } = await setupFarJump(true);
+        await waitFor(() => expect(pending).toHaveLength(1));
+        expect(pending[0]!.audio).toBe("1");
+
+        await jump("7", 2);
+        await jump("5", 3);
+        expect(pending.map((request) => [request.start, request.audio, request.signal.aborted]))
+          .toEqual([[pending[0]!.start, "1", true], [420, "1", true], [300, "1", false]]);
+        expect(screen.getByText("Jumping to 5:00…")).toBeInTheDocument();
+        await act(async () => pending[2]!.answer(true));
+        await waitFor(() => expect(document.querySelector("video.player-video")).not.toBe(video));
+        expect(pending).toHaveLength(3);
+      });
+
+      it("still brings back the remembered language when the jump cannot be prepared", async () => {
+        const { pending, jump } = await setupFarJump(true);
+        await waitFor(() => expect(pending).toHaveLength(1));
+        await jump("7", 2);
+        await act(async () => pending[1]!.answer(false));
+        expect(await screen.findByText("Couldn't jump to 7:00. Try again.")).toBeInTheDocument();
+        await waitFor(() => expect(pending).toHaveLength(3));
+        expect(pending[2]).toMatchObject({ start: 5, audio: "1" });
       });
     });
 
@@ -13419,6 +13464,38 @@ describe("WebviewPlayer", () => {
       press(" ", forward);
       expect(play).not.toHaveBeenCalled();
       expect(pause).not.toHaveBeenCalled();
+    });
+
+    it("gives Space and the letter keys back to the film after the mouse used a control", () => {
+      const { video } = setup(true);
+      const pause = vi.mocked(HTMLMediaElement.prototype.pause);
+      const play = vi.mocked(HTMLMediaElement.prototype.play);
+      const toggled = () => { const n = play.mock.calls.length + pause.mock.calls.length; play.mockClear(); pause.mockClear(); return n; };
+      toggled();
+      const volume = screen.getByRole("slider", { name: "Volume" });
+      volume.focus();
+      press("ArrowRight", volume);
+      expect(video.currentTime).toBe(0);
+      press(" ", volume);
+      expect(toggled()).toBe(1);
+      const speed = screen.getByLabelText("Playback speed");
+      speed.focus();
+      press("m", speed);
+      expect(video.muted).toBe(false);
+      fireEvent.pointerDown(speed);
+      press("m", speed);
+      expect(video.muted).toBe(true);
+      const forward = screen.getByRole("button", { name: "Forward 10 seconds" });
+      fireEvent.pointerDown(forward);
+      forward.focus();
+      press(" ", forward);
+      expect(toggled()).toBe(1);
+      expect(forward).not.toHaveFocus();
+      // Reached with Tab, the button keeps its own Space again.
+      press("Tab");
+      forward.focus();
+      press(" ", forward);
+      expect(toggled()).toBe(0);
     });
 
     it("isolates Playback settings from shortcuts and exposed video clicks", () => {
@@ -14253,6 +14330,8 @@ describe("HLS source attach", () => {
       "https://server.example/yawf/api/stream/session-1/segment-1.ts",
     );
     expect(xhr.withCredentials).toBe(true);
+    // Only our own server lists a film while it is still being prepared.
+    expect(hlsInstances[0].config).toHaveProperty("pLoader");
   });
 
   it("does not credential a provider CDN even when its URL contains an API stream path", async () => {
@@ -14274,6 +14353,7 @@ describe("HLS source attach", () => {
       "https://provider-cdn.example/api/stream/session-1/segment-1.ts",
     );
     expect(xhr.withCredentials).toBe(false);
+    expect(hlsInstances[0].config).not.toHaveProperty("pLoader");
   });
 
   it("uses the global HLS audio default after track discovery without moving the control", async () => {

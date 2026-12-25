@@ -81,6 +81,16 @@
   font-size: 2rem;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.3em;
+  /* The gap after the last digit would push the code off centre. */
+  text-indent: 0.3em;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-md);
+  background: var(--glass-tint-control);
+  color: var(--text-primary);
+}
+
+.phone-remote-code-input::placeholder {
+  color: var(--text-tertiary);
 }
 
 .phone-remote-now h2 {

@@ -156,10 +156,10 @@ describe("MediaGrid", () => {
     }
   });
 
-  it("fits two posters next to each other on a phone, unless large ones are chosen", () => {
+  it("fits two posters next to each other on a phone, also in the styles with large ones", () => {
     const css = readFileSync("src/components/MediaGrid.css", "utf8");
     expect(css).toMatch(
-      /@media \(max-width: 479px\) \{\s*:root:not\(\[data-poster-size="large"\]\) \.media-grid \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/,
+      /@media \(max-width: 479px\) \{\s*:root \.media-grid \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/,
     );
   });
 });

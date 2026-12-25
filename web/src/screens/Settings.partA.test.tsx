@@ -1359,8 +1359,9 @@ describe("Settings · Sources", () => {
     expect(urlPreset).toHaveValue("__custom");
     const custom = screen.getByPlaceholderText("https://indexer.example.com");
     expect(custom).toHaveValue("https://torrentio.strem.fun");
-    await user.clear(custom);
-    await user.type(custom, "https://addon.example.com/manifest.json");
+    // The field is ready to type in, and typing replaces the preset's address.
+    expect(custom).toHaveFocus();
+    await user.keyboard("https://addon.example.com/manifest.json");
     expect(custom).toHaveValue("https://addon.example.com/manifest.json");
     expect(urlPreset).toHaveValue("__custom");
 
@@ -1437,17 +1438,14 @@ describe("Settings · Sources", () => {
     expect(after).toEqual(["Beta", "Alpha"]);
   });
 
-  it("surfaces an off-preset baseURL as a 'Current custom URL' choice in the preset select", () => {
+  it("shows a saved own address, so a typo in it can be found", () => {
     renderAt("sources", {
       sources: [
         { id: "s1", type: "jackett", baseURL: "https://my.custom.example", apiKey: "", isActive: true, displayName: "J", priority: 0 },
       ],
     });
-    // sourceURLChoices injects the current value as a "Current custom URL" option,
-    // so the preset select shows it as the selected choice (not the inline input).
-    const urlSelect = screen.getByRole("combobox", { name: /URL preset/ }) as HTMLSelectElement;
-    expect(urlSelect.value).toBe("https://my.custom.example");
-    expect(within(urlSelect).getByRole("option", { name: "Current custom URL" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /URL preset/ })).toHaveDisplayValue("Custom URL");
+    expect(screen.getByPlaceholderText("https://indexer.example.com")).toHaveValue("https://my.custom.example");
   });
 
   it("changing the URL preset to a built-in option updates the source baseURL", async () => {

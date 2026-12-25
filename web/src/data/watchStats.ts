@@ -22,11 +22,11 @@ export interface WatchStats {
   /** Approximate seconds watched: full duration for completed items, else the
    *  resume position. */
   totalSeconds: number;
-  /** Distinct history rows counted (movies + episodes). */
+  /** Distinct movies and shows; the episodes of a show count once. */
   titles: number;
   /** How many are marked completed. */
   completed: number;
-  /** completed / titles, 0 when there's no history. */
+  /** Completed share of the opened movies and episodes, 0 without history. */
   completionRate: number;
   /** Consecutive local days ending today (or yesterday) with a watch. */
   streakDays: number;
@@ -126,13 +126,12 @@ export function computeWatchStats(
     const key = parsedLocalDayKey(r.lastWatched);
     if (key != null) dayKeys.add(key);
   }
-  const titles = records.length;
   const { streakDays, streakOngoing } = currentStreak(dayKeys, now);
   return {
     totalSeconds,
-    titles,
+    titles: new Set(records.map((r) => r.mediaId)).size,
     completed,
-    completionRate: titles > 0 ? completed / titles : 0,
+    completionRate: records.length > 0 ? completed / records.length : 0,
     streakDays,
     streakOngoing,
     activeDays: dayKeys.size,

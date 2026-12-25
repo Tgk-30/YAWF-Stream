@@ -15,6 +15,7 @@ import type {
   AppearanceRadius,
   AppearanceTextSize,
 } from "../../data/settings";
+import { defaultSettings } from "../../data/settings";
 import { Icon } from "../../components/Icon";
 import { InfoTip } from "../../components/InfoTip";
 import { SUBTITLE_COLORS } from "../../components/player/CaptionsMenu";
@@ -210,7 +211,10 @@ function NavCustomizer({
   const groups = NAV_RAIL_GROUPS.filter((group) =>
     ordered.some((item) => item.group === group),
   );
-  const isCustomized = order.length > 0 || hidden.length > 0;
+  // Reset goes back to how a new profile starts, which hides the Assistant.
+  const startHidden = defaultSettings().appearanceNavHidden;
+  const isCustomized = order.length > 0 || hidden.length !== startHidden.length ||
+    startHidden.some((id) => !hiddenSet.has(id));
 
   function move(id: ScreenId, dir: -1 | 1) {
     const flat = ordered.map((item) => item.id);
@@ -249,7 +253,7 @@ function NavCustomizer({
           type="button"
           className="settings-navcustom-reset"
           disabled={!isCustomized}
-          onClick={() => onChange({ order: [], hidden: [] })}
+          onClick={() => onChange({ order: [], hidden: startHidden })}
         >
           Reset
         </button>
