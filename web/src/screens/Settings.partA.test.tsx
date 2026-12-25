@@ -25,6 +25,7 @@ import { LOST_SETTINGS_SAVED_EVENT, PROFILE_CHANGED_EVENT } from "../lib/serverF
 let mockSettings: AppSettings = defaultSettings();
 let mockSimpleMode = false;
 let mockSettingsUnstored = false;
+let mockActiveProfile: { id: string } | null = null;
 let mockPendingSettingsSection: SettingsSection | null = null;
 const updateSettings = vi.fn();
 const clearPendingSettingsSection = vi.fn(() => {
@@ -58,6 +59,7 @@ vi.mock("../store/AppStore", () => ({
     settings: mockSettings,
     updateSettings,
     settingsUnstored: mockSettingsUnstored,
+    activeProfile: mockActiveProfile,
     simpleMode: mockSimpleMode,
     pendingSettingsSection: mockPendingSettingsSection,
     clearPendingSettingsSection,
@@ -266,6 +268,7 @@ function installOrientationFrame({
 beforeEach(() => {
   keepUnsavedSettings(null);
   mockSettingsUnstored = false;
+  mockActiveProfile = null;
   mockSettings = defaultSettings();
   mockSimpleMode = false;
   mockPendingSettingsSection = null;
@@ -379,6 +382,33 @@ describe("Settings shell", () => {
     show("local:a");
     expect(marked()).toBe(true);
     expect(unsavedSettingsOf("local:a")?.draft.userName).toBe("local:a");
+  });
+
+  it("keeps what was typed when the profile is switched with Settings open", async () => {
+    const user = userEvent.setup();
+    mockActiveProfile = { id: "ada" };
+    const { rerender } = renderAt("keys", { userName: "Ada" });
+    const [adas, bens] = [mockSettings, { ...mockSettings, userName: "Ben" }];
+    // The store puts the new settings in place first, and names the profile after.
+    const switchTo = (id: string, settings: AppSettings) => {
+      mockSettings = settings;
+      rerender(<Settings />);
+      mockActiveProfile = { id };
+      rerender(<Settings />);
+    };
+    const key = () => screen.getByLabelText("v3 API key");
+    await user.type(key(), "adas-key");
+    switchTo("ben", bens);
+    expect(key()).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    await user.type(key(), "bens-key");
+    switchTo("ada", adas);
+    expect(key()).toHaveValue("adas-key");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(updateSettings).toHaveBeenLastCalledWith({ ...adas, tmdbKey: "adas-key" });
+    switchTo("ben", bens);
+    expect(key()).toHaveValue("bens-key");
+    await user.click(screen.getByRole("button", { name: "Discard" }));
   });
 
   it("goes back to the changed field after saving with the keyboard", async () => {
@@ -1712,6 +1742,15 @@ describe("Settings · Appearance", () => {
     await user.click(screen.getByRole("button", { name: "Save again" }));
     expect(updateSettings).toHaveBeenCalledWith(mockSettings);
     expect(await screen.findByRole("button", { name: "Saved" })).toBeInTheDocument();
+  });
+
+  it("offers to save again when a save fails after Settings was reopened", () => {
+    const { rerender } = renderAt("appearance");
+    expect(screen.getByRole("button", { name: "Up to date" })).toBeInTheDocument();
+    mockSettingsUnstored = true;
+    rerender(<Settings />);
+    expect(screen.getByRole("button", { name: "Save again" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Up to date" })).toBeNull();
   });
 
   it("says Saved when the store stored the lost change by itself", async () => {

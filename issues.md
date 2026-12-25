@@ -5001,7 +5001,8 @@ says otherwise.
   the tablet was back, it sent minute 20: no longer watched, and back in Continue Watching.
   "Mark watched" on the same tablet was undone the same way.
 - **Fix:** a place carries the time it was reached. Before a late one is sent, the app asks for
-  the stored one and lets the newer win.
+  the stored one and lets the newer win. The late one is also dropped when the title was marked
+  watched by hand, which keeps the old time, or was taken out of the history meanwhile.
 
 ## 423. The desktop player could take the real end of a film for a broken connection (fixed)
 
@@ -5070,14 +5071,16 @@ says otherwise.
 - **Where:** `web/src/screens/settings/unsavedSettings.ts`.
 - **What happened:** the app kept one set of unsaved changes for everybody. The other profile saw
   the mark at Settings, and opening Settings there threw the changes away.
-- **Fix:** each profile keeps its own, and the mark shows only for the profile it belongs to.
+- **Fix:** each profile keeps its own, and the mark shows only for the profile it belongs to. That
+  also holds when the profile is switched while Settings is open.
 
 ## 432. After a failed save, reopening Settings said "Up to date" (fixed)
 
 - **Where:** `web/src/screens/Settings.tsx`, `web/src/store/AppStore.tsx`.
 - **What happened:** "Could not save" was remembered only as long as Settings stayed open. Opened
   again, there was no way to save, and the change was lost at the next start.
-- **Fix:** Settings asks whether the last save arrived, and offers "Save again".
+- **Fix:** Settings asks whether the last save arrived, and offers "Save again". It also notices a
+  slow save that fails after Settings was opened again.
 
 ## 433. Search was empty when only the films or only the series did not load (fixed)
 
@@ -5095,7 +5098,7 @@ says otherwise.
 - **Where:** `web/src/components/PhoneRemote.tsx`.
 - **What happened:** the phone asks the TV every second how it is, and the answer replaced the
   message.
-- **Fix:** it stays until the next press.
+- **Fix:** it stays until the next press, or until the phone is disconnected.
 
 ## 436. Settings and the first setup treated a home address differently (fixed)
 

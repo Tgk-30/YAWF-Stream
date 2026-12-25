@@ -137,6 +137,35 @@ describe("ProgressWriteQueue", () => {
     expect(stored).toEqual(["untouched", "older-elsewhere", "show"]);
   });
 
+  it("does not undo a mark, or bring back a title that was taken out", async () => {
+    const queue = new ProgressWriteQueue();
+    let away = false;
+    const stored: string[] = [];
+    const rows: Record<string, object | null> = {};
+    const store = {
+      recordHistory: async (entry: { mediaId: string }) => {
+        if (away) throw new Error("The server could not be reached.");
+        stored.push(entry.mediaId);
+      },
+      getResume: async (id: string) => rows[id] ?? null,
+    };
+    const report = (id: string) =>
+      queue.recordResume(store as never, 1, true, { id } as never, 1200, 6000);
+    report("taken-out"); await queue.flush();
+    away = true;
+    for (const id of ["marked-watched", "taken-out", "seen-again", "first-time"]) report(id);
+    await queue.flush();
+    // "Mark watched" keeps the time and the place of the row it marks.
+    const before = new Date(Date.now() - 60_000).toISOString();
+    rows["marked-watched"] = { lastWatched: before, completed: true, progressSeconds: 900, durationSeconds: 6000 };
+    rows["seen-again"] = { lastWatched: before, completed: true, progressSeconds: 5900, durationSeconds: 6000 };
+    away = false;
+    window.dispatchEvent(new Event(SERVER_RETURNED_EVENT));
+    await vi.waitFor(() => expect(stored).toHaveLength(3));
+    await queue.flush();
+    expect(stored).toEqual(["taken-out", "seen-again", "first-time"]);
+  });
+
   it("lets a later place win over one that was not stored", async () => {
     const queue = new ProgressWriteQueue();
     let away = true;

@@ -69,6 +69,7 @@ export function PhoneRemote() {
   const forgetTV = useCallback((message: string) => {
     setRemote(null);
     setState(null);
+    setNotSent(false);
     saveSession(null);
     // The old code has been used, so don't leave it to be tried again.
     setCode("");

@@ -347,6 +347,9 @@ describe("Server settings profile refresh", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Data Saver" }));
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+    // The store shows a change at once, stored or not.
+    mockSettings = updateSettings.mock.calls[0]![0] as AppSettings;
+    view.rerender(<Settings />);
 
     mockSettings = childSettings;
     view.rerender(<Settings />);

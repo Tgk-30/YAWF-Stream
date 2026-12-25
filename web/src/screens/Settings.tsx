@@ -899,11 +899,18 @@ export function Settings() {
   // of the first paint after a Server Mode session switch.
   const draftProfileId = useRef(settingsProfileId);
   const draftProfileGeneration = useRef(0);
+  const draftBase = useRef(settings);
+  /** What would be lost if this screen, or this profile, were left now. */
+  const leaving = useRef<UnsavedSettings | null>(null);
   useLayoutEffect(() => {
     if (draftProfileId.current === settingsProfileId) return;
     draftProfileId.current = settingsProfileId;
     draftProfileGeneration.current += 1;
-    setDraft(settings);
+    if (leaving.current != null) keepUnsavedSettings(leaving.current);
+    const kept = unsavedSettingsOf(settingsProfileId);
+    forgetUnsavedSettings(settingsProfileId);
+    draftBase.current = settings;
+    setDraft(kept == null ? settings : rebaseDraft(kept.draft, kept.base, settings));
     setSaved(false);
     setSaveFailed(false);
     setSaveError(null);
@@ -914,7 +921,6 @@ export function Settings() {
   // styles. The draft has to follow them in every field that was not edited
   // here. Otherwise Settings offers "Save changes" for a change that is already
   // stored, and pressing it writes the old value back.
-  const draftBase = useRef(settings);
   useLayoutEffect(() => {
     const base = draftBase.current;
     if (base === settings) return;
@@ -931,6 +937,11 @@ export function Settings() {
       mounted = false;
     };
   }, []);
+
+  // A slow save can fail after Settings was left and opened again.
+  useEffect(() => {
+    if (settingsUnstored) setSaveFailed(true);
+  }, [settingsUnstored]);
 
   // The store saves a lost change by itself once the server is back.
   useEffect(() => {
@@ -1076,7 +1087,6 @@ export function Settings() {
     if (canSave) keepClearOfSaveBar(document.activeElement);
   }, [canSave, keepClearOfSaveBar]);
   // Leaving Settings used to throw away what was not saved, without a word.
-  const leaving = useRef<UnsavedSettings | null>(null);
   const changedOn = useRef({ draft, tab: unsavedSettingsOf(settingsProfileId)?.tab ?? tab });
   useLayoutEffect(() => {
     if (changedOn.current.draft !== draft) changedOn.current = { draft, tab };

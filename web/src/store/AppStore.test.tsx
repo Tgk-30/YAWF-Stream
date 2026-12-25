@@ -21,7 +21,7 @@ import {
 import { render, renderHook, act, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { MediaPreview } from "../models/media";
-import { LOST_SETTINGS_SAVED_EVENT, SERVER_RETURNED_EVENT } from "../lib/serverFetch";
+import { LOST_SETTINGS_SAVED_EVENT, PROFILE_CHANGED_EVENT, SERVER_RETURNED_EVENT } from "../lib/serverFetch";
 import type { AppServices, AppSettings } from "../data/settings";
 import type { CachedResolutionRecord } from "../storage/models";
 import { createProgressWriteQueue } from "./progressWriteQueue";
@@ -561,6 +561,10 @@ describe("Local profile switching", () => {
     const { result } = await renderStore();
     expect(swapLocalProfileStore).not.toHaveBeenCalled(); // booted on default
     getActiveProfileId.mockResolvedValue("abc");
+    // The mark for unsaved settings follows this.
+    const shown: string[] = [];
+    const onShown = (event: Event) => shown.push((event as CustomEvent<string>).detail);
+    window.addEventListener(PROFILE_CHANGED_EVENT, onShown);
 
     let res: { ok: boolean; reason?: string } | undefined;
     await act(async () => {
@@ -572,6 +576,8 @@ describe("Local profile switching", () => {
     expect(setActiveProfileId).toHaveBeenCalledWith("abc");
     expect(updateProfileRecord).toHaveBeenCalledWith("abc", expect.objectContaining({ lastUsedAt: expect.any(Number) }));
     expect(result.current.activeProfile?.id).toBe("abc");
+    expect(shown).toEqual(["local:abc"]);
+    window.removeEventListener(PROFILE_CHANGED_EVENT, onShown);
     registryProfiles.pop();
   });
 

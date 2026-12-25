@@ -1,5 +1,5 @@
 import type { MediaPreview } from "../models/media";
-import type { PlaybackPrefs } from "../storage/models";
+import { hasResumePoint, type PlaybackPrefs, type WatchHistoryRecord } from "../storage/models";
 import type { WatchHistoryUpsert } from "../storage/types";
 import { SERVER_RETURNED_EVENT } from "../lib/serverFetch";
 
@@ -12,8 +12,13 @@ export interface ProgressWriteJob {
   snapshot?: unknown;
   mergeSnapshot?: (previous: unknown, next: unknown) => unknown;
   write: (signal: AbortSignal, snapshot?: unknown) => Promise<unknown>;
-  /** Whether something newer is stored by now. Asked before a late send only. */
-  superseded?: (signal: AbortSignal, snapshot?: unknown) => Promise<boolean>;
+  /** Whether what is stored by now counts more. Asked before a late send only.
+   * `storedBefore`: a place of this title was stored earlier on. */
+  superseded?: (
+    signal: AbortSignal,
+    snapshot: unknown,
+    storedBefore: boolean,
+  ) => Promise<boolean>;
   late?: boolean;
 }
 
@@ -63,6 +68,8 @@ export class ProgressWriteQueue {
   /** The newest place per title that could not be stored. Sent once more when
    * the server is back, so a film closed while it was away opens where it was. */
   private readonly unsaved = new Map<string, ProgressWriteJob>();
+  /** The titles a place was stored of. */
+  private readonly stored = new Map<string, true>();
   private active: { job: ProgressWriteJob; controller: AbortController } | null = null;
   private draining: Promise<void> | null = null;
 
@@ -72,7 +79,7 @@ export class ProgressWriteQueue {
   recordResume(
     store: {
       recordHistory(entry: WatchHistoryUpsert, signal?: AbortSignal): Promise<unknown>;
-      getResume?(mediaId: string, episodeId?: string | null): Promise<{ lastWatched: string } | null>;
+      getResume?(mediaId: string, episodeId?: string | null): Promise<WatchHistoryRecord | null>;
     },
     generation: number,
     remote: boolean,
@@ -140,10 +147,15 @@ export class ProgressWriteQueue {
             store.recordHistory(snapshot as typeof entry, writeSignal),
           )
         : store.recordHistory(snapshot as typeof entry),
-      superseded: (signal, snapshot) => withProgressWriteTimeout(signal, async () => {
-        const { mediaId, episodeId: episode, lastWatched } = snapshot as typeof entry;
-        const stored = await store.getResume?.(mediaId, episode);
-        return stored != null && Date.parse(stored.lastWatched) > Date.parse(lastWatched);
+      superseded: (signal, snapshot, storedBefore) => withProgressWriteTimeout(signal, async () => {
+        const late = snapshot as typeof entry;
+        const stored = await store.getResume?.(late.mediaId, late.episodeId);
+        if (stored === undefined) return false;
+        // It was there and is gone: someone took the title out of the history.
+        if (stored === null) return storedBefore;
+        if (Date.parse(stored.lastWatched) > Date.parse(late.lastWatched)) return true;
+        // "Mark watched" keeps the time and the place, so only the flag tells.
+        return stored.completed && !late.completed && hasResumePoint(stored);
       }),
     });
   }
@@ -167,7 +179,7 @@ export class ProgressWriteQueue {
     this.kick();
   }
 
-  private trim(jobs: Map<string, ProgressWriteJob>): void {
+  private trim(jobs: Map<string, unknown>): void {
     while (jobs.size > MAX_PENDING_PROGRESS_WRITES) {
       const oldest = jobs.keys().next().value as string | undefined;
       if (oldest == null) break;
@@ -272,8 +284,14 @@ export class ProgressWriteQueue {
       const controller = new AbortController();
       this.active = { job, controller };
       try {
-        if (job.late && await job.superseded?.(controller.signal, job.snapshot)) continue;
+        if (
+          job.late &&
+          await job.superseded?.(controller.signal, job.snapshot, this.stored.has(key))
+        ) continue;
         await job.write(controller.signal, job.snapshot);
+        this.stored.delete(key);
+        this.stored.set(key, true);
+        this.trim(this.stored);
       } catch {
         // Best-effort: later snapshots continue through the queue, and the
         // newest one of a title waits for the server unless it was cancelled.
