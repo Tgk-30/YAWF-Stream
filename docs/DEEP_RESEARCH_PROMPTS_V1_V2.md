@@ -1,6 +1,6 @@
 # YAWF Stream Deep Research Prompts for v1 and v2
 
-Prepared 2026-07-21 for the current DebridStreamer/YAWF Stream project.
+Prepared 2026-07-21 for the YAWF Stream project.
 
 This pack is designed to produce evidence that can be compared and synthesized, not a pile of generic feature ideas. Run the prompts in waves. Save each report with the suggested file name, then return the reports together with the source links or citation appendix.
 
@@ -17,12 +17,12 @@ This pack is designed to produce evidence that can be compared and synthesized, 
 ## Shared product context to paste before every prompt
 
 ```text
-Product: YAWF Stream, whose public repository is currently named DebridStreamer.
+Product: YAWF Stream (public repository: Tgk-30/YAWF-Stream).
 
 Public sources:
 - Product site: https://tgk30.com/debridstreamer/
-- Public repository: https://github.com/Tgk-30/DebridStreamer
-- Latest releases: https://github.com/Tgk-30/DebridStreamer/releases/latest
+- Public repository: https://github.com/Tgk-30/YAWF-Stream
+- Latest releases: https://github.com/Tgk-30/YAWF-Stream/releases/latest
 
 Current product direction:
 - Free, MIT-licensed, open-source streaming software built around user-supplied debrid accounts and user-controlled data.
@@ -121,7 +121,7 @@ Evaluate YAWF Stream's current positioning and brand promises against user langu
 Suggested file: `06-brand-architecture-and-naming.md`
 
 ```text
-Research the brand architecture problem created by the public repository name DebridStreamer, the product name YAWF Stream, the YAWF Group parent reference, different tag and installer naming, and the current mix of blue/violet app visuals and teal website visuals. Check name clarity, searchability, pronunciation, distinctiveness, confusion risk, domain/social availability, open-source discoverability, and obvious trademark conflicts using current sources. Audit how consistently the name, icon, tagline, tone, colors, screenshots, package names, updater copy, and documentation appear across user touchpoints. Recommend a low-risk v1 brand architecture and migration plan, plus optional v2 brand expansion. Do not give legal conclusions; identify where counsel or formal trademark search is needed.
+Research the brand architecture problem created by the legacy name that still appears in technical identifiers (bundle IDs, install paths, package names), the product name YAWF Stream, the YAWF Group parent reference, different tag and installer naming, and the current mix of blue/violet app visuals and teal website visuals. Check name clarity, searchability, pronunciation, distinctiveness, confusion risk, domain/social availability, open-source discoverability, and obvious trademark conflicts using current sources. Audit how consistently the name, icon, tagline, tone, colors, screenshots, package names, updater copy, and documentation appear across user touchpoints. Recommend a low-risk v1 brand architecture and migration plan, plus optional v2 brand expansion. Do not give legal conclusions; identify where counsel or formal trademark search is needed.
 ```
 
 ### 07. v1 product promise and scope discipline
@@ -145,7 +145,7 @@ Audit the current public YAWF Stream site as a conversion journey from first vis
 Suggested file: `09-discoverability-and-seo.md`
 
 ```text
-Research how potential users would discover a product like YAWF Stream without already knowing its name. Build an intent map for queries around debrid streaming clients, desktop players, self-hosted household streaming, Real-Debrid/TorBox/Premiumize apps, private media discovery, PWA streaming, and relevant problem-led searches. Review current search results, competing pages, GitHub discoverability, metadata, structured data, documentation, release pages, backlink opportunities, and content gaps. Flag terms that carry legal, reputational, or platform-policy risk. Recommend a v1 technical SEO and content plan, a measurement plan, and a v2 authority-building strategy. Include exact page concepts, search intent, proof required, and expected time horizon without inventing traffic forecasts.
+Research how potential users would discover a product like YAWF Stream without already knowing its name. Build an intent map for queries around debrid-provider streaming clients, desktop players, self-hosted household streaming, Real-Debrid/TorBox/Premiumize apps, private media discovery, PWA streaming, and relevant problem-led searches. Review current search results, competing pages, GitHub discoverability, metadata, structured data, documentation, release pages, backlink opportunities, and content gaps. Flag terms that carry legal, reputational, or platform-policy risk. Recommend a v1 technical SEO and content plan, a measurement plan, and a v2 authority-building strategy. Include exact page concepts, search intent, proof required, and expected time horizon without inventing traffic forecasts.
 ```
 
 ### 10. Acquisition and distribution strategy for a small open-source app

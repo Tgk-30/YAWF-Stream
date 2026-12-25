@@ -1138,7 +1138,7 @@ check(
 check(
   "Desktop server smoke follows the branded app name",
   /tauriConfig\.productName/.test(desktopServerSmoke) &&
-    !/macos",\s*"DebridStreamer\.app"/.test(desktopServerSmoke),
+    !/macos",\s*"[^"]+\.app"/.test(desktopServerSmoke),
   "scripts/smoke_tauri_server_bundle.mjs must resolve the macOS app from tauri.conf.json productName",
 );
 check(

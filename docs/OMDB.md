@@ -1,6 +1,6 @@
 # OMDb ratings
 
-DebridStreamer can enrich a title's Detail page with **IMDb / Rotten Tomatoes /
+YAWF Stream can enrich a title's Detail page with **IMDb / Rotten Tomatoes /
 Metacritic** ratings from [OMDb](https://www.omdbapi.com/). OMDb requires an API
 key. There are three ways to supply one, for three different distribution
 situations.

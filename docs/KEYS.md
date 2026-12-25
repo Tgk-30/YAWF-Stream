@@ -1,6 +1,6 @@
 # Keys, builds & the three access tiers
 
-DebridStreamer is distributed in three flavors for three audiences. This doc
+YAWF Stream is distributed in three flavors for three audiences. This doc
 explains how API keys (OMDb / TMDB / Real-Debrid / AllDebrid / Premiumize /
 TorBox / …) are handled in each, the build commands, and - bluntly - what is and
 isn't actually protectable.
@@ -73,7 +73,7 @@ node scripts/embed_secrets.mjs        # → server/embedded-secrets.json (gitign
 If a friend's key must be impossible to extract, **don't ship the key** - ship a
 **revocable token** and have their server forward to a broker *you* run:
 
-- **You run the broker** (any DebridStreamer server) with the real key + a list
+- **You run the broker** (any YAWF Stream server) with the real key + a list
   of accepted tokens:
   ```
   DS_SERVER_OMDB_API_KEY=your_real_key
