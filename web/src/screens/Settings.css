@@ -425,7 +425,7 @@
 
 .settings-key-provider-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-md);
 }
 
@@ -441,6 +441,7 @@
 .settings-model-row select {
   flex: 1 1 auto;
   min-width: 0;
+  text-overflow: ellipsis;
 }
 .settings-model-refresh {
   flex: 0 0 auto;
@@ -1130,9 +1131,23 @@
   flex: 1 1 190px;
   min-width: min(100%, 170px);
 }
-/* A tag, not a button: don't stretch it where the heading stacks on phones. */
-.settings-sources-head > span.chip {
+/* A label, not a button: no edge, no reaction to the mouse, never stretched. */
+.settings-screen span.chip {
   align-self: flex-start;
+  flex: 0 0 auto;
+  min-height: 0;
+  /* Centred beside a line of text, and at the start where the row stacks. */
+  margin-block: auto;
+  padding: calc(3px * var(--density-scale)) calc(10px * var(--density-scale));
+  border-color: transparent;
+  background: rgba(var(--accent-rgb), 0.09);
+  color: var(--text-secondary);
+  backdrop-filter: none;
+  cursor: default;
+}
+.settings-screen span.chip.is-active {
+  background: rgba(var(--success-rgb), 0.14);
+  color: var(--success);
 }
 .settings-number {
   display: flex;
@@ -1721,6 +1736,7 @@
 .settings-profile-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: calc(6px * var(--density-scale));
   font-size: 0.75rem;
@@ -2200,10 +2216,6 @@
     text-align: left;
   }
 
-  .settings-key-provider-grid {
-    grid-template-columns: 1fr;
-  }
-
   .settings-secret input {
     padding-right: calc(82px * var(--density-scale));
   }
@@ -2234,6 +2246,11 @@
   .settings-usage-row {
     flex-direction: column;
     gap: calc(2px * var(--density-scale));
+  }
+
+  /* Under its title here, so it starts where the title starts. */
+  .settings-usage-row > .settings-profile-meta {
+    justify-content: flex-start;
   }
 
   .settings-toggle-row input[type="checkbox"],
@@ -2958,6 +2975,19 @@
 .settings-navcustom-toggle:disabled {
   opacity: 0.3;
   cursor: default;
+}
+/* The buttons stay small, but a finger may land anywhere in the row's height. */
+.settings-navcustom-reset,
+.settings-navcustom-move,
+.settings-navcustom-toggle {
+  position: relative;
+}
+.settings-navcustom-reset::after,
+.settings-navcustom-move::after,
+.settings-navcustom-toggle::after {
+  content: "";
+  position: absolute;
+  inset: calc(-8px * var(--density-scale)) -2px;
 }
 .settings-navcustom-toggle[aria-pressed="true"] {
   color: var(--accent);
