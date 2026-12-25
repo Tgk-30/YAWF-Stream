@@ -28,6 +28,17 @@ function ScrollableDialog({ open, empty = false }: { open: boolean; empty?: bool
   );
 }
 
+function LongLivedDialog({ open }: { open: boolean | "paused" }) {
+  const ref = useModalA11y<HTMLDivElement>(() => {}, open);
+  return (
+    <>
+      <button type="button">Episode 1</button>
+      <button type="button">Episode 5</button>
+      {open !== false && <div ref={ref} role="dialog" aria-label="Sources" tabIndex={-1} />}
+    </>
+  );
+}
+
 // jsdom keeps real focus state but does not scroll ancestors when focus changes.
 // Model that default browser side effect only for the target under test.
 function modelAncestorFocusScroll(
@@ -207,7 +218,7 @@ describe("useModalA11y", () => {
 
   it("resumes on the control that opened a covering layer, not the container", () => {
     function Paused({ active }: { active: boolean }) {
-      const ref = useModalA11y<HTMLDivElement>(() => {}, active);
+      const ref = useModalA11y<HTMLDivElement>(() => {}, active || "paused");
       return (
         <div ref={ref} role="dialog" aria-label="Title page" tabIndex={-1}>
           <button type="button">Resume</button>
@@ -227,7 +238,7 @@ describe("useModalA11y", () => {
 
   it("resumes on that control even if the covering layer blurred it first", () => {
     function Paused({ active }: { active: boolean }) {
-      const ref = useModalA11y<HTMLDivElement>(() => {}, active);
+      const ref = useModalA11y<HTMLDivElement>(() => {}, active || "paused");
       return (
         <div ref={ref} role="dialog" aria-label="Title page" tabIndex={-1}>
           <button type="button">Resume</button>
@@ -257,7 +268,7 @@ describe("useModalA11y", () => {
       );
     }
     function Inner({ active }: { active: boolean }) {
-      const ref = useModalA11y<HTMLDivElement>(() => {}, active);
+      const ref = useModalA11y<HTMLDivElement>(() => {}, active || "paused");
       return (
         <div ref={ref} role="dialog" aria-label="Title page" tabIndex={-1}>
           <button type="button">1080p stream</button>
@@ -281,7 +292,7 @@ describe("useModalA11y", () => {
 
   it("still focuses the container on the first activation", () => {
     function Late({ active }: { active: boolean }) {
-      const ref = useModalA11y<HTMLDivElement>(() => {}, active);
+      const ref = useModalA11y<HTMLDivElement>(() => {}, active || "paused");
       return (
         <div ref={ref} role="dialog" aria-label="Late" tabIndex={-1}>
           <button type="button">Inside</button>
@@ -308,5 +319,24 @@ describe("useModalA11y", () => {
     unmount();
     expect(trigger).toHaveFocus(); // restored
     trigger.remove();
+  });
+
+  it("returns to the control that opened it this time, not the first time", () => {
+    const { rerender } = render(<LongLivedDialog open={false} />);
+    const first = screen.getByRole("button", { name: "Episode 1" });
+    const fifth = screen.getByRole("button", { name: "Episode 5" });
+    first.focus();
+    rerender(<LongLivedDialog open />);
+    rerender(<LongLivedDialog open={false} />);
+    expect(first).toHaveFocus();
+
+    fifth.focus();
+    rerender(<LongLivedDialog open />);
+    // The player opens over it and closes again.
+    rerender(<LongLivedDialog open="paused" />);
+    first.focus();
+    rerender(<LongLivedDialog open />);
+    rerender(<LongLivedDialog open={false} />);
+    expect(fifth).toHaveFocus();
   });
 });

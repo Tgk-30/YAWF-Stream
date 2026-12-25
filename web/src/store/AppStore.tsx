@@ -59,7 +59,7 @@ import { getStore, swapLocalProfileStore } from "../storage";
 import { RemoteStore } from "../storage/RemoteStore";
 import type { ProgressWriteQueue } from "./progressWriteQueue";
 import { AutoResolveScheduler } from "../lib/autoResolve";
-import { LOST_SETTINGS_SAVED_EVENT, SERVER_RETURNED_EVENT } from "../lib/serverFetch";
+import { LOST_SETTINGS_SAVED_EVENT, PROFILE_CHANGED_EVENT, SERVER_RETURNED_EVENT } from "../lib/serverFetch";
 import { isServerMode } from "../lib/serverMode";
 import { isTVMode } from "../lib/tvMode";
 import { onBackDismissOpened, topBackDismiss } from "../components/backDismiss";
@@ -293,6 +293,8 @@ export interface AppStore {
    *  the durable write fails, so a caller that reports success can avoid
    *  claiming a save that did not happen. Never rejects - safe to ignore. */
   updateSettings: (next: AppSettings) => Promise<SaveResult>;
+  /** The settings on screen are not the stored ones: the last save failed. */
+  settingsUnstored: boolean;
   /** Effective Simple/Advanced experience: Server Mode reads the profile
    * session; Local Mode reads AppSettings. Drives progressive disclosure. */
   simpleMode: boolean;
@@ -1529,6 +1531,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   // save must compare with what the store last had, not with the screen, or it
   // skips exactly the changes that were lost and still reports success.
   const unsavedBaseRef = useRef<{ generation: number; settings: AppSettings } | null>(null);
+  const [unstoredGeneration, setUnstoredGeneration] = useState<number | null>(null);
 
   const updateSettings = useCallback((next: AppSettings): Promise<SaveResult> => {
     // Optimistically update in-memory (and rebuild services only when their
@@ -1552,6 +1555,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       () => {
         if (startedFrom != null && unsavedBaseRef.current === startedFrom) {
           unsavedBaseRef.current = null;
+          setUnstoredGeneration(null);
         }
         return { ok: true as const };
       },
@@ -1561,6 +1565,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             generation,
             settings: unsavedBase()?.settings ?? previous,
           };
+          setUnstoredGeneration(generation);
         }
         // eslint-disable-next-line no-console
         console.error("Failed to persist settings:", err);
@@ -1818,6 +1823,15 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     ? (serverSession?.simpleMode ?? false)
     : settings.simpleMode;
 
+  const settingsUnstored =
+    unstoredGeneration != null && unstoredGeneration === profileReadGenerationRef.current;
+  const shownProfile = isServerMode()
+    ? `server:${serverSession?.profileId ?? "none"}`
+    : `local:${activeProfile?.id ?? "none"}`;
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(PROFILE_CHANGED_EVENT, { detail: shownProfile }));
+  }, [shownProfile]);
+
   const currentActions: AppActions = {
     getServices: () => servicesRef.current,
     navigate,
@@ -1914,6 +1928,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       services,
       settings,
       updateSettings,
+      settingsUnstored,
       simpleMode,
       hydrated,
       calendar,
@@ -1972,6 +1987,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       services,
       settings,
       updateSettings,
+      settingsUnstored,
       simpleMode,
       hydrated,
       calendar,

@@ -962,6 +962,21 @@ check(
   "ServerSetupWizard.tsx must render provider and invite preset selectors.",
 );
 
+const layerOf = (css, selector) => {
+  const rule = css.match(new RegExp(`(?:^|[}\\s])${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`));
+  return Number(rule?.[1].match(/z-index:\s*(\d+)/)?.[1] ?? NaN);
+};
+check(
+  "questions open above the pages that ask them",
+  layerOf(read("web/src/components/Confirm.css"), ".confirm-backdrop") >
+    Math.max(
+      layerOf(detailCss, ".episode-streams"),
+      layerOf(read("web/src/components/ProfilePicker.css"), ".profile-picker"),
+      layerOf(read("web/src/components/CommandPalette.css"), ".cmdk-scrim"),
+    ),
+  "Confirm.css must stay above the Sources page, the profile picker and the command palette, or their questions open unseen.",
+);
+
 check(
   "CI runs app responsive contract",
   /check_app_responsive_contract\.mjs/.test(ciWorkflow),

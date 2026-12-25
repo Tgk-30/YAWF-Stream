@@ -14,6 +14,7 @@ import {
 } from "../lib/firstRun";
 import { followServerURL, saveServerURL } from "../lib/serverMode";
 import { isDesktopTauri } from "../lib/tauri";
+import { isHomeHost } from "../lib/homeHost";
 import { DebridServiceType } from "../services/debrid/models";
 import { AIProviderKind } from "../services/ai/models";
 import type { AppSettings, DebridTokenEntry } from "../data/settings";
@@ -81,11 +82,6 @@ const PERSONAS: Persona[] = [
 /** How long to wait for a typed server address to open. */
 const SERVER_OPEN_TIMEOUT_MS = 8_000;
 
-/** A name or address that only works at home. Nobody can get a certificate for
- * one, so a server there answers on plain HTTP. */
-const HOME_HOST =
-  /^(?:localhost|[^.:[\]]+|.+\.(?:local|lan|home|internal|home\.arpa)|(?:(?:127|10)\.\d+|192\.168|169\.254|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d+\.\d+|\[(?:::1|f[cd][\da-f:]+|fe80:[\da-f:]+)\])$/i;
-
 /** Validate a web destination. A bare address gets HTTPS, or HTTP at home. */
 function normalizeServerDestination(raw: string): string | null {
   const value = raw.trim();
@@ -106,7 +102,7 @@ function normalizeServerDestination(raw: string): string | null {
 
   let destination = /^https?:\/\//i.test(value) ? value : `https://${value}`;
   try {
-    if (destination !== value && HOME_HOST.test(new URL(destination).hostname)) {
+    if (destination !== value && isHomeHost(new URL(destination).hostname)) {
       destination = `http://${value}`;
     }
     const parsed = new URL(destination);

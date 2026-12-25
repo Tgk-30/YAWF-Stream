@@ -106,6 +106,7 @@ import { hashPassword } from "../lib/passwordHash";
 import type { StoredIndexerType } from "../storage/models";
 import { StickyNotice } from "./settings/StickyNotice";
 import {
+  forgetUnsavedSettings,
   keepUnsavedSettings,
   unsavedSettingsOf,
   type UnsavedSettings,
@@ -120,6 +121,7 @@ import {
 } from "../data/profileAvatars";
 import { InfoTip } from "../components/InfoTip";
 import { copyText } from "../lib/copyText";
+import { isHomeHost } from "../lib/homeHost";
 import { useConfirm } from "../components/useConfirm";
 import { SAVED_AS, useSaveFile } from "../components/useSaveFile";
 import { AdvancedOnly } from "../components/AdvancedOnly";
@@ -443,17 +445,7 @@ function inferServerURL(value: string): string {
   if (trimmed.length === 0) throw new Error("Enter a server URL.");
   if (/^https?:\/\//i.test(trimmed)) return new URL(trimmed).toString().replace(/\/+$/, "");
 
-  const host = trimmed.split("/", 1)[0] ?? trimmed;
-  const local =
-    host === "localhost" ||
-    host.startsWith("localhost:") ||
-    host.startsWith("127.") ||
-    host.startsWith("10.") ||
-    host.startsWith("192.168.") ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-    host.endsWith(".local") ||
-    host.includes(".local:");
-  const scheme = local ? "http" : "https";
+  const scheme = isHomeHost(new URL(`https://${trimmed}`).hostname) ? "http" : "https";
   return new URL(`${scheme}://${trimmed}`).toString().replace(/\/+$/, "");
 }
 
@@ -612,6 +604,7 @@ export function Settings() {
     settings,
     services,
     updateSettings,
+    settingsUnstored,
     simpleMode,
     activeProfile,
     profiles,
@@ -661,8 +654,8 @@ export function Settings() {
   });
   const [saved, setSaved] = useState(false);
   /** The last save did not reach the store, so saving again has to stay possible
-   * although the draft and the screen agree. */
-  const [saveFailed, setSaveFailed] = useState(false);
+   * although the draft and the screen agree, also after leaving Settings. */
+  const [saveFailed, setSaveFailed] = useState(settingsUnstored === true);
   const appearanceSave = useRef(0);
   const [providerStatusRevision, setProviderStatusRevision] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -1092,8 +1085,10 @@ export function Settings() {
       : null;
   });
   useEffect(() => {
-    keepUnsavedSettings(null);
-    return () => keepUnsavedSettings(leaving.current);
+    forgetUnsavedSettings(settingsProfileId);
+    return () => {
+      if (leaving.current != null) keepUnsavedSettings(leaving.current);
+    };
   }, []);
   // The header keeps its place and only says how things are. The buttons are in
   // the bar below, which stays in sight.

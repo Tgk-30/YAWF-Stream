@@ -63,6 +63,8 @@ export function PhoneRemote() {
   );
   const [status, setStatus] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
+  // Apart from the status, which the next poll a second later writes over.
+  const [notSent, setNotSent] = useState(false);
 
   const forgetTV = useCallback((message: string) => {
     setRemote(null);
@@ -135,6 +137,7 @@ export function PhoneRemote() {
   const send = useCallback(
     async (type: RemoteCommandType, value?: number | boolean) => {
       if (remote == null) return;
+      setNotSent(false);
       try {
         await sendPhoneRemoteCommand(remote, {
           type,
@@ -142,7 +145,7 @@ export function PhoneRemote() {
         });
       } catch (reason) {
         if (isUnpaired(reason)) unpaired();
-        else setStatus("That didn't reach the TV. Try again.");
+        else setNotSent(true);
       }
     },
     [remote, unpaired],
@@ -268,7 +271,9 @@ export function PhoneRemote() {
           >
             Disconnect this phone
           </button>
-          {status != null && <p role="status">{status}</p>}
+          {notSent && !reconnecting
+            ? <p role="status">That didn't reach the TV. Try again.</p>
+            : status != null && <p role="status">{status}</p>}
         </section>
       )}
     </main>

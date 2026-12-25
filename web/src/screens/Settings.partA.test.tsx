@@ -18,12 +18,13 @@ import { act, render, screen, within, fireEvent, waitFor } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { defaultSettings, type AppSettings } from "../data/settings";
 import type { SettingsSection } from "../lib/settingsNavigation";
-import { LOST_SETTINGS_SAVED_EVENT } from "../lib/serverFetch";
+import { LOST_SETTINGS_SAVED_EVENT, PROFILE_CHANGED_EVENT } from "../lib/serverFetch";
 
 // --- mutable mock state -----------------------------------------------------
 
 let mockSettings: AppSettings = defaultSettings();
 let mockSimpleMode = false;
+let mockSettingsUnstored = false;
 let mockPendingSettingsSection: SettingsSection | null = null;
 const updateSettings = vi.fn();
 const clearPendingSettingsSection = vi.fn(() => {
@@ -56,6 +57,7 @@ vi.mock("../store/AppStore", () => ({
   useAppStore: () => ({
     settings: mockSettings,
     updateSettings,
+    settingsUnstored: mockSettingsUnstored,
     simpleMode: mockSimpleMode,
     pendingSettingsSection: mockPendingSettingsSection,
     clearPendingSettingsSection,
@@ -163,7 +165,7 @@ vi.mock("../components/TraktConnectDialog", () => ({
 vi.mock("qrcode", () => ({ default: { toDataURL: vi.fn(async () => "data:,") } }));
 
 import { Settings, visibleTabs } from "./Settings";
-import { keepUnsavedSettings, unsavedSettingsOf } from "./settings/unsavedSettings";
+import { forgetUnsavedSettings, keepUnsavedSettings, unsavedSettingsOf } from "./settings/unsavedSettings";
 
 // --- helpers ----------------------------------------------------------------
 
@@ -263,6 +265,7 @@ function installOrientationFrame({
 
 beforeEach(() => {
   keepUnsavedSettings(null);
+  mockSettingsUnstored = false;
   mockSettings = defaultSettings();
   mockSimpleMode = false;
   mockPendingSettingsSection = null;
@@ -356,6 +359,26 @@ describe("Settings shell", () => {
     second.unmount();
     expect(marked()).toBe(false);
     expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("keeps the unsaved changes of each profile apart", () => {
+    const marked = () => document.documentElement.hasAttribute("data-unsaved-settings");
+    const show = (detail: string) =>
+      window.dispatchEvent(new CustomEvent(PROFILE_CHANGED_EVENT, { detail }));
+    const change = (profileId: string) => {
+      const base = defaultSettings();
+      return { profileId, base, draft: { ...base, userName: profileId }, tab: "keys" };
+    };
+    show("local:a");
+    keepUnsavedSettings(change("local:a"));
+    expect(marked()).toBe(true);
+    // The other profile's menu has nothing to say, and its Settings forget nothing.
+    show("local:b");
+    expect(marked()).toBe(false);
+    forgetUnsavedSettings("local:b");
+    show("local:a");
+    expect(marked()).toBe(true);
+    expect(unsavedSettingsOf("local:a")?.draft.userName).toBe("local:a");
   });
 
   it("goes back to the changed field after saving with the keyboard", async () => {
@@ -1679,6 +1702,16 @@ describe("Settings · Appearance", () => {
     expect(updateSettings).toHaveBeenCalledTimes(2);
     expect(await screen.findByRole("button", { name: "Saved" })).toBeInTheDocument();
     expect(screen.queryByText(/Could not save to/)).toBeNull();
+  });
+
+  it("still offers to save again after leaving and reopening Settings", async () => {
+    const user = userEvent.setup();
+    mockSettingsUnstored = true;
+    renderAt("appearance");
+    expect(screen.queryByRole("button", { name: "Up to date" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save again" }));
+    expect(updateSettings).toHaveBeenCalledWith(mockSettings);
+    expect(await screen.findByRole("button", { name: "Saved" })).toBeInTheDocument();
   });
 
   it("says Saved when the store stored the lost change by itself", async () => {

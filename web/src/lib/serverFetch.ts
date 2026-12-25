@@ -8,6 +8,8 @@ export const SERVER_REQUEST_FAILED_EVENT = "yawf:server-request-failed";
 export const SERVER_RETURNED_EVENT = "yawf:server-returned";
 /** Sent once settings that could not be saved are stored after all (AppStore). */
 export const LOST_SETTINGS_SAVED_EVENT = "yawf:lost-settings-saved";
+/** Another profile is shown. The detail is its id with the mode in front. */
+export const PROFILE_CHANGED_EVENT = "yawf:profile-changed";
 export const SERVER_UNREACHABLE_MESSAGE = "The server could not be reached.";
 
 function reportFailure(): void {

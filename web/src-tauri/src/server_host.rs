@@ -40,6 +40,9 @@ pub struct ServerState {
     desired_generation: Arc<AtomicU64>,
     next_generation: AtomicU64,
     monitor: Mutex<Option<JoinHandle<()>>>,
+    /// One start at a time. The first one can copy Node for a while before
+    /// anything else shows that it is under way.
+    starting: Mutex<()>,
 }
 
 #[derive(Clone)]
@@ -767,6 +770,10 @@ pub fn desktop_server_start<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, ServerState>,
 ) -> Result<DesktopServerStatus, String> {
+    let _one_start = state
+        .starting
+        .lock()
+        .unwrap_or_else(|broken| broken.into_inner());
     state.prune_exited();
     let has_process = state.process.lock().map_err(|e| e.to_string())?.is_some();
     let desired = state.desired_generation.load(Ordering::Acquire);

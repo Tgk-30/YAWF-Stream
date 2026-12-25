@@ -83,6 +83,8 @@ const SORTS: { id: SortKey; label: string }[] = [
 interface Starters {
   movie: MediaPreview[];
   series: MediaPreview[];
+  /** What did not load, while the other list did. */
+  missing?: "movie" | "series";
 }
 
 /** Bundled samples, for a device with neither a TMDB key nor a server. */
@@ -92,7 +94,8 @@ function sampleStarters(): Starters {
 }
 
 /** The titles under the search field: what is trending now, or the samples.
- * `starters` is null while they load, and `retry` is set when both lists failed. */
+ * `starters` is null while they load, `failed` says whether the list a filter
+ * shows is one that did not load. */
 function useStarters(tmdb: TMDBService | null, serverMode: boolean) {
   const live = serverMode || tmdb != null;
   const [starters, setStarters] = useState<Starters | null>(() => (live ? null : sampleStarters()));
@@ -121,6 +124,7 @@ function useStarters(tmdb: TMDBService | null, serverMode: boolean) {
       setStarters({
         movie: movie.status === "fulfilled" ? movie.value.items : [],
         series: series.status === "fulfilled" ? series.value.items : [],
+        missing: movie.status === "rejected" ? "movie" : series.status === "rejected" ? "series" : undefined,
       });
     });
     return () => {
@@ -128,7 +132,12 @@ function useStarters(tmdb: TMDBService | null, serverMode: boolean) {
     };
   }, [live, serverMode, tmdb, attempt]);
 
-  return { starters, retry: failed ? () => setAttempt((n) => n + 1) : null };
+  return {
+    starters,
+    failed: (filter: MediaType | "all") => failed || (filter !== "all" && starters?.missing === filter),
+    incomplete: failed || starters?.missing != null,
+    retry: () => setAttempt((n) => n + 1),
+  };
 }
 
 /**
@@ -196,8 +205,9 @@ export function Search() {
   const [moodQuery, setMoodQuery] = useState("");
 
   const serverMode = isServerMode();
-  const { starters, retry: retryStarters } = useStarters(services.tmdb, serverMode);
-  useRetryWhenServerReturns(retryStarters != null, () => retryStarters?.());
+  const { starters, failed: startersFailed, incomplete, retry: retryStarters } =
+    useStarters(services.tmdb, serverMode);
+  useRetryWhenServerReturns(incomplete, retryStarters);
   useRetryWhenServerReturns(error != null, () => void runSearch(query, filter));
   const shownStarters =
     starters == null
@@ -480,12 +490,12 @@ export function Search() {
             tmdb={services.tmdb}
             suspended={browseContext != null || detailItem != null || attentionParked}
           />
-          {(shownStarters == null || shownStarters.length > 0) && (
+          {(shownStarters == null || shownStarters.length > 0 || startersFailed(filter)) && (
             <h2 className="search-section-title search-section-title-spaced">
               {services.tmdb != null || serverMode ? "Trending now" : "Sample titles"}
             </h2>
           )}
-          {retryStarters != null ? (
+          {startersFailed(filter) ? (
             <div className="search-trending-failed" role="alert">
               <span className="t-secondary">The trending titles didn't load.</span>
               <button type="button" className="btn" onClick={retryStarters}>

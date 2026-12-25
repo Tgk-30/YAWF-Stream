@@ -2524,6 +2524,24 @@ describe("native terminal transport88", () => {
     expect(screen.queryByRole("button", { name: "Replay" })).toBeNull();
     expect(fresh).toHaveBeenCalledExactlyOnceWith(270, expect.objectContaining({ paused: false }));
   });
+  it("still finishes after a jump whose exact place was never reported", async () => {
+    vi.useFakeTimers();
+    try {
+      const fresh = vi.fn(async () => true), ended = vi.fn();
+      await startNative({ onPlaybackStall: fresh, onEnded: ended });
+      emitProperty("duration", 300); emitProperty("time-pos", 17); emitProperty("time-pos", 18);
+      fireEvent.keyDown(window, { key: "5" });
+      expect(renderPlayerMock.command).toHaveBeenCalledWith("seek", [150, "absolute"]);
+      emitProperty("seeking", true); emitProperty("seeking", false);
+      // At 3x the first report after the jump is already past it.
+      for (let at = 150.6; at < 300; at += 3) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+        emitProperty("time-pos", at);
+      }
+      emitProperty("time-pos", 300); emitProperty("eof-reached", true);
+      expect(ended).toHaveBeenCalledTimes(1); expect(fresh).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
   it("still finishes when the viewer jumps to the end", async () => {
     const fresh = vi.fn(async () => true), ended = vi.fn();
     await startNative({ onPlaybackStall: fresh, onEnded: ended });

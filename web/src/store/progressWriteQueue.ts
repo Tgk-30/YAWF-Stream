@@ -12,6 +12,9 @@ export interface ProgressWriteJob {
   snapshot?: unknown;
   mergeSnapshot?: (previous: unknown, next: unknown) => unknown;
   write: (signal: AbortSignal, snapshot?: unknown) => Promise<unknown>;
+  /** Whether something newer is stored by now. Asked before a late send only. */
+  superseded?: (signal: AbortSignal, snapshot?: unknown) => Promise<boolean>;
+  late?: boolean;
 }
 
 const MAX_PENDING_PROGRESS_WRITES = 64;
@@ -69,6 +72,7 @@ export class ProgressWriteQueue {
   recordResume(
     store: {
       recordHistory(entry: WatchHistoryUpsert, signal?: AbortSignal): Promise<unknown>;
+      getResume?(mediaId: string, episodeId?: string | null): Promise<{ lastWatched: string } | null>;
     },
     generation: number,
     remote: boolean,
@@ -94,6 +98,8 @@ export class ProgressWriteQueue {
       progressSeconds,
       durationSeconds,
       completed,
+      // When this place was reached, which can be long before it is stored.
+      lastWatched: new Date().toISOString(),
       preview: item,
       preferredAudioId: prefs?.preferredAudioId,
       preferredAudioLang: prefs?.preferredAudioLang,
@@ -134,6 +140,11 @@ export class ProgressWriteQueue {
             store.recordHistory(snapshot as typeof entry, writeSignal),
           )
         : store.recordHistory(snapshot as typeof entry),
+      superseded: (signal, snapshot) => withProgressWriteTimeout(signal, async () => {
+        const { mediaId, episodeId: episode, lastWatched } = snapshot as typeof entry;
+        const stored = await store.getResume?.(mediaId, episode);
+        return stored != null && Date.parse(stored.lastWatched) > Date.parse(lastWatched);
+      }),
     });
   }
 
@@ -183,7 +194,8 @@ export class ProgressWriteQueue {
     const jobs = [...this.unsaved];
     this.unsaved.clear();
     if (jobs.length === 0) return;
-    for (const [key, job] of jobs) this.pending.set(key, job);
+    // Another device, or "Mark watched" on this one, may have been here since.
+    for (const [key, job] of jobs) this.pending.set(key, { ...job, late: true });
     this.kick();
     void this.flush().then(() => this.onSavedLate?.());
   };
@@ -260,6 +272,7 @@ export class ProgressWriteQueue {
       const controller = new AbortController();
       this.active = { job, controller };
       try {
+        if (job.late && await job.superseded?.(controller.signal, job.snapshot)) continue;
         await job.write(controller.signal, job.snapshot);
       } catch {
         // Best-effort: later snapshots continue through the queue, and the

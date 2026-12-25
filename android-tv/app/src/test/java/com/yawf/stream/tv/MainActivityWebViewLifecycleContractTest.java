@@ -43,6 +43,24 @@ public final class MainActivityWebViewLifecycleContractTest {
     }
 
     @Test
+    public void leavingTheAppAlsoPausesAFilmThatWaitsForAJump() throws Exception {
+        String body = methodBody(mainActivitySource(), "protected void onPause()");
+        assertTrue(body.contains("shownPlayer().pause();"));
+        assertEquals(0, occurrences(body, " player.pause();"));
+    }
+
+    @Test
+    public void backWorksAgainWhenTheAppIsReopened() throws Exception {
+        String source = mainActivitySource();
+        assertOrdered(
+            methodBody(source, "private void leaveApp(OnBackPressedCallback callback)"),
+            "getOnBackPressedDispatcher().onBackPressed();",
+            "callback.setEnabled(true);"
+        );
+        assertEquals(1, occurrences(source, "setEnabled(false);"));
+    }
+
+    @Test
     public void everyNativeReplacementUsesTheCentralDestroyPath() throws Exception {
         String source = mainActivitySource();
         for (String method : new String[] {

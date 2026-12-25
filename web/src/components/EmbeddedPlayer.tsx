@@ -284,6 +284,8 @@ const VIDEO_MARGIN_BOTTOM = 0;
 const FIRST_FRAME_WATCHDOG_MS = 25_000;
 /** How long a jump may take before the player says that it is loading. */
 const JUMP_NOTICE_MS = 500;
+/** This long after a jump, the reported place is where the film really is. */
+const SEEK_SETTLED_MS = 1_000;
 /** The native event stream may run at display cadence. The seek UI does not
  * need that precision, and keeping it at 5Hz leaves the rest of the chrome
  * completely out of the playback hot path. */
@@ -813,6 +815,7 @@ export function EmbeddedPlayer({
   const ownedPausedRef = useRef(sourceSwitchState?.paused ?? false);
   const clockWasResetRef = useRef(false);
   const pendingSeekRef = useRef<number | null>(null);
+  const seekSentAtRef = useRef(0);
   // A jump to a part that is still on its way. Short ones never show it.
   const [jumping, setJumping] = useState(false);
   const recoveryProgressRef = useRef<PlaybackRecoveryProgress | null>(null);
@@ -1387,7 +1390,12 @@ export function EmbeddedPlayer({
                     if (!ownedPausedRef.current && !castSuspendedRef.current) void setProperty("pause", false);
                   }
                   posRef.current = ev.data;
-                  if (pendingSeekRef.current != null && Math.abs(ev.data - pendingSeekRef.current) <= 0.25) pendingSeekRef.current = null;
+                  // The exact target is often never reported: at 3x the clock
+                  // moves on by more than that between two reports.
+                  if (pendingSeekRef.current != null && (
+                    Math.abs(ev.data - pendingSeekRef.current) <= 0.25
+                    || (!rendererSeekingRef.current && performance.now() - seekSentAtRef.current > SEEK_SETTLED_MS)
+                  )) pendingSeekRef.current = null;
                   const decoderEligible = !seeking && !pausedRef.current && !cachePaused && !castSuspendedRef.current && !endedRef.current;
                   const proofPosition = decoderProofPositionRef.current;
                   // Accumulate real forward clocks across sub-frame samples.
@@ -1866,6 +1874,7 @@ export function EmbeddedPlayer({
     recoveryProgressRef.current?.reset();
     if (ended) {
       pendingSeekRef.current = 0;
+      seekSentAtRef.current = performance.now();
       clockWasResetRef.current = false;
       setEnded(false);
       endedRef.current = false;
@@ -1886,6 +1895,7 @@ export function EmbeddedPlayer({
       : Number.POSITIVE_INFINITY;
     const next = Math.min(upperBound, Math.max(0, to));
     pendingSeekRef.current = next;
+    seekSentAtRef.current = performance.now();
     clockWasResetRef.current = false;
     recoveryProgressRef.current?.reset();
     posRef.current = next;

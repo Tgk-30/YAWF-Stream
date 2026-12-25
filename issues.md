@@ -4989,3 +4989,117 @@ Design observations rather than defects; each works as built.
   and "Enabled" are green. "owner" is level with "Sign out", and on phones the details of an
   entry start under its title.
 - **Verified:** looked at in Chrome at 1280 and 390.
+
+The entries 422 to 436 were found on 2026-12-25 by three independent reviewers who read the
+14 drafts and had not written them. Each fix has a test that fails without it, unless the entry
+says otherwise.
+
+## 422. A place saved late replaced a newer one, and undid "watched" (fixed)
+
+- **Where:** `web/src/store/progressWriteQueue.ts`. Came with 374.
+- **What happened:** a tablet lost its server at minute 20. The film was finished on the TV. When
+  the tablet was back, it sent minute 20: no longer watched, and back in Continue Watching.
+  "Mark watched" on the same tablet was undone the same way.
+- **Fix:** a place carries the time it was reached. Before a late one is sent, the app asks for
+  the stored one and lets the newer win.
+
+## 423. The desktop player could take the real end of a film for a broken connection (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`. Came with 372.
+- **What happened:** the player waited to hear the exact place of a jump. At 2x or 3x that place
+  is often never reported. At the end of the film it then went back to the old jump instead of
+  finishing.
+- **Fix:** one second after a jump, the reported place is where the film really is.
+
+## 424. A film could start in the background on Android TV (fixed)
+
+- **Where:** `android-tv/app/src/main/java/com/yawf/stream/tv/MainActivity.java`.
+- **What happened:** jump outside the converted part, then press Home while "Going to ..." shows.
+  The wait was not paused, so the film started, with sound, behind the home screen.
+- **Fix:** leaving the app also pauses a film that waits for a jump.
+- **Verified:** by a test of the source text only, not on a TV.
+
+## 425. A queued next episode left Continue Watching while its length was unknown (fixed)
+
+- **Where:** the history route in `server/src/app.ts`. 90 was only half fixed.
+- **What happened:** without a length the comparison in the database is neither true nor false,
+  and that counted as "past the first moments".
+- **Fix:** an unknown length keeps the episode queued.
+
+## 426. The question before Direct P2P opened behind the sources of a series (fixed)
+
+- **Where:** `web/src/components/Confirm.css`.
+- **What happened:** the sources of an episode are a page of their own that lies above
+  everything. The question opened below it: nothing visible happened, and playback never started.
+- **Fix:** questions lie above every page that can ask one.
+- **Verified:** a check of the layers in `scripts/check_app_responsive_contract.mjs`.
+
+## 427. After closing the sources, the highlight went to the wrong episode (fixed)
+
+- **Where:** `web/src/components/useModalA11y.ts`.
+- **What happened:** open episode 1, go back, open episode 5, go back: the highlight was on
+  episode 1. The same for the command palette, the menu, the filters and the reset question.
+- **Fix:** a dialog that was closed takes a new place to return to when it opens again. One that
+  only waits under the player keeps its place, as before.
+
+## 428. A subtitle chosen on the desktop could leave Android TV without subtitles (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** a subtitle without a language is remembered by its number. The TV looked for
+  a language called "3" and showed nothing.
+- **Fix:** a number means that subtitles are wanted, in your usual language.
+
+## 429. Pressing "Start hosting" twice could break both starts (fixed)
+
+- **Where:** `web/src-tauri/src/server_host.rs`.
+- **What happened:** the first start copies a program for a while, and nothing shows that yet. A
+  second press started another server, which ended the first one.
+- **Fix:** the second press waits for the first start.
+- **Verified:** by reading; no test starts two servers at the same time.
+
+## 430. "Back" could stop working in the Android TV app after leaving it with "Back" (fixed)
+
+- **Where:** `MainActivity.java`, already so before this work.
+- **What happened:** newer Android versions keep the app alive. "Back" had been switched off to
+  leave, and nothing switched it on again.
+- **Fix:** it is switched on again right after leaving.
+- **Verified:** by a test of the source text only, not on a TV.
+
+## 431. Unsaved settings were forgotten when another profile opened Settings (fixed)
+
+- **Where:** `web/src/screens/settings/unsavedSettings.ts`.
+- **What happened:** the app kept one set of unsaved changes for everybody. The other profile saw
+  the mark at Settings, and opening Settings there threw the changes away.
+- **Fix:** each profile keeps its own, and the mark shows only for the profile it belongs to.
+
+## 432. After a failed save, reopening Settings said "Up to date" (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`, `web/src/store/AppStore.tsx`.
+- **What happened:** "Could not save" was remembered only as long as Settings stayed open. Opened
+  again, there was no way to save, and the change was lost at the next start.
+- **Fix:** Settings asks whether the last save arrived, and offers "Save again".
+
+## 433. Search was empty when only the films or only the series did not load (fixed)
+
+- **Where:** `web/src/screens/Search.tsx`.
+- **What happened:** with "Movies" chosen there was no heading, no message and no "Try again".
+- **Fix:** the message and "Try again" appear for the type that did not load.
+
+## 434. The activity list called the monthly data cap a "Stream limit" (fixed)
+
+- **Where:** `web/src/screens/settings/auditActionLabel.ts`.
+- **Fix:** "Monthly data cap set" and "Monthly data cap removed".
+
+## 435. "That didn't reach the TV" disappeared after a second (fixed)
+
+- **Where:** `web/src/components/PhoneRemote.tsx`.
+- **What happened:** the phone asks the TV every second how it is, and the answer replaced the
+  message.
+- **Fix:** it stays until the next press.
+
+## 436. Settings and the first setup treated a home address differently (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`; the shared rule is in `web/src/lib/homeHost.ts`.
+- **What happened:** `nas:43110` worked in the first setup. In Settings the app tried a secure
+  connection, which a server at home does not have.
+- **Fix:** both use the same rule.

@@ -90,6 +90,11 @@ describe("PhoneRemote", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pause" })); });
     expect(screen.getByRole("status")).toHaveTextContent("That didn't reach the TV. Try again.");
     expect(send).toHaveBeenCalledTimes(1);
+    // The connection itself is fine, so the next poll must not wipe it away.
+    await wait(1_000);
+    expect(screen.getByRole("status")).toHaveTextContent("That didn't reach the TV. Try again.");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pause" })); });
+    expect(screen.getByRole("status")).toHaveTextContent("Connected");
   });
 
   it("has nothing to press while the TV isn't playing", async () => {

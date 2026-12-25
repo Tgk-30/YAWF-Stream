@@ -1143,9 +1143,12 @@ describe("updateSettings", () => {
     saveSettingsToStore.mockRejectedValueOnce(new Error("The server could not be reached."));
 
     const lost = settings({ theme: "noir" });
+    expect(result.current.settingsUnstored).toBe(false);
     await act(async () => expect(await result.current.updateSettings(lost)).toEqual({ ok: false }));
+    expect(result.current.settingsUnstored).toBe(true);
     const next = settings({ theme: "noir", dataSaver: true });
     await act(async () => expect(await result.current.updateSettings(next)).toEqual({ ok: true }));
+    expect(result.current.settingsUnstored).toBe(false);
     expect(saveSettingsToStore).toHaveBeenLastCalledWith(next, { previous: settings() });
 
     // Stored now, so the one after that only sends its own change.
@@ -1424,6 +1427,7 @@ describe("recordResume", () => {
       progressSeconds: 95,
       durationSeconds: 100,
       completed: true,
+      lastWatched: expect.any(String),
       episodeId: null,
     }));
   });
@@ -1439,6 +1443,7 @@ describe("recordResume", () => {
       progressSeconds: 42,
       durationSeconds: 100,
       completed: false,
+      lastWatched: expect.any(String),
       episodeId: "s2e5",
     }));
   });
@@ -1453,6 +1458,7 @@ describe("recordResume", () => {
       progressSeconds: 40,
       durationSeconds: 100,
       completed: false,
+      lastWatched: expect.any(String),
       episodeId: null,
     }));
 
@@ -1464,6 +1470,7 @@ describe("recordResume", () => {
       progressSeconds: 10,
       durationSeconds: null,
       completed: false,
+      lastWatched: expect.any(String),
       episodeId: null,
     }));
 
@@ -1475,6 +1482,7 @@ describe("recordResume", () => {
       progressSeconds: 10,
       durationSeconds: 0,
       completed: false,
+      lastWatched: expect.any(String),
       episodeId: null,
     }));
   });

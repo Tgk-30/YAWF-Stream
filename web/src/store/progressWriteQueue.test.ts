@@ -110,6 +110,33 @@ describe("ProgressWriteQueue", () => {
     expect(stored).toHaveLength(2);
   });
 
+  it("does not send a late place over something newer", async () => {
+    const queue = new ProgressWriteQueue();
+    let away = true;
+    const stored: string[] = [];
+    const rows: Record<string, string> = {};
+    const store = {
+      recordHistory: async (entry: { mediaId: string }) => {
+        if (away) throw new Error("The server could not be reached.");
+        stored.push(entry.mediaId);
+      },
+      getResume: async (id: string, episode: string | null) =>
+        rows[`${id}/${episode ?? ""}`] == null ? null : { lastWatched: rows[`${id}/${episode ?? ""}`]! },
+    };
+    const report = (id: string, episode: string | null = null) =>
+      queue.recordResume(store as never, 1, true, { id } as never, 1200, 6000, episode);
+    report("finished-on-the-tv"); report("untouched"); report("older-elsewhere"); report("show", "e2");
+    await queue.flush();
+    rows["finished-on-the-tv/"] = new Date(Date.now() + 60_000).toISOString();
+    rows["older-elsewhere/"] = new Date(Date.now() - 60_000).toISOString();
+    rows["show/e1"] = new Date(Date.now() + 60_000).toISOString();
+    away = false;
+    window.dispatchEvent(new Event(SERVER_RETURNED_EVENT));
+    await vi.waitFor(() => expect(stored).toHaveLength(3));
+    await queue.flush();
+    expect(stored).toEqual(["untouched", "older-elsewhere", "show"]);
+  });
+
   it("lets a later place win over one that was not stored", async () => {
     const queue = new ProgressWriteQueue();
     let away = true;
