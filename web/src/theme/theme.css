@@ -933,21 +933,11 @@ textarea::placeholder {
   position: relative;
   color: var(--on-accent);
   border: none;
-  /* Solid stops, so the page behind can't lower the text's contrast. */
-  background: linear-gradient(
-    135deg,
-    rgb(var(--accent-rgb)),
-    rgb(var(--accent-secondary-rgb)),
-    rgb(var(--accent-tertiary-rgb))
-  );
-  box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  /* One solid colour: it stands out by itself, and its text keeps its contrast. */
+  background: var(--accent);
 }
 .btn-prominent:hover {
-  transform: translateY(-1px);
-}
-.btn-prominent:hover {
-  box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.45);
+  filter: brightness(1.08);
 }
 .btn-prominent:disabled {
   color: var(--text-tertiary);

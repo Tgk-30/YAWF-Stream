@@ -4938,3 +4938,54 @@ Design observations rather than defects; each works as built.
 - **What happened:** "Nothing was searched for playback yet" stood below "1 source total".
 - **Fix:** the sentence is gone. The rest says what is missing and where to add it.
 - **Verified:** looked at in the Mac app.
+
+## 417. The assistant's settings stuck out of their card on a phone (fixed)
+
+- **Found by:** choosing Ollama in the Android phone app without a server.
+- **Where:** `web/src/screens/Settings.css`, the grid of the AI provider and model fields.
+- **What happened:** the column could grow as wide as its longest text. "AI provider" and
+  "Refresh" ended to the right of their card.
+- **Fix:** the column keeps the width of the card, and a long model name ends with "…".
+- **Verified:** seen on the phone, before and after. No other settings page there sticks out.
+
+## 418. "Settings" lost its name in the list for arranging the menu (fixed)
+
+- **Found by:** looking for anything that sticks out, on every page at 320, 393, 820 and 1280.
+- **Where:** the menu rows in `web/src/screens/settings/AppearanceSettings.tsx`.
+- **What happened:** its row held "Always shown" and three buttons that can never be pressed. On
+  a phone there was "Settin…", "S…" or nothing left of the name.
+- **Fix:** that row has no buttons.
+- **Verified:** looked at in Chrome at 320, 360 and 393; the test of this row.
+
+## 419. On a TV the picture behind "Sign in" ended before the edge (fixed)
+
+- **Found by:** looking at the first screen of the Android TV app.
+- **Where:** `web/src/components/ServerModeGate.css`.
+- **What happened:** the lane of the scroll bar left a dark strip at the right edge.
+- **Fix:** no scroll bar on that page on a TV. The remote scrolls it as before.
+- **Also:** after signing out nothing had the focus ring until the first key press. "Username"
+  has it at once now, and the keyboard still opens only with Select.
+- **Verified:** seen in the Android TV app, before and after.
+
+## 420. With a remote, the picture card of a title slid up and showed a bright strip (fixed)
+
+- **Found by:** opening a series on the Android TV and looking at the lower edge.
+- **Where:** `web/src/components/DetailHero.css`; the same construction in `HeroSpotlight.css`.
+- **What happened:** the picture is zoomed a little and so larger than its card. When "Play" got
+  the focus, the browser scrolled the inside of the card by about 20 pixels. Title, buttons and
+  the dark fade sat too high, and the bare picture showed below them.
+- **Fix:** the card cuts off without being scrollable, where the browser knows how (all since
+  Chrome 90 and Safari 16; older ones stay as they were).
+- **Verified:** seen on the Android TV, before and after.
+
+## 421. In Settings, labels looked like buttons, and "Ready" looked like "No" (fixed)
+
+- **Found by:** looking at the Server page on a phone.
+- **Where:** `web/src/screens/Settings.css`.
+- **What happened:** "Online", "Ready", "No", "Recent" and others had the edge of a button and
+  changed color under the mouse. On phones "Ready" was as wide as the page. The good state was
+  marked in the code but had no look of its own.
+- **Fix:** labels have no edge, do not react and are as wide as their word. "Ready", "Online"
+  and "Enabled" are green. "owner" is level with "Sign out", and on phones the details of an
+  entry start under its title.
+- **Verified:** looked at in Chrome at 1280 and 390.

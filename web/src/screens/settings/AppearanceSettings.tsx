@@ -277,42 +277,42 @@ function NavCustomizer({
                     <Icon name={item.icon} size={17} />
                   </span>
                   <span className="settings-navcustom-name">{item.label}</span>
-                  {locked && (
+                  {locked ? (
                     <span className="settings-navcustom-lock">Always shown</span>
+                  ) : (
+                    <div className="settings-navcustom-actions">
+                      <button
+                        type="button"
+                        className="settings-navcustom-move"
+                        onClick={() => move(item.id, -1)}
+                        disabled={indexInGroup === 0}
+                        aria-label={`Move ${item.label} up`}
+                      >
+                        <span aria-hidden>↑</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="settings-navcustom-move"
+                        onClick={() => move(item.id, 1)}
+                        disabled={indexInGroup === groupItems.length - 1}
+                        aria-label={`Move ${item.label} down`}
+                      >
+                        <span aria-hidden>↓</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="settings-navcustom-toggle"
+                        onClick={() => toggleHidden(item.id)}
+                        aria-pressed={!isHidden}
+                        aria-label={
+                          isHidden ? `Show ${item.label}` : `Hide ${item.label}`
+                        }
+                        title={isHidden ? "Show" : "Hide"}
+                      >
+                        <Icon name={isHidden ? "eye-off" : "eye"} size={16} />
+                      </button>
+                    </div>
                   )}
-                  <div className="settings-navcustom-actions">
-                    <button
-                      type="button"
-                      className="settings-navcustom-move"
-                      onClick={() => move(item.id, -1)}
-                      disabled={indexInGroup === 0}
-                      aria-label={`Move ${item.label} up`}
-                    >
-                      <span aria-hidden>↑</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="settings-navcustom-move"
-                      onClick={() => move(item.id, 1)}
-                      disabled={indexInGroup === groupItems.length - 1}
-                      aria-label={`Move ${item.label} down`}
-                    >
-                      <span aria-hidden>↓</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="settings-navcustom-toggle"
-                      onClick={() => toggleHidden(item.id)}
-                      disabled={locked}
-                      aria-pressed={!isHidden}
-                      aria-label={
-                        isHidden ? `Show ${item.label}` : `Hide ${item.label}`
-                      }
-                      title={isHidden ? "Show" : "Hide"}
-                    >
-                      <Icon name={isHidden ? "eye-off" : "eye"} size={16} />
-                    </button>
-                  </div>
                 </div>
               );
             })}

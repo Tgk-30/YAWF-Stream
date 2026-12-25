@@ -1101,7 +1101,7 @@ export function Settings() {
 
   return (
     <div className="settings-screen" ref={settingsScreenRef} onFocus={(event) => keepClearOfSaveBar(event.target)}>
-      <header className="settings-header settings-hero glass-raised glass-lit">
+      <header className="settings-header settings-hero">
         <div className="settings-title-block">
           <h1 className="settings-h1">Settings</h1>
           <p className="settings-subtitle t-secondary">

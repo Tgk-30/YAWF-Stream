@@ -13,6 +13,13 @@
     inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   isolation: isolate;
 }
+/* The picture is larger than the card. With "hidden" a focused button could
+   scroll the inside of the card, and the bare picture showed below the fade. */
+@supports (overflow: clip) {
+  .hero {
+    overflow: clip;
+  }
+}
 
 @keyframes heroBackdropIn {
   from {
@@ -171,15 +178,8 @@
   font-size: 1rem;
   font-weight: 700;
   /* Recolored per title by the content-aware extractor (falls back to accent). */
-  background: linear-gradient(
-    135deg,
-    rgba(var(--title-accent-rgb, var(--accent-rgb)), 0.98),
-    rgba(var(--title-accent-rgb, var(--accent-rgb)), 0.74)
-  );
-  box-shadow:
-    0 10px 26px rgba(var(--title-accent-rgb, var(--accent-rgb)), 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
-  transition: box-shadow 0.5s ease, background 0.5s ease;
+  background: rgb(var(--title-accent-rgb, var(--accent-rgb)));
+  transition: background 0.5s ease;
 }
 .hero-info {
   padding: calc(15px * var(--density-scale)) calc(28px * var(--density-scale));
@@ -258,7 +258,6 @@
 .hero-dot.is-active::before {
   width: 22px;
   background: rgba(var(--title-accent-rgb, var(--accent-rgb)), 1);
-  box-shadow: 0 0 12px rgba(var(--title-accent-rgb, var(--accent-rgb)), 0.6);
 }
 
 @media (max-width: 767px) {

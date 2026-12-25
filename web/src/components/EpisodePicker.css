@@ -231,7 +231,7 @@
   border-color: rgba(var(--accent-rgb), 0.5);
 }
 .episode-watched-btn.is-watched {
-  background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+  background: var(--accent);
   border-color: transparent;
   color: var(--on-accent);
   opacity: 1;
@@ -338,7 +338,7 @@
   display: block;
   height: 100%;
   border-radius: calc(2px * var(--radius-scale));
-  background: linear-gradient(90deg, var(--accent), var(--accent-secondary));
+  background: var(--accent);
 }
 
 /* Loading skeleton rows */

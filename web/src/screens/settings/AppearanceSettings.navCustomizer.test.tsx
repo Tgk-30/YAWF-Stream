@@ -104,11 +104,8 @@ describe("AppearanceSettings nav customizer edge cases", () => {
     render(<AppearanceSettings {...props} />);
     await user.click(openDetails(/Layout and navigation/i));
 
-    const hideSettings = screen.getByRole("button", { name: /Hide Settings/ });
-    expect(hideSettings).toBeDisabled();
-    await user.click(hideSettings);
-
-    expect(props.onApplyAppearance).not.toHaveBeenCalled();
+    expect(screen.getByText("Always shown")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /(Hide|Move) Settings/ })).toBeNull();
   });
 
   it("resets the menu to how a new profile starts, with the Assistant hidden", async () => {

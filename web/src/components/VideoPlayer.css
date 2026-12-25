@@ -135,26 +135,22 @@ html.film-covers-page .episode-streams {
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: calc(13px * var(--radius-scale));
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.055)), var(--player-ground);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 5px 16px rgba(0, 0, 0, 0.16);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--player-ground);
   color: rgba(255, 255, 255, 0.88);
   cursor: pointer;
   flex: 0 0 auto;
-  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, color 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .player-close:hover,
 .player-info-button:hover {
-  border-color: rgba(255, 255, 255, 0.25);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1)), var(--player-ground);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px rgba(0, 0, 0, 0.23);
+  background: linear-gradient(rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.16)), var(--player-ground);
   color: #fff;
-  transform: translateY(-1px);
 }
 .player-close:active,
 .player-info-button:active {
-  transform: translateY(0) scale(0.94);
+  transform: scale(0.94);
 }
 .player-close:focus-visible,
 .player-info-button:focus-visible,
@@ -275,15 +271,19 @@ html.film-covers-page .episode-streams {
   accent-color: rgb(var(--accent-rgb));
 }
 .player-speed-control select {
-  min-height: 34px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  min-height: 38px;
+  border: 0;
   border-radius: calc(999px * var(--radius-scale));
-  background: rgba(8, 10, 18, 0.72);
+  background: transparent;
   color: rgba(255, 255, 255, 0.9);
   padding: 0 calc(9px * var(--density-scale));
   font: inherit;
   font-weight: 700;
   cursor: pointer;
+}
+/* The list opens on its own, without the player behind it. */
+.player-speed-control option {
+  background: #0a0c14;
 }
 .player-volume-control input:focus-visible,
 .player-speed-control select:focus-visible {
@@ -353,27 +353,32 @@ html.film-covers-page .episode-streams {
   opacity: 1;
 }
 .player-osd-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: var(--sp-sm);
   min-width: 0;
 }
+/* The buttons of a group share one dark ground instead of a box each. */
 .player-osd-group {
   display: flex;
   align-items: center;
-  gap: var(--sp-xs);
+  gap: calc(2px * var(--density-scale));
   min-width: 0;
+  border-radius: var(--r-pill);
+  background: var(--player-ground);
 }
-.player-osd-audio,
-.player-osd-actions {
-  flex: 1 1 0;
-}
-.player-osd-actions {
-  justify-content: flex-end;
+.player-osd-audio {
+  justify-self: start;
 }
 .player-osd-transport {
-  flex: 0 0 auto;
+  justify-self: center;
+}
+.player-osd-actions {
+  justify-self: end;
+}
+.player-osd-group > :is(.player-volume-control, .player-time) {
+  margin-inline-end: calc(10px * var(--density-scale));
 }
 .player-time {
   color: rgba(255, 255, 255, 0.82);
@@ -402,17 +407,6 @@ html.film-covers-page .episode-streams {
   padding-top: calc(1px * var(--density-scale));
   font-size: 0.5rem;
   font-weight: 850;
-}
-.player-osd .player-primary-play {
-  width: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.92);
-  color: #080910;
-}
-.player-osd .player-primary-play:hover {
-  background: #fff;
 }
 .player-options-menu {
   position: absolute;
@@ -615,28 +609,35 @@ html.film-covers-page .episode-streams {
 .player-osd .chip {
   min-height: 38px;
   padding: 0 calc(12px * var(--density-scale));
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: calc(13px * var(--radius-scale));
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.055)), var(--player-ground);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 5px 16px rgba(0, 0, 0, 0.16);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  box-shadow: none;
   color: #fff;
-  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .player-osd .chip:hover {
-  border-color: rgba(255, 255, 255, 0.25);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1)), var(--player-ground);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px rgba(0, 0, 0, 0.23);
-  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.16);
 }
 .player-osd .chip:active {
-  transform: translateY(0) scale(0.96);
+  transform: scale(0.94);
 }
 .player-osd .chip.is-active {
-  border-color: rgba(var(--accent-rgb), 0.55);
-  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.38), rgba(var(--accent-rgb), 0.18)), var(--player-ground);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 0 18px rgba(var(--accent-rgb), 0.2);
+  background: rgba(var(--accent-rgb), 0.38);
+}
+/* The one bright button. */
+.player-osd .chip.player-primary-play {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #080910;
+}
+.player-osd .chip.player-primary-play:hover {
+  background: #fff;
 }
 .player-osd .player-osd-icon-button {
+  position: relative;
   width: 38px;
   min-width: 38px;
   padding: 0;
@@ -644,12 +645,15 @@ html.film-covers-page .episode-streams {
   place-items: center;
   cursor: pointer;
 }
+/* Under the icon, without pushing it out of the middle. */
 .captions-active-dot {
-  width: 6px;
-  height: 6px;
+  position: absolute;
+  bottom: 4px;
+  left: calc(50% - 2.5px);
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--accent);
-  margin-left: calc(2px * var(--density-scale));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -708,8 +712,7 @@ html.film-covers-page .episode-streams {
   width: 100%;
   height: 100%;
   border-radius: var(--r-pill);
-  background: linear-gradient(90deg, var(--accent), var(--accent-secondary));
-  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.6);
+  background: var(--accent);
   transform-origin: left center;
 }
 .scrubbar-hover {
@@ -1087,6 +1090,7 @@ html.film-covers-page .episode-streams {
     right: 0;
   }
   .player-speed-control select {
+    background: var(--player-ground);
     max-width: 100%;
     font-size: 0.6875rem;
   }
@@ -1125,10 +1129,6 @@ html.film-covers-page .episode-streams {
   .player-osd .player-osd-icon-button {
     width: 44px;
     min-width: 44px;
-  }
-  .player-osd .player-primary-play {
-    width: 48px;
-    min-width: 48px;
   }
   .player-osd .player-mobile-optional {
     display: none;

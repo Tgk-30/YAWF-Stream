@@ -80,12 +80,10 @@ describe("theme tokens", () => {
     const read = (source: string, name: string) =>
       new RegExp(`^\\s*${name}: ([^;]+);`, "m").exec(source)?.[1];
 
-    // The button paints these three colours, solid, under this text colour.
+    // The button paints the accent, solid, under this text colour.
     const button = block(".btn-prominent {").replace(/\s+/g, " ");
     expect(button).toContain("color: var(--on-accent);");
-    expect(button).toContain(
-      "linear-gradient( 135deg, rgb(var(--accent-rgb)), rgb(var(--accent-secondary-rgb)), rgb(var(--accent-tertiary-rgb)) )",
-    );
+    expect(button).toContain("background: var(--accent);");
 
     for (const theme of ["", "aurora", "light", "sunset"]) {
       const source = theme === "" ? base : block(`:root[data-theme="${theme}"] {`);

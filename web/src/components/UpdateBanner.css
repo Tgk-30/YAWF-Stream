@@ -142,11 +142,7 @@
 .update-banner-progress-fill {
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(
-    90deg,
-    rgba(var(--accent-rgb), 0.95),
-    rgba(var(--accent-secondary-rgb), 0.85)
-  );
+  background: var(--accent);
   transition: width 0.2s ease-out;
 }
 .update-banner-progress.is-indeterminate .update-banner-progress-fill {
