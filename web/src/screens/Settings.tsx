@@ -938,9 +938,11 @@ export function Settings() {
     };
   }, []);
 
-  // A slow save can fail after Settings was left and opened again.
+  // A slow save can fail after Settings was left and opened again, and a save
+  // from somewhere else can store the lost change along with its own.
   useEffect(() => {
-    if (settingsUnstored) setSaveFailed(true);
+    setSaveFailed(settingsUnstored === true);
+    if (!settingsUnstored) setSaveError(null);
   }, [settingsUnstored]);
 
   // The store saves a lost change by itself once the server is back.

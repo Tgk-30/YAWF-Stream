@@ -5072,7 +5072,8 @@ says otherwise.
 - **What happened:** the app kept one set of unsaved changes for everybody. The other profile saw
   the mark at Settings, and opening Settings there threw the changes away.
 - **Fix:** each profile keeps its own, and the mark shows only for the profile it belongs to. That
-  also holds when the profile is switched while Settings is open.
+  also holds when the profile is switched while Settings is open. One rare gap stays: a change that
+  happens to be the same as what the other profile has stored is not kept then.
 
 ## 432. After a failed save, reopening Settings said "Up to date" (fixed)
 

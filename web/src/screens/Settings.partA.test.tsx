@@ -1751,6 +1751,12 @@ describe("Settings · Appearance", () => {
     rerender(<Settings />);
     expect(screen.getByRole("button", { name: "Save again" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Up to date" })).toBeNull();
+
+    // A theme picked in the command palette is saved, and the lost change with it.
+    mockSettingsUnstored = false;
+    rerender(<Settings />);
+    expect(screen.queryByRole("button", { name: "Save again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Up to date" })).toBeInTheDocument();
   });
 
   it("says Saved when the store stored the lost change by itself", async () => {
