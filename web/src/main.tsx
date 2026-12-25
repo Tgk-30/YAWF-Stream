@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { FirstRunHost } from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -15,8 +15,13 @@ import {
   isPhoneRemoteRoute,
   isTVMode,
 } from "./lib/tvMode";
-import { PhoneRemote } from "./components/PhoneRemote";
+import { Spinner } from "./components/Spinner";
 import { installStaleAssetFailureCapture } from "./lib/staleAssetRecovery";
+
+// Only a phone that is used as the TV's remote opens this page.
+const PhoneRemote = lazy(() =>
+  import("./components/PhoneRemote").then((module) => ({ default: module.PhoneRemote })),
+);
 
 // Vite reports missing hashed CSS or code before the lazy import rejects.
 // Tag that exact failure for the nearest ErrorBoundary without suppressing it.
@@ -98,7 +103,13 @@ createRoot(document.getElementById("root")!).render(
     <ErrorBoundary label="root">
       <ServerModeGate>
         <AppStoreProvider>
-          {isPhoneRemoteRoute() ? <PhoneRemote /> : <FirstRunHost />}
+          {isPhoneRemoteRoute() ? (
+            <Suspense fallback={<Spinner variant="overlay" />}>
+              <PhoneRemote />
+            </Suspense>
+          ) : (
+            <FirstRunHost />
+          )}
         </AppStoreProvider>
       </ServerModeGate>
     </ErrorBoundary>
