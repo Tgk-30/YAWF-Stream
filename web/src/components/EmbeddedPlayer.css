@@ -567,12 +567,22 @@ html.mpv-active .embed-player.is-casting .embed-bottom * {
   z-index: 6;
   min-width: 200px;
   max-width: 320px;
-  max-height: 46vh;
+  /* Up to the buttons at the top. At 46vh the list of speeds ended after 1.75×. */
+  max-height: max(46vh, calc(100vh - 200px));
   overflow-y: auto;
   padding: calc(8px * var(--density-scale));
   border-radius: var(--r-lg, calc(16px * var(--radius-scale)));
   color: #fff;
   background: rgba(12, 14, 22, 1);
+  /* A light lower edge while more follows. The first layer moves with the
+     content and covers it at the end. */
+  background-image:
+    linear-gradient(rgb(12, 14, 22), rgb(12, 14, 22)),
+    linear-gradient(transparent, rgba(255, 255, 255, 0.2));
+  background-attachment: local, scroll;
+  background-position: bottom;
+  background-repeat: no-repeat;
+  background-size: 100% 28px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
   /* The old local blur and inherited glass-raised blur are both gone: Popover
