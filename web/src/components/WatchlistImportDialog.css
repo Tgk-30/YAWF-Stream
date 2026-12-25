@@ -106,7 +106,7 @@
 }
 
 .wli-error {
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: 0.8125rem;
   margin: 0;
 }

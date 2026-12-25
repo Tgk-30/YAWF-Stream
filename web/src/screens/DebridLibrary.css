@@ -53,7 +53,7 @@
 }
 .dl-delete:hover {
   border-color: rgba(var(--danger-rgb), 0.6);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .dl-status {
@@ -61,7 +61,7 @@
   margin-top: var(--sp-md);
 }
 .dl-error {
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: 0.8125rem;
   margin: var(--sp-sm) 0 0;
 }
@@ -256,7 +256,7 @@
 }
 .dl-icon-btn:hover {
   background: rgba(var(--danger-rgb), 0.12);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* The seven columns need more room than a phone or a narrow window has: the

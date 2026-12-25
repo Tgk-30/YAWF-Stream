@@ -68,7 +68,7 @@
 }
 
 .watchlist-sync-error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .watchlist-search {
@@ -101,7 +101,7 @@
 
 .watchlist-organization-error {
   margin: 0;
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: 0.8125rem;
 }
 

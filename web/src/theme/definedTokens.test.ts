@@ -84,6 +84,13 @@ describe("theme tokens", () => {
     const button = block(".btn-prominent {").replace(/\s+/g, " ");
     expect(button).toContain("color: var(--on-accent);");
     expect(button).toContain("background: var(--accent);");
+    for (const [path, selector] of [
+      ["src/components/MoodStrip.css", ".mood-curate {"],
+      ["src/screens/LibraryScreens.css", ".btn-danger {"],
+    ]) {
+      const other = readFileSync(path, "utf8").split(`\n${selector}`)[1].split("}")[0];
+      expect(other, selector).not.toMatch(/\n\s*color: (?!var\(--on-accent\))/);
+    }
 
     for (const theme of ["", "aurora", "light", "sunset"]) {
       const source = theme === "" ? base : block(`:root[data-theme="${theme}"] {`);
@@ -103,6 +110,8 @@ describe("theme tokens", () => {
         }),
       ];
       expect(contrast(value("--accent")), name).toBeGreaterThan(4.5);
+      // "Delete" paints the danger colour under the same text colour.
+      expect(contrast(value("--danger")), `danger on ${name}`).toBeGreaterThan(4.5);
       for (const { id, stops } of accents) {
         const path = [...stops, value("--accent-tertiary-rgb")];
         for (let step = 0; step <= 40; step += 1) {

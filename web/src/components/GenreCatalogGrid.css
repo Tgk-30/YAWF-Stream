@@ -104,6 +104,13 @@
   font-weight: 750;
   letter-spacing: 0.01em;
 }
+/* A white label on a bright tile: darker towards the label. */
+:root:not([data-theme="light"]) .genre-tile:not(.has-art) {
+  background:
+    linear-gradient(180deg, transparent 30%, rgba(5, 6, 14, 0.34)),
+    linear-gradient(135deg, var(--tile-a), var(--tile-b)),
+    var(--glass-tint-raised);
+}
 /* The scrim over artwork is dark in every theme, so the label is light there
    even in the light theme. Without artwork it follows the theme. */
 .genre-tile.has-art .genre-tile-label {

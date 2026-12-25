@@ -20,9 +20,11 @@
   --accent: rgb(120, 176, 224);
   --accent-secondary: rgb(140, 150, 170);
   --accent-tertiary: rgb(150, 130, 190);
-  --success: rgb(96, 190, 130);
+  --success: rgb(112, 204, 146);
   --warning: rgb(214, 170, 100);
   --danger: rgb(220, 110, 110);
+  /* Danger as a text color on a panel, where the red above is too dark. */
+  --danger-text: rgb(244, 146, 146);
   --info: var(--accent-secondary);
   /* Text and icons drawn on solid --accent. */
   --on-accent: rgb(10, 11, 22);
@@ -32,7 +34,7 @@
   --accent-secondary-rgb: 140, 150, 170;
   --accent-tertiary-rgb: 150, 130, 190;
   --warning-rgb: 214, 170, 100;
-  --success-rgb: 96, 190, 130;
+  --success-rgb: 112, 204, 146;
   --danger-rgb: 220, 110, 110;
 
   /* ---- Glass edges (AppTheme.glassBorder / glassHighlight, dark) ---- */
@@ -44,7 +46,7 @@
   /* ---- Text ---- */
   --text-primary: rgba(235, 238, 245, 0.95);
   --text-secondary: rgba(235, 238, 245, 0.68);
-  --text-tertiary: rgba(235, 238, 245, 0.52);
+  --text-tertiary: rgba(235, 238, 245, 0.58);
 
   /* ---- Midnight background stops ---- */
   --bg-1: rgb(6, 7, 10);
@@ -227,6 +229,9 @@
   --glass-tint-rest: rgba(255, 255, 255, 0.04);
   --glass-tint-raised: rgba(255, 255, 255, 0.06);
   --glass-tint-hero: rgba(255, 255, 255, 0.08);
+  /* A list or tile inside a panel. Darker than the panel: one more light layer
+     would turn it grey, and its small text pale. */
+  --inset-tint: rgba(0, 0, 0, 0.2);
   --glass-tint-control: rgba(255, 255, 255, 0.05);
   --glass-tint-control-hover: rgba(255, 255, 255, 0.09);
   --ambient-primary-alpha: 0.13;
@@ -297,6 +302,7 @@
   --success: rgb(20, 112, 64);
   --warning: rgb(140, 84, 8);
   --danger: rgb(206, 64, 64);
+  --danger-text: rgb(176, 40, 40);
 
   --accent-rgb: 82, 73, 208;
   --accent-secondary-rgb: 0, 104, 158;
@@ -323,6 +329,7 @@
   --glass-tint-rest: rgba(255, 255, 255, 0.55);
   --glass-tint-raised: rgba(255, 255, 255, 0.68);
   --glass-tint-hero: rgba(255, 255, 255, 0.78);
+  --inset-tint: var(--glass-tint-control);
   --glass-tint-control: rgba(255, 255, 255, 0.6);
   --glass-tint-control-hover: rgba(255, 255, 255, 0.85);
   --nav-rail-bg: linear-gradient(
@@ -349,7 +356,7 @@
   --accent: rgb(250, 138, 92);
   --accent-secondary: rgb(250, 100, 138);
   --accent-tertiary: rgb(250, 196, 110);
-  --success: rgb(120, 200, 130);
+  --success: rgb(136, 214, 146);
   --warning: rgb(250, 196, 110);
   --danger: rgb(245, 96, 96);
 
@@ -357,7 +364,7 @@
   --accent-secondary-rgb: 250, 100, 138;
   --accent-tertiary-rgb: 250, 196, 110;
   --warning-rgb: 250, 196, 110;
-  --success-rgb: 120, 200, 130;
+  --success-rgb: 136, 214, 146;
   --danger-rgb: 245, 96, 96;
 
   --glass-border: rgba(255, 235, 225, 0.16);

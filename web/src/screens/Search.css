@@ -68,7 +68,7 @@
   margin: 0;
 }
 .search-error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .search-catalog-notice {

@@ -266,7 +266,7 @@
 .first-run-error {
   margin: 0;
   font-size: 0.8125rem;
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .first-run-actions {
@@ -362,12 +362,10 @@ html[data-tv-mode="true"] .server-setup-card .first-run-skip {
   flex: 1;
   min-width: 0;
   font-size: 0.75rem;
-  color: var(--text-secondary);
-  opacity: 0.6;
+  color: var(--text-tertiary);
 }
 .server-setup-progress-dot.is-active,
 .server-setup-progress-dot.is-done {
-  opacity: 1;
   color: var(--text-primary);
 }
 .server-setup-progress-num {
@@ -682,7 +680,7 @@ html[data-tv-mode="true"] .server-setup-card .first-run-skip {
   padding: calc(10px * var(--density-scale)) calc(20px * var(--density-scale));
   border-radius: var(--r-pill);
   cursor: pointer;
-  color: var(--danger);
+  color: var(--danger-text);
   background: none;
   border: 0.75px solid rgba(var(--danger-rgb), 0.45);
 }

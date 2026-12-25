@@ -198,11 +198,15 @@
 
 .welcome-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--sp-sm);
 }
 .welcome-count {
+  flex: 1 1 auto;
+  text-align: center;
+  white-space: nowrap;
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-tertiary);
