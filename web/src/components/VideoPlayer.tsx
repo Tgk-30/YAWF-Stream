@@ -9605,7 +9605,7 @@ function WebviewPlayer({
                 : nativeExternalChooser
                 ? "Choose VLC or another installed video app"
                 : manualExternalUrl == null
-                ? "VLC, IINA, mpv, or your device player"
+                ? "VLC, mpv or another installed player"
                 : "Paste into VLC or another player"}
             </small>
           </span>
