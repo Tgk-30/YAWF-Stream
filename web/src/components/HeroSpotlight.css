@@ -178,8 +178,9 @@
   font-size: 1rem;
   font-weight: 700;
   /* Recolored per title by the content-aware extractor (falls back to accent). */
+  color: var(--on-title-accent, var(--on-accent));
   background: rgb(var(--title-accent-rgb, var(--accent-rgb)));
-  transition: background 0.5s ease;
+  transition: background 0.5s ease, color 0.5s ease;
 }
 .hero-info {
   padding: calc(15px * var(--density-scale)) calc(28px * var(--density-scale));

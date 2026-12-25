@@ -561,13 +561,14 @@ describe("HeroSpotlight backdrop preload effect", () => {
 });
 
 describe("HeroSpotlight per-title accent probe", () => {
-  it("sets --title-accent-rgb from the dominant backdrop color on probe load", () => {
-    // Drive a deterministic getImageData so extractDominantRGB returns a value.
+  it("makes the button readable whatever the dominant backdrop color is", () => {
+    // Drive a deterministic getImageData so extractDominantRGB returns a value:
+    // the grey of a snow scene, on which the dark label was 3 to 1 before.
     const vivid = new Uint8ClampedArray(24 * 14 * 4);
     for (let i = 0; i < vivid.length; i += 4) {
-      vivid[i] = 200; // R high
-      vivid[i + 1] = 40; // G low -> saturated, mid luminance
-      vivid[i + 2] = 40; // B low
+      vivid[i] = 72;
+      vivid[i + 1] = 94;
+      vivid[i + 2] = 102;
       vivid[i + 3] = 255;
     }
     const ctx = {
@@ -604,7 +605,16 @@ describe("HeroSpotlight per-title accent probe", () => {
       act(() => {
         probe!.onload?.();
       });
-      expect(hero.style.getPropertyValue("--title-accent-rgb")).not.toBe("");
+      const luminance = (value: string) => {
+        const [r, g, b] = value.match(/\d+/g)!.map((n) => {
+          const c = Number(n) / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const button = luminance(hero.style.getPropertyValue("--title-accent-rgb"));
+      const label = luminance(hero.style.getPropertyValue("--on-title-accent"));
+      expect((button + 0.05) / (label + 0.05)).toBeGreaterThanOrEqual(5);
     } finally {
       globalThis.Image = OriginalImage;
       getContextSpy.mockRestore();
