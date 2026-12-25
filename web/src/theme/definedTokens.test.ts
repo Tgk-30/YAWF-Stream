@@ -140,6 +140,22 @@ describe("theme tokens", () => {
         expect(rule, `${selector} ${token}`).toMatch(new RegExp(`${token}: rgba\\(2[35]`));
       }
     }
+    // The focus ring is mixed once on the root, so it stays the light theme's
+    // dark violet unless the surface sets it again.
+    for (const [path, selector] of [
+      ["src/components/VideoPlayer.css", ".player"],
+      ["src/components/EmbeddedPlayer.css", ".embed-player"],
+      ["src/components/TierOnboarding.css", ".tier-onboarding-card"],
+      ["src/components/ServerModeGate.css", ".server-gate"],
+    ]) {
+      const css = readFileSync(path, "utf8");
+      const from = css.indexOf(`:root[data-theme="light"] ${selector} {`);
+      expect(from, selector).toBeGreaterThanOrEqual(0);
+      const rule = css.slice(from, css.indexOf("}", from));
+      expect(rule, selector).toContain("--accent: rgb(140, 133, 250);");
+      expect(rule, selector).toContain("--focus-ring-color: rgba(140, 133, 250");
+      expect(rule, selector).toContain("--focus-ring: 0 0 0 2px rgba(140, 133, 250");
+    }
     const tiles = readFileSync("src/components/GenreCatalogGrid.css", "utf8");
     expect(tiles).toMatch(/\.genre-tile\.has-art \.genre-tile-label \{\s*color: rgba\(255, 255, 255/);
     expect(readFileSync("src/components/ServerModeGate.css", "utf8")).toMatch(

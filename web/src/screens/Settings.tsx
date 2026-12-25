@@ -1256,7 +1256,9 @@ export function Settings() {
             { value: "advanced", label: "Advanced" },
           ]}
           onChange={(v) => setExperience(v === "simple")}
-          infoTip="Advanced is the default. Simple hides Calendar, Assistant, and Debrid while keeping the essential screens and settings."
+          infoTip={`Advanced is the default. Simple hides ${
+            serverMode ? "Calendar and Assistant" : "Calendar, Assistant, and Debrid"
+          } while keeping the essential screens and settings.`}
         />
       </div>
 

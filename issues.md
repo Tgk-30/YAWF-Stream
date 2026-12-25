@@ -5148,10 +5148,12 @@ says otherwise.
 
 ## 455. In the light style, parts of the dark windows were hard to read (fixed)
 
-- **Where:** `web/src/components/TierOnboarding.css`, `VideoPlayer.css`, `EmbeddedPlayer.css`.
-- **What happened:** the first welcome window and the player stay dark in the light style, but
-  took a few of its colors. "Get started" and "Back" were dark on dark, and "Search" for
-  subtitles was white on pale violet.
+- **Where:** `web/src/components/TierOnboarding.css`, `VideoPlayer.css`, `EmbeddedPlayer.css`,
+  `ServerModeGate.css`.
+- **What happened:** the first welcome window, the player and the sign-in page stay dark in the
+  light style, but took a few of its colors. "Get started" and "Back" were dark on dark,
+  "Search" for subtitles was white on pale violet, and the ring around the selected field was
+  dark violet on nearly black. On a TV the ring is the only sign of where you are.
 - **Fix:** these windows use the colors of the dark style.
 
 ## 456. "Transcoding matrix" on the Server page stuck together (fixed)
@@ -5180,3 +5182,11 @@ says otherwise.
   where "Forward 10" used to break into two lines.
 - **Verified:** in the Android app (emulator) at 1.3 times and at double size, all pages, the
   player with its lists, the profile menu and the filters.
+
+## 459. The hint for "Simple" named a page a server profile does not have (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`.
+- **What happened:** "Simple hides Calendar, Assistant, and Debrid". Signed in to a server there
+  is no Debrid page, with or without Simple.
+- **Fix:** there the hint names Calendar and Assistant only.
+- **Verified:** in the Android TV app (emulator) with the remote, and by a test.

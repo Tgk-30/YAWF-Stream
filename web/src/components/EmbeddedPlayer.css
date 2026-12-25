@@ -50,6 +50,8 @@ html.mpv-active .embed-player * {
   --accent: rgb(140, 133, 250);
   --accent-rgb: 140, 133, 250;
   --on-accent: rgb(10, 11, 22);
+  --focus-ring-color: rgba(140, 133, 250, 0.9);
+  --focus-ring: 0 0 0 2px rgba(140, 133, 250, 0.7);
 }
 .embed-player.is-casting {
   background: #07080e;

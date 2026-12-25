@@ -22,6 +22,16 @@
   color: #f8fafc;
 }
 
+/* This screen is dark in every theme, so the light theme's dark focus ring
+   would not show on it. */
+:root[data-theme="light"] .server-gate {
+  --accent: rgb(140, 133, 250);
+  --accent-rgb: 140, 133, 250;
+  --on-accent: rgb(10, 11, 22);
+  --focus-ring-color: rgba(140, 133, 250, 0.9);
+  --focus-ring: 0 0 0 2px rgba(140, 133, 250, 0.7);
+}
+
 @supports (height: 100dvh) {
   .server-gate {
     height: 100dvh;
@@ -97,8 +107,6 @@ html[data-tv-mode="true"] .server-gate::-webkit-scrollbar {
   font: inherit;
 }
 
-/* This screen is dark in every theme; the light theme's hint colour is not
-   readable on it. */
 .server-gate-field input::placeholder {
   color: rgba(248, 250, 252, 0.62);
 }
