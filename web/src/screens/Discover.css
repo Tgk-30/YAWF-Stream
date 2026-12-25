@@ -96,6 +96,9 @@
     padding-left: calc(
       var(--nav-safe-left) + clamp(var(--sp-lg), 1.8vw, var(--sp-xl))
     );
+    /* The room for the menu must not come out of the title's width, and a
+       wide window has space for a long name. */
+    max-width: calc(max(760px, 50vw) + var(--nav-safe-left));
   }
 }
 

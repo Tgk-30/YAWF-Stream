@@ -1322,7 +1322,8 @@
 }
 .settings-source-main {
   display: grid;
-  grid-template-columns: minmax(136px, 0.4fr) minmax(0, 1fr);
+  /* The list is as wide as its longest name, also in a wider system font. */
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
   gap: var(--sp-sm);
   flex: 1 1 420px;
   min-width: 0;
