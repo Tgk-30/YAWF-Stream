@@ -59,7 +59,7 @@
   margin: 0;
   font-size: 0.8125rem;
   line-height: 1.45;
-  color: var(--danger, #ff8a8a);
+  color: var(--danger-text);
 }
 
 .error-boundary-actions {

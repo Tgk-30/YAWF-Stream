@@ -453,7 +453,10 @@
     max-width: 100%;
     min-height: 12px;
     overflow: hidden;
-    font-size: var(--nav-mobile-label-size, clamp(0.5625rem, calc(2.25vw * var(--text-scale)), 0.64062rem));
+    /* At most 12px: with very large text the bar would cut the names off.
+       Android enlarges px sizes too; lib/systemTextSize.ts sets the zoom. */
+    zoom: var(--nav-label-zoom, 1);
+    font-size: var(--nav-mobile-label-size, min(12px, clamp(0.5625rem, calc(2.25vw * var(--text-scale)), 0.64062rem)));
     font-weight: 760;
     line-height: 1.15;
     text-overflow: ellipsis;
@@ -466,7 +469,7 @@
 
   .nav-rail-btn.has-mobile-label .nav-rail-label::after {
     content: attr(data-mobile-label);
-    font-size: var(--nav-mobile-label-size, clamp(0.59375rem, calc(2.45vw * var(--text-scale)), 0.65625rem));
+    font-size: var(--nav-mobile-label-size, min(12px, clamp(0.59375rem, calc(2.45vw * var(--text-scale)), 0.65625rem)));
     line-height: 1.2;
   }
 
@@ -646,15 +649,11 @@
 
 @media (max-width: 950px) and (max-height: 500px) {
   .nav-rail {
+    --nav-mobile-label-size: min(12px, 0.65625rem);
     width: min(
       620px,
       calc(100vw - 32px - var(--safe-area-left) - var(--safe-area-right))
     );
-  }
-
-  .nav-rail-label,
-  .nav-rail-btn.has-mobile-label .nav-rail-label::after {
-    font-size: 0.65625rem;
   }
 }
 
@@ -673,10 +672,6 @@
     height: calc(var(--mobile-nav-height) - 10px);
     border-radius: calc(16px * var(--radius-scale));
     padding-inline: calc(1px * var(--density-scale));
-  }
-
-  .nav-rail-label {
-    font-size: 0.5625rem;
   }
 }
 

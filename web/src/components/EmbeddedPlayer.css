@@ -49,6 +49,7 @@ html.mpv-active .embed-player * {
   --glass-tint-control-hover: rgba(255, 255, 255, 0.09);
   --accent: rgb(140, 133, 250);
   --accent-rgb: 140, 133, 250;
+  --on-accent: rgb(10, 11, 22);
 }
 .embed-player.is-casting {
   background: #07080e;

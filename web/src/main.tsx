@@ -9,6 +9,7 @@ import { installAttentionGate } from "./lib/attention";
 import { initInstallPromptCapture } from "./lib/installPrompt";
 import { installExternalLinkHandler } from "./lib/externalLinks";
 import { installMobileSafeAreaInsets } from "./lib/mobileSafeArea";
+import { fitPhoneMenuToSystemText } from "./lib/systemTextSize";
 import { installSoftKeyboardWatch } from "./lib/softKeyboard";
 import { consumeLocalModeEntry, followServerURL } from "./lib/serverMode";
 import { deviceKind } from "./lib/platform";
@@ -78,6 +79,7 @@ installAttentionGate();
 // asynchronously, then refreshes are serialized across rotations and resizes.
 installMobileSafeAreaInsets();
 installSoftKeyboardWatch();
+fitPhoneMenuToSystemText();
 
 // Newer Android app versions let the page keep the status bar readable on a
 // light theme. Nothing loads where the app does not offer it.

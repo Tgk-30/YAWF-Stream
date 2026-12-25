@@ -213,7 +213,7 @@
 .cal-day.is-outside {
   background: rgba(0, 0, 0, 0.11);
 }
-.cal-day.is-outside .cal-day-number { opacity: 0.62; }
+.cal-day.is-outside .cal-day-number { opacity: 0.8; }
 /* Today is marked by the filled circle on the date alone (the calendar
    convention). A full inset ring on top of that read as a heavy selected-cell
    box; a faint wash is enough to carry the eye to the column. */
@@ -470,7 +470,7 @@
 }
 .cal-release-kind--episode {
   color: rgb(var(--accent-rgb));
-  background: rgba(var(--accent-rgb), 0.13);
+  background: rgba(var(--accent-rgb), 0.08);
 }
 .cal-release-kind--movie {
   color: var(--warning);

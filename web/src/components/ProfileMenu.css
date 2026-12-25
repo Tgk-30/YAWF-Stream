@@ -273,7 +273,7 @@
    it, so the failure has to be visible rather than silently ignored. */
 .profile-menu-error {
   margin: 0 0 var(--sp-sm);
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: 0.75rem;
   line-height: 1.4;
 }

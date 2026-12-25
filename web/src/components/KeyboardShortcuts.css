@@ -79,7 +79,8 @@
 }
 .ksh-row {
   display: grid;
-  grid-template-columns: 110px 1fr;
+  /* The key caps never break, so with large text they need more than 110px. */
+  grid-template-columns: minmax(110px, max-content) 1fr;
   align-items: center;
   gap: var(--sp-sm);
   font-size: 0.8125rem;

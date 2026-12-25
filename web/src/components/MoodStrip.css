@@ -51,7 +51,6 @@
   min-height: 40px;
   padding: calc(7px * var(--density-scale)) calc(16px * var(--density-scale));
   font-size: 0.8125rem;
-  color: #fff;
 }
 .mood-curate:disabled {
   opacity: 1;
@@ -104,7 +103,7 @@
 }
 
 .mood-status.is-error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* Search keeps discovery in the same visual rhythm as the title field and

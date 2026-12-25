@@ -35,7 +35,7 @@
   color: var(--warning, #fab85c);
 }
 .omdb-rating-rt .omdb-rating-value {
-  color: var(--danger, #fa7373);
+  color: var(--danger-text);
 }
 .omdb-rating-meta .omdb-rating-value {
   color: var(--success, #5cd98c);

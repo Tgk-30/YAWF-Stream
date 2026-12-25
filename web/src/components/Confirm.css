@@ -16,8 +16,9 @@
   padding: var(--sp-xl);
   border-radius: var(--r-lg);
 }
-/* Solid in the light theme: light glass over the dark scrim turned grey. */
-:root[data-theme="light"] .confirm {
+/* Solid in every theme: the page behind shone through the question, and light
+   glass over the dark scrim turned grey. */
+:root .confirm {
   background: linear-gradient(var(--glass-tint-hero), var(--glass-tint-hero)), var(--bg-2);
 }
 .confirm:focus {
@@ -45,7 +46,7 @@
 }
 .confirm-yes {
   border-color: rgba(var(--danger-rgb), 0.6);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .confirm-note {
   display: grid;

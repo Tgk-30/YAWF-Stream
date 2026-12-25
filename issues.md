@@ -5257,3 +5257,53 @@ says otherwise.
   hid most of the app behind them. Up to 1,440 pixels, the tablet picture was cut off on the right.
 - **Fix:** the phone picture comes from below, both are smaller on small windows, and nothing is cut
   off. Measured at seven widths from 768 to 1,920.
+
+## 454. Small text was too pale in many places (fixed)
+
+- **Where:** `web/src/theme/theme.css`, and the styles of Settings, Library, Calendar, filters and
+  categories.
+- **What happened:** all 13,000 texts of the app were measured against the picture behind them, in
+  three color styles, wide and on a phone. 346 were below the usual limit for readable text
+  (4.5 to 1). In the dark styles: small notes and the green "Ready" and "Online" on the Server
+  page, "Remove" in Library, chosen filters, the names of categories without a picture, and the
+  white text of "Curate" (Search) and of the red "Delete" in Library. Red error messages in
+  Midnight were just at the limit.
+- **Fix:** lighter green, grey and red for text, dark text on bright buttons. Lists inside a panel
+  are darker than the panel instead of lighter.
+- **Verified:** measured again. What is left is text that slides under the menu at the bottom of
+  a phone while scrolling.
+
+## 455. In the light style, parts of the dark windows were hard to read (fixed)
+
+- **Where:** `web/src/components/TierOnboarding.css`, `VideoPlayer.css`, `EmbeddedPlayer.css`.
+- **What happened:** the first welcome window and the player stay dark in the light style, but
+  took a few of its colors. "Get started" and "Back" were dark on dark, and "Search" for
+  subtitles was white on pale violet.
+- **Fix:** these windows use the colors of the dark style.
+
+## 456. "Transcoding matrix" on the Server page stuck together (fixed)
+
+- **Where:** `web/src/screens/Settings.css`.
+- **What happened:** heading, list and note had no space between them.
+- **Fix:** the same spacing as the other blocks.
+
+## 457. With text at double size, two windows did not fit (fixed)
+
+- **Where:** `web/src/components/KeyboardShortcuts.css`, `WelcomeGuide.css`.
+- **What happened:** in the list of shortcuts, "⌘K / Ctrl K" covered its explanation. In the
+  tour, "7 / 7" broke into two lines and "Get started" went past the edge.
+- **Fix:** the column of keys grows with the text, and the buttons of the tour move to a new line.
+
+## 458. With large system text on Android, names in the phone menu were cut off (fixed)
+
+- **Where:** `web/src/components/NavRail.css`, `web/src/lib/systemTextSize.ts`,
+  `web/src/screens/LibraryScreens.css`, `web/src/components/VideoPlayer.css`.
+- **What happened:** Android enlarges the text of an app by the size set for the whole phone. At
+  double size, "Discover" and "Watchlist" in the menu at the bottom were cut off, "Import" on the
+  Watchlist page went past the edge, and "Forward 10" in the player stuck out of its button. In a
+  browser with a large text size the menu was cut off in the same way.
+- **Fix:** the names in the menu stop growing where they would no longer fit. "Import" moves below
+  the heading. The buttons in the player are as wide as their text, also at the normal size,
+  where "Forward 10" used to break into two lines.
+- **Verified:** in the Android app (emulator) at 1.3 times and at double size, all pages, the
+  player with its lists, the profile menu and the filters.

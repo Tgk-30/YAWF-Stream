@@ -96,7 +96,7 @@
 }
 .downloads-cancel:hover {
   background: rgba(var(--danger-rgb), 0.12);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 /* Red is for Cancel and Delete. The shared button style turns red for all. */
 .downloads-actions .dl-icon-btn:not(.downloads-cancel):hover {
@@ -110,7 +110,7 @@
 .downloads-status-failed,
 .downloads-status-canceled {
   background: rgba(var(--danger-rgb), 0.13);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .downloads-status-paused {
   background: rgba(var(--warning-rgb), 0.14);

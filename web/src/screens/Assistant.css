@@ -50,7 +50,7 @@
 .assistant-error {
   margin: 0;
   font-size: 0.8125rem;
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .assistant-results {
