@@ -126,15 +126,8 @@
   height: 72px;
   margin-bottom: calc(20px * var(--density-scale));
   border-radius: calc(22px * var(--radius-scale));
-  color: #fff;
-  background: linear-gradient(
-    135deg,
-    rgba(var(--accent-rgb), 0.95),
-    rgba(var(--accent-secondary-rgb), 0.85)
-  );
-  box-shadow:
-    0 12px 32px rgba(var(--accent-rgb), 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  color: var(--on-accent);
+  background: var(--accent);
 }
 
 .welcome-title {
