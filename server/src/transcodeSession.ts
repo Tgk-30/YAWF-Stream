@@ -33,6 +33,10 @@ import {
 } from "./transcode.js";
 import { readInitialMpegTsVideoPresentationTimestamp } from "./transcodeTsClock.js";
 
+/** Windows may hold a file for a moment after ffmpeg has ended. */
+const removeDir = (dir: string): Promise<void> =>
+  rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+
 export const MANIFEST_NAME = "stream.m3u8";
 /** How many earlier WebVTT fragments a served fragment checks for cues that
  *  are still showing. Dialogue cues last seconds; a much longer caption that
@@ -500,7 +504,7 @@ export class TranscodeRegistry {
       .all() as Array<{ transcode_dir: string | null }>;
     for (const r of rows) {
       if (r.transcode_dir != null) {
-        void rm(r.transcode_dir, { recursive: true, force: true }).catch(() => {});
+        void removeDir(r.transcode_dir).catch(() => {});
       }
     }
     this.db.sqlite.prepare("UPDATE stream_sessions SET transcode_dir = NULL").run();
@@ -874,7 +878,7 @@ export class TranscodeRegistry {
       if (job != null) {
         await this.disposeJob(sessionId, job, false);
         if (job.children.some((child) => this.liveChildren.has(child))) return "unconfirmed" as const;
-        await rm(job.dir, { recursive: true, force: true });
+        await removeDir(job.dir);
         if (existsSync(job.dir)) return "unconfirmed" as const;
         this.db.sqlite.prepare("UPDATE stream_sessions SET transcode_dir = NULL WHERE id = ? AND transcode_dir = ?")
           .run(sessionId, job.dir);
@@ -966,10 +970,10 @@ export class TranscodeRegistry {
     if (!stopped) {
       // A signal is not process exit. Keep admission charged and remove output
       // only after a later actual exit, without holding callers indefinitely.
-      void exited.then(() => rm(job.dir, { recursive: true, force: true })).catch(() => {});
+      void exited.then(() => removeDir(job.dir)).catch(() => {});
       return;
     }
-    await rm(job.dir, { recursive: true, force: true }).catch(() => {});
+    await removeDir(job.dir).catch(() => {});
     if (clearSessionDir) {
       try {
         this.db.sqlite.prepare("UPDATE stream_sessions SET transcode_dir = NULL WHERE id = ?").run(sessionId);
@@ -1336,14 +1340,14 @@ export class TranscodeRegistry {
     }
     const dir = await mkdtemp(join(this.config.dataDir, "transcode-"));
     if (creation.cancelled) {
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      await removeDir(dir).catch(() => {});
       throw preparationCancelled();
     }
     if (
       this.lifecycle !== "open" ||
       (this.generations.get(sessionId) ?? 0) !== generation
     ) {
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      await removeDir(dir).catch(() => {});
       throw Object.assign(new Error("The transcode session was closed."), { statusCode: 410 });
     }
     let child: ChildProcess;
@@ -1352,14 +1356,14 @@ export class TranscodeRegistry {
       reservation: creation,
     });
     if (creation.cancelled) {
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      await removeDir(dir).catch(() => {});
       throw preparationCancelled();
     }
     if (
       this.lifecycle !== "open" ||
       (this.generations.get(sessionId) ?? 0) !== generation
     ) {
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      await removeDir(dir).catch(() => {});
       throw Object.assign(new Error("The transcode session was closed."), { statusCode: 410 });
     }
     const ladder = autoRenditions(streamProbe?.videoHeight);
@@ -1385,7 +1389,7 @@ export class TranscodeRegistry {
       try {
         assertCurrent();
       } catch (error) {
-        await rm(dir, { recursive: true, force: true }).catch(() => {});
+        await removeDir(dir).catch(() => {});
         throw error;
       }
     }
@@ -1397,7 +1401,7 @@ export class TranscodeRegistry {
       // spawn threw synchronously (e.g. fd/memory exhaustion) BEFORE the job was
       // registered - rm the orphaned dir now (the boot sweep only knows about
       // dirs recorded on a session row, so it could never reclaim this one).
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      await removeDir(dir).catch(() => {});
       throw err;
     }
     const children = [child];

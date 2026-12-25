@@ -5107,3 +5107,12 @@ says otherwise.
 - **What happened:** `nas:43110` worked in the first setup. In Settings the app tried a secure
   connection, which a server at home does not have.
 - **Fix:** both use the same rule.
+
+## 437. On Windows, the server gave up deleting a stream's files at the first try (fixed)
+
+- **Where:** `server/src/transcodeSession.ts`.
+- **What happened:** Windows can hold a file for a moment after the converter has ended. The
+  server then reported the old stream as not closed, or left its folder behind. Most likely the
+  cause of a test that failed on one of two equal Windows runs on GitHub.
+- **Fix:** it tries again for up to a second and a half.
+- **Test:** none of its own; the existing ones for closing a stream pass.
