@@ -42,6 +42,53 @@ fn follow_mode_does_not_expose_the_legacy_unvalidated_player_loader() {
 }
 
 #[test]
+fn follow_mode_cannot_write_or_delete_files_of_its_choice_or_add_addresses() {
+    let remote = include_str!("../permissions/remote-desktop-commands.toml");
+    for command in [
+        "download_",
+        "downloads_",
+        "transcode_",
+        "allow_own_address",
+        "keychain_",
+    ] {
+        assert!(!remote.contains(&format!("\"{command}")), "{command}");
+    }
+    // It names neither a folder nor a file that exists (SEC-021).
+    assert!(remote.contains("\"save_to_downloads\""));
+}
+
+#[test]
+fn only_the_bundled_pages_may_add_their_own_addresses() {
+    for (capability, permission, commands) in [
+        (
+            include_str!("../capabilities/default.json"),
+            "desktop-commands",
+            include_str!("../permissions/desktop-commands.toml"),
+        ),
+        (
+            include_str!("../capabilities/mobile.json"),
+            "mobile-commands",
+            include_str!("../permissions/mobile-commands.toml"),
+        ),
+    ] {
+        let capability: serde_json::Value = serde_json::from_str(capability).unwrap();
+        assert!(capability.get("remote").is_none());
+        let permissions = capability["permissions"].as_array().unwrap();
+        assert!(permissions.iter().any(|entry| entry == permission));
+        assert!(commands.contains("\"allow_own_address\""));
+        // The fixed rules keep to the usual ports.
+        let http = permissions
+            .iter()
+            .find(|entry| entry["identifier"] == "http:default")
+            .unwrap();
+        assert_eq!(
+            http["allow"],
+            serde_json::json!([{ "url": "https://**" }, { "url": "http://**" }])
+        );
+    }
+}
+
+#[test]
 fn mobile_capability_matches_the_explicit_main_window() {
     let capability: serde_json::Value =
         serde_json::from_str(include_str!("../capabilities/mobile.json")).unwrap();

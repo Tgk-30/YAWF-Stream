@@ -41,7 +41,7 @@ import { OllamaProvider } from "../services/ai/OllamaProvider";
 import { getSecretStore, getStore } from "../storage";
 import type { SecretStore } from "../storage";
 import type { ScreenId } from "../components/NavRail";
-import { appFetch } from "../lib/http";
+import { appFetch, rememberOwnAddress } from "../lib/http";
 import { isServerMode } from "../lib/serverMode";
 import type { NetworkMode } from "../lib/networkPolicy";
 import { DEFAULT_THEME_ID, resolveThemeId } from "../theme/themes";
@@ -1694,6 +1694,7 @@ function getOrBuildIndexerManager(settings: AppSettings): IndexerManager {
   }
   // `appFetch` is CORS-free under Tauri (routes indexer/addon hosts through
   // Rust) and degrades to the global fetch in a plain browser.
+  for (const config of indexerConfigs) rememberOwnAddress(config.baseURL);
   const manager = new IndexerManager(indexerConfigs, appFetch);
   indexerManagerCache = { signature, manager };
   return manager;
@@ -1786,6 +1787,7 @@ function buildAIProvider(settings: AppSettings): AIAssistantProvider | null {
   if (kind === "ollama") {
     const endpoint = settings.ollamaEndpoint.trim();
     if (endpoint.length === 0) return null;
+    rememberOwnAddress(endpoint);
     return new OllamaProvider(endpoint, modelArg, appFetch);
   }
   // Everything else is an OpenAI-compatible host (OpenAI, Gemini, OpenRouter,

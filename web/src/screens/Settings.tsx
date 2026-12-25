@@ -90,7 +90,7 @@ import { DebridServiceType } from "../services/debrid/models";
 import { AIProviderKind } from "../services/ai/models";
 import { fetchAvailableModels } from "../services/ai/ModelCatalog";
 import { readModelCache, writeModelCache } from "../services/ai/ModelCache";
-import { appFetch } from "../lib/http";
+import { appFetch, rememberOwnAddress } from "../lib/http";
 import { testDebridToken } from "../lib/onboardingValidation";
 import { getStore } from "../storage";
 import {
@@ -5219,6 +5219,7 @@ function ModelSelectField({ draft, patch }: TabProps) {
       if (!force && cacheFresh) return;
 
       setLoading(true);
+      if (provider === "ollama") rememberOwnAddress(endpoint);
       try {
         const models = await fetchAvailableModels({
           kind: provider,

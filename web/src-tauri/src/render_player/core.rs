@@ -970,6 +970,21 @@ fn validate_mpv_property(name: &str, value: &str) -> Result<(), String> {
                 Err(format!("{name} must be auto, no, or a numeric track id"))
             }
         }
+        "sub-color" | "sub-back-color" => {
+            let digits = value.strip_prefix('#').unwrap_or_default();
+            if matches!(digits.len(), 6 | 8) && digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+                Ok(())
+            } else {
+                Err(format!("{name} must be #RRGGBB or #AARRGGBB"))
+            }
+        }
+        "sub-border-style" => {
+            if matches!(value, "outline-and-shadow" | "background-box") {
+                Ok(())
+            } else {
+                Err("sub-border-style must be outline-and-shadow or background-box".to_string())
+            }
+        }
         "audio-device" => {
             if value.chars().count() > 256 {
                 Err("audio-device is too long".to_string())
@@ -2159,6 +2174,23 @@ mod tests {
         assert_eq!(validate_mpv_property("sid", "auto"), Ok(()));
         assert_eq!(validate_mpv_property("pause", "yes"), Ok(()));
         assert_eq!(validate_mpv_property("mute", "no"), Ok(()));
+        for (name, value) in [
+            ("sub-color", "#FFE066"),
+            ("sub-back-color", "#D9000000"),
+            ("sub-border-style", "background-box"),
+            ("sub-border-style", "outline-and-shadow"),
+        ] {
+            assert_eq!(validate_mpv_property(name, value), Ok(()), "{name}");
+        }
+        for (name, value) in [
+            ("sub-color", "red"),
+            ("sub-color", "#FFF"),
+            ("sub-back-color", "0/0/0"),
+            ("sub-back-color", "#D9000000 x"),
+            ("sub-border-style", "opaque-box,sub-file=/etc/passwd"),
+        ] {
+            assert!(validate_mpv_property(name, value).is_err(), "{name}");
+        }
         assert!(validate_mpv_property("aid", "none").is_err());
         assert!(validate_mpv_property("speed", "NaN").is_err());
         assert!(validate_mpv_property("pause", "false").is_err());

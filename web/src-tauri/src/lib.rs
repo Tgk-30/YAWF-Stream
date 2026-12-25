@@ -73,6 +73,9 @@ mod save_export;
 // DLNA/UPnP discovery and transport control for LAN MediaRenderers.
 mod cast;
 
+// Sources and AI services of one's own on a port of their own.
+mod own_addresses;
+
 // The external players we can detect + hand a stream to, in default-preference
 // order. macOS entries are .app names (opened via LaunchServices); "mpv" is also
 // probed on PATH for a CLI/Homebrew install with no .app.
@@ -853,7 +856,8 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         // At-most-one in-window render-API player (v0.5). On mobile this resolves
         // to the libmpv-free stub in render_player/stub.rs.
-        .manage(render_player::PlayerState::default());
+        .manage(render_player::PlayerState::default())
+        .manage(own_addresses::OwnAddresses::default());
 
     // State owned by the desktop-only modules above.
     #[cfg(desktop)]
@@ -991,6 +995,7 @@ pub fn run() {
         cast::cast_control,
         cast::cast_status,
         cast::cast_set_volume,
+        own_addresses::allow_own_address,
     ]);
 
     // Android: the desktop-only modules are not compiled in there at all.
@@ -1016,6 +1021,7 @@ pub fn run() {
         cast::cast_control,
         cast::cast_status,
         cast::cast_set_volume,
+        own_addresses::allow_own_address,
     ]);
 
     // iOS uses the shared mobile commands but does not register Android's
@@ -1041,6 +1047,7 @@ pub fn run() {
         cast::cast_control,
         cast::cast_status,
         cast::cast_set_volume,
+        own_addresses::allow_own_address,
     ]);
 
     #[cfg(target_os = "android")]

@@ -57,8 +57,6 @@ export interface EmbeddedCaptions {
 interface CaptionsMenuProps {
   /** Optional so the native player retains its existing downloaded-track API. */
   embedded?: EmbeddedCaptions;
-  /** The native player changes the size of its lines, not their colors. */
-  sizeOnly?: boolean;
   subs: UseSubtitleTracks;
   /** Auto-seed for the search box. */
   seedTitle: string;
@@ -77,7 +75,6 @@ interface CaptionsMenuProps {
 export function CaptionsMenu({
   subs,
   embedded,
-  sizeOnly = false,
   seedTitle,
   seedImdbId,
   seedSeason,
@@ -271,60 +268,56 @@ export function CaptionsMenu({
             </button>
           </div>
         </div>
-        {!sizeOnly && (
-          <>
-            <div className="captions-appearance-row">
-              <span className="captions-appearance-label">Color</span>
-              <div className="captions-color-swatches">
-                {SUBTITLE_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    className={`captions-swatch${
-                      settings.subtitleTextColor === c ? " is-active" : ""
-                    }`}
-                    style={{ background: c }}
-                    onClick={() => patchSub({ subtitleTextColor: c })}
-                    aria-label={`Subtitle color ${c}`}
-                    aria-pressed={settings.subtitleTextColor === c}
-                  />
-                ))}
-              </div>
-            </div>
-            <div className="captions-appearance-row">
-              <span className="captions-appearance-label">Background</span>
-              <div className="captions-delay-controls">
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={() =>
-                    patchSub({
-                      subtitleBgOpacity: Math.max(0, round2(settings.subtitleBgOpacity - 0.15)),
-                    })
-                  }
-                  aria-label="Less subtitle background"
-                >
-                  −
-                </button>
-                <span className="captions-delay-value">
-                  {Math.round(settings.subtitleBgOpacity * 100)}%
-                </span>
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={() =>
-                    patchSub({
-                      subtitleBgOpacity: Math.min(0.95, round2(settings.subtitleBgOpacity + 0.15)),
-                    })
-                  }
-                  aria-label="More subtitle background"
-                >
-                  +
-                </button>
-              </div>
-            </div>
-          </>
-        )}
+        <div className="captions-appearance-row">
+          <span className="captions-appearance-label">Color</span>
+          <div className="captions-color-swatches">
+            {SUBTITLE_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                className={`captions-swatch${
+                  settings.subtitleTextColor === c ? " is-active" : ""
+                }`}
+                style={{ background: c }}
+                onClick={() => patchSub({ subtitleTextColor: c })}
+                aria-label={`Subtitle color ${c}`}
+                aria-pressed={settings.subtitleTextColor === c}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="captions-appearance-row">
+          <span className="captions-appearance-label">Background</span>
+          <div className="captions-delay-controls">
+            <button
+              type="button"
+              className="chip"
+              onClick={() =>
+                patchSub({
+                  subtitleBgOpacity: Math.max(0, round2(settings.subtitleBgOpacity - 0.15)),
+                })
+              }
+              aria-label="Less subtitle background"
+            >
+              −
+            </button>
+            <span className="captions-delay-value">
+              {Math.round(settings.subtitleBgOpacity * 100)}%
+            </span>
+            <button
+              type="button"
+              className="chip"
+              onClick={() =>
+                patchSub({
+                  subtitleBgOpacity: Math.min(0.95, round2(settings.subtitleBgOpacity + 0.15)),
+                })
+              }
+              aria-label="More subtitle background"
+            >
+              +
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* AI translation (gated on a configured provider) */}

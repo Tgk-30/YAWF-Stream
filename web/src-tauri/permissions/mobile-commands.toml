@@ -26,4 +26,5 @@ commands.allow = [
   "cast_control",
   "cast_status",
   "cast_set_volume",
+  "allow_own_address",
 ]

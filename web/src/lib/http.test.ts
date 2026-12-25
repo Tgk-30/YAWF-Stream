@@ -30,6 +30,11 @@ vi.mock("@tauri-apps/plugin-http", () => ({
   fetch: (...args: unknown[]) => pluginFetch(...args),
 }));
 
+const invoke = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...args: unknown[]) => invoke(...args),
+}));
+
 /** Build a minimal Response-like object that satisfies `{ status, text() }`. */
 function fakeResponse(status: number, body: string) {
   return {
@@ -240,6 +245,41 @@ describe("appFetch - Tauri path", () => {
     const stopped = new Error("Request cancelled");
     pluginFetch.mockRejectedValue(stopped);
     await expect(appFetch("https://slow.example.com")).rejects.toBe(stopped);
+  });
+
+  it("asks the app to open a source on its own port, once and before the request", async () => {
+    isTauri.mockReturnValue(true);
+    const order: string[] = [];
+    invoke.mockImplementation(async () => { order.push("allow"); });
+    pluginFetch.mockImplementation(async () => { order.push("request"); return fakeResponse(200, "ok"); });
+    const { appFetch, rememberOwnAddress } = await loadHttp();
+    rememberOwnAddress(" http://127.0.0.1:9117/jackett ");
+    rememberOwnAddress("https://torrentio.strem.fun");
+    rememberOwnAddress("half typed");
+
+    await appFetch("https://torrentio.strem.fun/manifest.json");
+    await Promise.all([appFetch("http://127.0.0.1:9117/api"), appFetch("http://127.0.0.1:9117/dl")]);
+    // Nobody entered this one, so nothing is asked for.
+    await appFetch("http://127.0.0.1:9696/api");
+
+    expect(invoke.mock.calls).toEqual([["allow_own_address", { address: "http://127.0.0.1:9117" }]]);
+    expect(order).toEqual(["request", "allow", "request", "request", "request"]);
+  });
+
+  it("asks again after a refusal and leaves browsers alone", async () => {
+    isTauri.mockReturnValue(true);
+    invoke.mockRejectedValue(new Error("not allowed"));
+    pluginFetch.mockResolvedValue(fakeResponse(200, "ok"));
+    const { appFetch, rememberOwnAddress } = await loadHttp();
+    rememberOwnAddress("http://nas.local:11434");
+    await appFetch("http://nas.local:11434/api/tags");
+    await appFetch("http://nas.local:11434/api/tags");
+    expect(invoke).toHaveBeenCalledTimes(2);
+
+    isTauri.mockReturnValue(false);
+    globalFetch.mockResolvedValue(fakeResponse(200, "ok"));
+    await appFetch("http://nas.local:11434/api/tags");
+    expect(invoke).toHaveBeenCalledTimes(2);
   });
 
   it("falls back to global fetch only when the native transport import fails", async () => {
