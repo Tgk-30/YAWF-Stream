@@ -5229,3 +5229,19 @@ says otherwise.
 - **What happens:** they say "There is no Windows version yet", which is true today. The Windows app
   says so as well, but only testers have it.
 - **To do:** take the sentence out when the Windows version is published.
+
+## 465. The app named a Mac player on Windows and Linux (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** below "Open in external player" it said "VLC, IINA, mpv, or your device
+  player". IINA exists on Macs only.
+- **Fix:** "VLC, mpv or another installed player".
+
+## 466. On Windows, "Use Local Mode" ended in an empty window (fixed in draft #316)
+
+- **Where:** `web/src/main.tsx`, the service worker of the app's own pages.
+- **What happened:** after "Use Local Mode" on a server's sign-in page, the window was empty and
+  see-through. The app's own pages had saved a service worker, and on Windows its requests miss the
+  app and go to port 80 of the computer. The same cause can hit the second start of the app.
+- **Fix:** not in these parts. Draft #316 (Windows) stops the app's own pages from saving a worker
+  and removes a saved one.
