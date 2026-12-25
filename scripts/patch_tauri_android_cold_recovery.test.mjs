@@ -122,7 +122,7 @@ test("bundled entry is pinned to the current HTTP Android scheme and never suppl
   const conf=JSON.parse(readFileSync(new URL("../web/src-tauri/tauri.conf.json",import.meta.url),"utf8"));
   assert.equal(conf.app.windows[0].useHttpsScheme??false,false);
   const serverMode=readFileSync(new URL("../web/src/lib/serverMode.ts",import.meta.url),"utf8");
-  assert.ok(serverMode.includes('const ANDROID_LOCAL_ENTRY_HASH = "#yawf-local-mode"'));
+  assert.ok(serverMode.includes('const LOCAL_ENTRY_HASH = "#yawf-local-mode"'));
   assert.ok(serverMode.includes('page.protocol === "http:" && page.hostname === "tauri.localhost"'));
   const native=method(activity,"showRemoteRecoveryDialog");
   assert.equal(native.includes("configuredServer"),false);
@@ -131,14 +131,14 @@ test("bundled entry is pinned to the current HTTP Android scheme and never suppl
 
 test("startup consumes local entry before saved follow and therefore cannot immediately bounce back",()=>{
   const main=readFileSync(process.env.ANDROID_COLD_MAIN_SOURCE||new URL("../web/src/main.tsx",import.meta.url),"utf8");
-  const begin=main.indexOf("consumeAndroidLocalModeEntry();");
+  const begin=main.indexOf("consumeLocalModeEntry();");
   const end=main.indexOf("\nif (isTVMode())",begin);
   const follow=main.indexOf("const follow = followServerURL()");
   assert.ok(begin>=0&&end>follow&&begin<follow);
   const startup=main.slice(begin,end);
   let local=false;const replacements=[];
   runInNewContext(startup,{
-    consumeAndroidLocalModeEntry(){local=true;},
+    consumeLocalModeEntry(){local=true;},
     followServerURL(){return local?null:"https://saved.example";},
     URL,
     window:{location:{origin:"http://tauri.localhost",replace(url){replacements.push(url)}}}
