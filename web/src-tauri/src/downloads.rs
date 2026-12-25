@@ -1465,7 +1465,7 @@ mod tests {
     #[test]
     fn abort_handle_stops_the_native_worker_future() {
         let (abort, registration) = AbortHandle::new_pair();
-        let mut worker = Box::pin(Abortable::new(
+        let mut worker = std::pin::pin!(Abortable::new(
             futures_util::future::pending::<()>(),
             registration,
         ));
