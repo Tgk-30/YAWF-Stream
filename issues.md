@@ -5317,3 +5317,42 @@ says otherwise.
   is no Debrid page, with or without Simple.
 - **Fix:** there the hint names Calendar and Assistant only.
 - **Verified:** in the Android TV app (emulator) with the remote, and by a test.
+
+## 460. The search field was hard to read on a bright picture (fixed)
+
+- **Where:** `web/src/components/GlobalSearch.css`.
+- **What happened:** on a wide window the field lies on the large picture of Discover and was
+  see-through. Over snow or a bright sky, the pale words "Search movies & shows" nearly vanished.
+  On phones and TVs it was solid already.
+- **Fix:** solid everywhere, like the round profile picture next to it.
+- **Verified:** seen on five pictures and in four color styles.
+
+## 461. Dark text on a dark grey button in the large picture (fixed)
+
+- **Where:** `web/src/components/HeroSpotlight.tsx`.
+- **What happened:** "More info" or "Play" takes its color from the picture. For greyish pictures
+  that was a dark grey, with dark text on it (3 to 1).
+- **Fix:** the color is lightened until the text reads well on it (5.5 to 1), in every style.
+- **Verified:** measured and seen on all five sample films.
+
+## 462. Seven pictures of the sample catalog no longer existed (fixed)
+
+- **Where:** `web/src/data/fixtures.ts`.
+- **What happened:** the posters of "Twisters", "Conclave" and "The Walking Dead", and the large
+  pictures of four titles, were gone at the source. The first series, "Breaking Bad", had
+  none behind its title.
+- **Fix:** pictures that exist. All 60 were viewed next to their titles.
+
+## 463. On a small Windows screen, the bottom of the window was behind the taskbar (fixed)
+
+- **Where:** `web/src-tauri/tauri.conf.json`.
+- **What happened:** the window opened 860 high, also where the screen has less room, as on a
+  laptop at 150% scale. "Settings" in the menu was cut off.
+- **Fix:** the window opens in the middle and never larger than the free part of the screen.
+
+## 464. Once there is a Windows version, four texts are wrong (open)
+
+- **Where:** `web/src/screens/Settings.tsx` (three), `web/src/components/FirstRunWizard.tsx`.
+- **What happens:** they say "There is no Windows version yet", which is true today. The Windows app
+  says so as well, but only testers have it.
+- **To do:** take the sentence out when the Windows version is published.

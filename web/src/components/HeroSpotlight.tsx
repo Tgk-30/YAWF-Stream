@@ -32,6 +32,27 @@ interface HeroSpotlightProps {
   suspended?: boolean;
 }
 
+/** Text on the per-title accent, in every colour style. */
+const ON_TITLE_ACCENT = [10, 11, 22];
+
+function luminance(rgb: number[]): number {
+  const [r, g, b] = rgb.map((channel) => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Mix the colour with white until dark text on it has a contrast of 5.5 to 1. */
+function liftForDarkText(rgb: number[]): number[] {
+  const needed = 5.5 * (luminance(ON_TITLE_ACCENT) + 0.05) - 0.05;
+  let lifted = rgb;
+  for (let white = 0.04; luminance(lifted) < needed; white += 0.04) {
+    lifted = rgb.map((channel) => Math.round(channel + (255 - channel) * white));
+  }
+  return lifted;
+}
+
 /**
  * Content-aware accent: sample the backdrop down to a tiny canvas and average
  * the vivid (saturated, mid-luminance) pixels into one dominant RGB. Used to
@@ -73,9 +94,7 @@ function extractDominantRGB(img: HTMLImageElement): string | null {
     r = Math.round(r / n);
     g = Math.round(g / n);
     b = Math.round(b / n);
-    // Lift very dark averages so the glow reads against the dark scrim.
-    const lift = Math.max(0, 96 - (r + g + b) / 3);
-    return `${Math.min(255, r + lift)}, ${Math.min(255, g + lift)}, ${Math.min(255, b + lift)}`;
+    return liftForDarkText([r, g, b]).join(", ");
   } catch {
     return null; // tainted canvas (no CORS) - fall back to the global accent.
   }
@@ -221,12 +240,17 @@ export function HeroSpotlight({
   // (if CORS/extraction fails, the global accent stays).
   useEffect(() => {
     const el = heroRef.current;
+    const setAccent = (rgb: string) => {
+      heroRef.current?.style.setProperty("--title-accent-rgb", rgb);
+      heroRef.current?.style.setProperty("--on-title-accent", `rgb(${ON_TITLE_ACCENT.join(", ")})`);
+    };
     if (el) el.style.removeProperty("--title-accent-rgb");
+    if (el) el.style.removeProperty("--on-title-accent");
     if (!backdrop || backdropFailed || el == null || hidden || suspended) return;
     // Cache hit: no network fetch, no bitmap scan - just set the property.
     if (accentCache.has(backdrop)) {
       const cached = accentCache.get(backdrop);
-      if (cached != null) el.style.setProperty("--title-accent-rgb", cached);
+      if (cached != null) setAccent(cached);
       return;
     }
     let cancelled = false;
@@ -236,7 +260,7 @@ export function HeroSpotlight({
       if (cancelled) return;
       const rgb = extractDominantRGB(probe);
       cacheAccent(backdrop, rgb);
-      if (rgb && heroRef.current) heroRef.current.style.setProperty("--title-accent-rgb", rgb);
+      if (rgb) setAccent(rgb);
     };
     probe.onerror = () => {
       if (cancelled) return;

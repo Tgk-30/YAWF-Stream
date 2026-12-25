@@ -26,7 +26,7 @@ describe("loadDiscoverFixtures", () => {
       imdbRating: 8.9,
       tmdbId: 1396,
     });
-    expect(catalog.trendingTV[0]?.backdropPath).toBe("/9faGSphHrZYQz5MtBT5l4Yqfa6P.jpg");
+    expect(catalog.trendingTV[0]?.backdropPath).toBe("/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg");
   });
 
   it("always prefixes ids with tmdb- and normalizes missing backdrop to null", () => {
