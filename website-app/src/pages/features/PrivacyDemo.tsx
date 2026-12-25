@@ -211,7 +211,7 @@ export default function PrivacyDemo() {
                 aria-selected={mode === m.id}
                 onClick={() => setMode(m.id)}
                 className={cn(
-                  'relative z-10 rounded-chip px-4 py-2 font-mono text-[0.75rem] tracking-[0.04em] transition-colors duration-200',
+                  'relative z-10 whitespace-nowrap rounded-chip px-4 py-2 font-mono text-[0.75rem] tracking-[0.04em] transition-colors duration-200 max-[359px]:px-2 max-[359px]:tracking-normal',
                   mode === m.id ? 'text-brand' : 'text-ink-3 hover:text-ink-1',
                 )}
               >

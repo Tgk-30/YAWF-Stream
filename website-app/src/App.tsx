@@ -1,9 +1,9 @@
-import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import Lenis from 'lenis';
 import { gsap, ScrollTrigger } from '@/lib/gsap';
 import { prefersReducedMotion } from '@/lib/motion';
-import { scrollToTop, setLenis } from '@/lib/scroll';
+import { endScroll, scrollToTop, setLenis } from '@/lib/scroll';
 import Layout from '@/components/Layout';
 import Home from '@/pages/Home';
 
@@ -23,11 +23,20 @@ function RouteLoading() {
   );
 }
 
-/** Resets scroll to top on route change (through Lenis) and re-measures pins. */
+/** Opens every page at its top (through Lenis) and re-measures pins. After "Back"
+ *  and "Forward" the browser returns to the old place by itself. */
 function ScrollManager() {
   const { pathname } = useLocation();
+  const type = useNavigationType();
+  const shown = useRef('');
+  // Before the new page measures itself: it must not see the old page's position.
+  useLayoutEffect(() => {
+    if (shown.current === pathname) return;
+    shown.current = pathname;
+    if (type === 'POP') endScroll();
+    else scrollToTop();
+  }, [pathname, type]);
   useEffect(() => {
-    scrollToTop();
     ScrollTrigger.refresh();
   }, [pathname]);
   return null;

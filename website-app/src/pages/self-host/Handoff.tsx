@@ -97,7 +97,7 @@ export default function Handoff() {
             initial={reduced ? { opacity: 0 } : { opacity: 0, rotateY: -20 }}
             whileInView={{ opacity: 1, rotateY: -8 }}
             whileHover={reduced ? undefined : { rotateY: 0 }}
-            viewport={{ once: true, amount: 0.7 }}
+            viewport={{ once: true, amount: 0.3 }}
             transition={
               reduced
                 ? { duration: 0.2 }
@@ -108,6 +108,8 @@ export default function Handoff() {
             <div className="glass-panel relative overflow-hidden rounded-stage p-3 shadow-card">
               <img
                 src={asset('qr-handoff.jpg')}
+                width={1536}
+                height={1024}
                 alt="Desktop app showing a glowing QR code card with a short setup URL"
                 loading="lazy"
                 draggable={false}

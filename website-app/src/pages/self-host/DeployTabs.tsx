@@ -126,7 +126,8 @@ export default function DeployTabs() {
 
         <Tabs value={tab} onValueChange={onTabChange} className="mt-12">
           <div className="flex justify-center overflow-x-auto pb-1">
-            <TabsList className="h-auto rounded-chip border border-line bg-[var(--surface-glass)] p-1 backdrop-blur">
+            {/* Starts at the left: centred, a phone could not scroll to the first tab. */}
+            <TabsList className="h-auto justify-start rounded-chip border border-line bg-[var(--surface-glass)] p-1 backdrop-blur">
               {TABS.map((t) => (
                 <TabsTrigger
                   key={t.id}

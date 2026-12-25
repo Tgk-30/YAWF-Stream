@@ -182,7 +182,7 @@ export default function Hero() {
             </span>
           </h1>
 
-          <p className="hero-lede lede mt-7 max-w-[560px]">
+          <p className="hero-lede lede mt-7 max-w-[560px] md:max-lg:max-w-[480px]">
             One server, every person. Personal watchlists, histories, and resume points - plus the controls that make
             a shared screen safe for the smallest viewers.
           </p>

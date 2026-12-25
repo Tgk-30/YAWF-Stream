@@ -31,6 +31,8 @@ export default function HandoffStrip() {
             <div className="relative w-[240px] -rotate-2 overflow-hidden rounded-2xl border border-line shadow-card transition-[transform,box-shadow] duration-500 ease-expo group-hover:rotate-0 group-hover:shadow-glow-brand">
               <img
                 src={asset('qr-handoff.jpg')}
+                width={1536}
+                height={1024}
                 alt="Desktop app showing a glowing QR code that hands the setup URL to a phone"
                 loading="lazy"
                 draggable={false}

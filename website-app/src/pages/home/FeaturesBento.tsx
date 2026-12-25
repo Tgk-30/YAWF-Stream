@@ -245,7 +245,7 @@ export default function FeaturesBento() {
           link={{ to: '/features', label: 'All features' }}
         />
 
-        <div className="mt-14 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="mt-14 grid grid-cols-1 gap-6 sm:grid-flow-row-dense sm:grid-cols-2 lg:grid-flow-row lg:grid-cols-6">
           {CARDS.map((card, i) => {
             const Icon = card.icon;
             return (

@@ -5198,3 +5198,62 @@ says otherwise.
   round labels. Seven symbols next to long texts were pressed narrower, one to less than half. The
   dot at the end of the progress bars was squashed as well, at every window size.
 - **Fix:** the labels stay on one line, symbols keep their shape, and the dots are round.
+
+## 447. The website's Features page opened in the middle (fixed)
+
+- **Where:** `website-app/src/App.tsx`, `src/pages/Features.tsx`, `src/pages/features/ChapterNav.tsx`.
+  In the website since version 0.9.15.
+- **What happened:** scroll down on the start page, then press "Features" in the menu. The page opened
+  at the top and jumped to the middle about a second later. While the new page was being built, the
+  old position was still there. The bar with the eight sections took it for a section, wrote that into
+  the address, and the page followed the address. After "Back", the bar could name the wrong section.
+- **Fix:** a page opened by a link starts at the top before it measures itself. "Back" and "Forward"
+  leave the place to the browser. Only the address the visitor came with moves the page to a section.
+
+## 448. On the website, "Back" could land in the wrong place, and pages jumped while loading (fixed)
+
+- **Where:** `website-app/src/components/DeviceFrame.tsx` and the two pictures with the phone code.
+- **What happened:** the page did not know the size of the app pictures until they were loaded. It
+  grew by up to 1,730 pixels while someone was already reading. With reduced motion, "Back" to the
+  start page ended 1,730 pixels too low.
+- **Fix:** the pictures have their size from the start.
+
+## 449. On phones, the first of the "Four ways in" on the website could not be reached (fixed)
+
+- **Where:** `website-app/src/pages/self-host/DeployTabs.tsx`, `src/components/ui/tabs.tsx`.
+- **What happened:** the row of tabs is wider than a phone and was centred. Its left end, "Docker
+  (Ubuntu)", lay outside the screen, and a row cannot be scrolled further left than its start.
+- **Fix:** the row starts at the left. "Full Local" on the Features page also stays on one line.
+
+## 450. The website on tablets: too wide, text on text (fixed)
+
+- **Where:** Self-host, start and Household pages, from 768 to 1,180 pixels wide.
+- **What happened:** an invisible hint made the Self-host page 43 pixels too wide, and the hint would
+  have been cut off. In the drawing of the security model, the labels ran into the boxes. On the start
+  page, the text about profiles ran across the TV in the picture, and two cards had a gap beside them.
+- **Fix:** the hint lines up with its box, the drawing is upright on tablets, the text keeps to its
+  half, and the cards close the gaps. All pages were measured at nine widths from 320 to 1,920.
+
+## 451. Without graphics acceleration, text showed through the website's menu (fixed)
+
+- **Where:** `website-app/src/components/Navbar.tsx`, `src/pages/features/ChapterNav.tsx`.
+- **What happened:** the menu relied on the browser blurring what is behind it. A browser without
+  graphics acceleration (seen in Firefox) does not blur, so two texts lay on top of each other.
+- **Fix:** the menu and the bar with the sections are almost solid.
+
+## 452. On the website, the bar with the sections missed a section after a quick scroll (fixed)
+
+- **Where:** `website-app/src/pages/features/ChapterNav.tsx`.
+- **What happened:** the bar only noticed when a section began or ended. On a tablet, a quick scroll
+  jumps over both. "Profiles" stayed marked, and in the address, while Playback, Player and Series
+  were on the screen.
+- **Fix:** the bar looks at the position after every scroll.
+
+## 453. On tablets, app pictures on the website slid over the text (fixed)
+
+- **Where:** `website-app/src/pages/home/Showcase.tsx`.
+- **What happened:** in the third step on the start page, "Play", the phone picture came in from the
+  left, over the text. On a tablet it stayed on the end of it, and the phone and the tablet picture
+  hid most of the app behind them. Up to 1,440 pixels, the tablet picture was cut off on the right.
+- **Fix:** the phone picture comes from below, both are smaller on small windows, and nothing is cut
+  off. Measured at seven widths from 768 to 1,920.
