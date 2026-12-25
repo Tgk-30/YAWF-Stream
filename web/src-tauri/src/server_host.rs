@@ -1010,7 +1010,15 @@ mod desktop_env_tests {
             let state = launched("exit 3");
             // Gone before the first look. While it is still alive, another
             // test that happens to get this port could answer in its place.
-            state.process.lock().unwrap().as_mut().unwrap().child.wait().unwrap();
+            state
+                .process
+                .lock()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .child
+                .wait()
+                .unwrap();
             let started = Instant::now();
             let error = wait_for_start(&state, port, 1).unwrap_err();
             assert!(error.contains("stopped while it was starting"), "{error}");
