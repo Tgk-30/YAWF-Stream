@@ -2647,6 +2647,33 @@ describe("Detail play", () => {
     );
   });
 
+  it("offers the next episode only after it has aired", async () => {
+    const getSeasons = vi.fn(async () => [{ seasonNumber: 1, episodeCount: 3 }]);
+    const getEpisodes = vi.fn(async () => [
+      { seasonNumber: 1, episodeNumber: 1, airDate: "2020-01-01" },
+      { seasonNumber: 1, episodeNumber: 2, airDate: "2020-01-08" },
+      { seasonNumber: 1, episodeNumber: 3, airDate: "2999-01-15" },
+    ]);
+    const player = await playSeriesEpisode({ season: 1, episode: 1 }, getSeasons, getEpisodes);
+    expect(player).toHaveAttribute("data-up-next", "S1 E2");
+
+    cleanup();
+    const newest = await playSeriesEpisode({ season: 1, episode: 2 }, getSeasons, getEpisodes);
+    expect(newest).toHaveAttribute("data-up-next", "");
+  });
+
+  it("does not offer a season that starts later", async () => {
+    const getSeasons = vi.fn(async () => [
+      { seasonNumber: 1, episodeCount: 1 },
+      { seasonNumber: 2, episodeCount: 8, airDate: "2999-02-01" },
+    ]);
+    const getEpisodes = vi.fn(async () => [
+      { seasonNumber: 1, episodeNumber: 1, airDate: "2020-01-01" },
+    ]);
+    const player = await playSeriesEpisode({ season: 1, episode: 1 }, getSeasons, getEpisodes);
+    expect(player).toHaveAttribute("data-up-next", "");
+  });
+
   it("does not queue a speculative next episode when its canonical guide request fails", async () => {
     const getSeasons = vi.fn(async () => [{ seasonNumber: 1, episodeCount: 2 }]);
     const getEpisodes = vi.fn(async () => [

@@ -39,7 +39,9 @@ import {
 } from "../data/episodeSource";
 import { filterStreamRows } from "../data/streams";
 import { EpisodePicker } from "../components/EpisodePicker";
+import { airsAfter } from "../lib/episodeAirDate";
 import { loadEpisodeOverrides, withEpisodeOverride } from "../lib/episodeOverrides";
+import { localISODate } from "../lib/metadata";
 import { DetailHero, type TasteSignal } from "../components/DetailHero";
 import { RatingReveal } from "../components/RatingReveal";
 import { DetailAnalysis } from "../components/DetailAnalysis";
@@ -712,18 +714,24 @@ export function Detail() {
     services.tmdb,
     detail.data.imdbId,
   );
-  const upNextTarget = useMemo(
-    () =>
-      player?.episodeId != null &&
-      player.season != null &&
-      player.episode != null
-        ? nextEpisodeFor(
-            { season: player.season, episode: player.episode },
-            seasonsState.seasons,
-          )
-        : null,
-    [player, seasonsState.seasons],
-  );
+  const upNextTarget = useMemo(() => {
+    if (player?.episodeId == null || player.season == null || player.episode == null) return null;
+    const next = nextEpisodeFor(
+      { season: player.season, episode: player.episode },
+      seasonsState.seasons,
+    );
+    if (next == null) return null;
+    // An episode that has not aired yet has nothing to play. A new season's
+    // own date counts while its episodes are not loaded.
+    const airDate =
+      selectedSeasonEpisodes.episodes.find(
+        (ep) => ep.seasonNumber === next.season && ep.episodeNumber === next.episode,
+      )?.airDate ??
+      (next.episode === 1
+        ? seasonsState.seasons.find((s) => s.seasonNumber === next.season)?.airDate
+        : null);
+    return airsAfter(airDate, localISODate(Date.now())) ? null : next;
+  }, [player, seasonsState.seasons, selectedSeasonEpisodes.episodes]);
   const seriesWatched =
     detailItem?.type === "series" &&
     seriesIsWatched(watchedDetail.episodeIds, seasonsState.seasons);
@@ -1724,8 +1732,7 @@ export function Detail() {
         episode.seasonNumber === upNextTarget.season &&
         episode.episodeNumber === upNextTarget.episode,
       );
-      const today = new Date().toISOString().slice(0, 10);
-      if (target == null || (target.airDate != null && target.airDate > today)) return;
+      if (target == null || airsAfter(target.airDate, localISODate(Date.now()))) return;
       await getStore().recordHistory({
         mediaId: detailItem.id,
         episodeId: episodeIdFor(upNextTarget.season, upNextTarget.episode),

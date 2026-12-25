@@ -4814,3 +4814,105 @@ Design observations rather than defects; each works as built.
   explicitly enable the public built-in scrapers".
 - **Fix:** it says that they are on; the advice only shows while they are off.
 - **Verified:** a test for both cases; looked at in the Mac app.
+
+## 405. Two explanations still described Instant streams only (fixed)
+
+- **Found by:** going through Settings and the tour on the TV with the final pages.
+- **Where:** `web/src/screens/Settings.tsx`, `web/src/components/WelcomeGuide.tsx`,
+  `TierOnboarding.tsx`.
+- **What happened:** the tour told everybody to pick "a stream marked green Instant", and the
+  help for "Auto-play next episode" said that only an instant stream starts by itself. With
+  Real-Debrid that mark never shows (399), and since 402 a season pack goes on by itself too.
+- **Fix:** both say what really happens, and "Show cached streams only" says when it has no
+  effect.
+- **Verified:** the tests of the tour and Settings; looked at in the browser.
+
+## 406. An episode that has not aired yet was "Up next" and started by itself (fixed)
+
+- **Found by:** playing the newest episode of a series to its end on the TV.
+- **Where:** `web/src/screens/Detail.tsx`.
+- **What happened:** after S2 E2 the card said "Up next S2 E3, playing in 9s", although E3 airs
+  four days later. For a real series that ends in an empty list of releases, after every new
+  episode of a show somebody follows week by week.
+- **Fix:** an episode (or a new season) with a later date is not offered. The day is the
+  viewer's own, as in the episode list; Continue Watching used the day in London before.
+- **Verified:** two new tests that fail without the change; seen in the browser and on the TV.
+
+## 407. Discover showed a series twice, and both cards opened the same episode (fixed)
+
+- **Found by:** leaving two episodes of one series unfinished on the TV.
+- **Where:** `web/src/screens/Discover.tsx`, `web/src/storage/models.ts`.
+- **What happened:** Continue Watching had a card for S1 E2 and one for S2 E3. A card opens the
+  title at the episode watched last, so the second one opened S1 E2 as well. History already
+  showed one card per title.
+- **Fix:** Discover and History use the same rule: one card per title, the newest episode.
+- **Verified:** a new test that fails without the change; seen on the TV.
+
+## 408. The subtitle panel opened on the other side of the screen (fixed)
+
+- **Found by:** looking at the pictures of the last complete walk in the browser.
+- **Where:** `web/src/components/VideoPlayer.css`.
+- **What happened:** the CC button is at the bottom right, its panel opened at the bottom left.
+  In a window of medium width both panels also covered half of Play.
+- **Fix:** it opens above its button, where Playback settings opens too. Where Play has a row of
+  its own, both end above that row.
+- **Verified:** looked at in the browser at five widths.
+
+## 409. Picture in picture left stray text behind the player's controls (fixed)
+
+- **Found by:** looking at the pictures of the last complete walk in the browser.
+- **Where:** `web/src/components/VideoPlayer.tsx`, `VideoPlayer.css`.
+- **What happened:** with the film in its small window, Chrome's own line "Playing in
+  picture-in-picture" stood across YAWF's title, and the subtitle lay on the seek bar.
+- **Fix:** the big page shows an icon and "Playing in a small window". A click still pauses.
+- **Verified:** the test of the button; looked at in the browser.
+
+## 410. One button of a title page stood alone on a second line (fixed)
+
+- **Found by:** the same pictures.
+- **Where:** `web/src/components/DetailHero.css`.
+- **What happened:** the row of buttons was as narrow as the text above it, so "Request" went to
+  a line of its own, with half the page empty beside it.
+- **Fix:** only the text keeps that width; the buttons use the room there is.
+- **Verified:** looked at in the browser at three widths.
+
+## 411. In the Mac and Linux player the subtitle panel said Off while a subtitle showed (fixed)
+
+- **Found by:** opening "Search and translate subtitles" in the last Mac build.
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** the panel knew downloaded subtitles only. With the film's own English line on
+  the screen it had "Off" ticked, did not list English, and pressing Off changed nothing.
+- **Fix:** it lists the film's own subtitles as the browser's player does, and Off turns them off.
+- **Verified:** a new test; seen in the Mac app.
+
+## 412. The Mac, Windows and Linux player ignored the chosen look of subtitles (size fixed, colors open)
+
+- **Found by:** pressing the buttons under "Appearance" in the subtitle panel of the Mac app.
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`, `web/src/components/player/CaptionsMenu.tsx`.
+- **What happened:** size, color and background from Settings and from the panel changed nothing in
+  the app's own player. Playback settings had a second size, which was forgotten after each film.
+  The TV app's player ignored all three: it follows the TV's own caption settings.
+- **Fix:** there is one size, used by every player except the TV's, and it is kept. The panel no
+  longer offers color and background where the player cannot change them, and Settings says on a
+  TV and in a desktop app what applies there.
+- **Still open:** color and background in the desktop app's own player. The app allows its pages only a
+  fixed list of player settings, and these two are not on it. Adding them needs the owner's yes.
+- **Verified:** a new test; seen in the Mac app.
+
+## 413. One of the native tests could fail by chance (fixed)
+
+- **Found by:** the last run of the native tests.
+- **Where:** the tests in `web/src-tauri/src/server_host.rs`.
+- **What happened:** the test of a server that dies while starting took a free port and gave it
+  back. Another test could get the same port and answer in the dead server's place.
+- **Fix:** the server is already gone when the test looks for the first time.
+- **Verified:** the native tests.
+
+## 414. The Mac player listed every sound device twice (fixed)
+
+- **Found by:** opening "Audio output device" in the Mac app's player.
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** macOS has two sound systems and each brings its own list, so "MacBook Pro
+  Speakers" and the others stood there twice. "Autoselect device" was "System default" again.
+- **Fix:** each device once. Two different devices with the same name both stay.
+- **Verified:** a new test; seen in the Mac app.

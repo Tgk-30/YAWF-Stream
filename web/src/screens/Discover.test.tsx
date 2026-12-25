@@ -507,6 +507,21 @@ describe("Discover Continue Watching", () => {
     expect(screen.queryByText("cw-viewed")).toBeNull();
   });
 
+  it("shows a series once, at the episode watched last", () => {
+    const episode = (id: string, episodeId: string, lastWatched: string) => ({
+      ...historyRecord(id, 50, 100), mediaId: "show", episodeId, lastWatched, preview: preview("show"),
+    });
+    mockContinueWatching = [
+      episode("older", "s2e3", "2026-01-01T10:00:00.000Z"),
+      { ...historyRecord("film", 50, 100), lastWatched: "2026-01-02T10:00:00.000Z" },
+      episode("newer", "s1e2", "2026-01-03T10:00:00.000Z"),
+    ];
+    mockDiscover = { data: fullData(), loading: false };
+    render(<Discover />);
+    const cards = within(screen.getByTestId("cw-rail")).getAllByRole("button");
+    expect(cards.map((card) => card.textContent)).toEqual(["cw-newer", "cw-film"]);
+  });
+
   it("hides the rail entirely when nothing is resumable (hasResumePoint filter)", () => {
     mockContinueWatching = [
       historyRecord("done", 99, 100), // 99% → excluded

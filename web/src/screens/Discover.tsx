@@ -9,7 +9,7 @@
 import type { MediaPreview } from "../models/media";
 import { useDiscover } from "../data/discover";
 import { useAppStore } from "../store/AppStore";
-import { hasResumePoint } from "../storage/models";
+import { resumeCards } from "../storage/models";
 import { type BrowseContext } from "../data/browse";
 import { HeroSpotlight } from "../components/HeroSpotlight";
 import { ContinueWatchingRail } from "../components/ContinueWatchingRail";
@@ -44,10 +44,9 @@ export function Discover({ onSelect }: DiscoverProps) {
   useRetryWhenServerReturns(error != null, retry);
 
   // Continue Watching surfaces real resume points and explicit queued-next
-  // handoffs. Ordinary zero-progress viewed rows remain excluded.
-  const resumable = continueWatching.filter(
-    (row) => row.queuedNext || hasResumePoint(row),
-  );
+  // handoffs, one per title: a card opens the title at its newest episode.
+  // Ordinary zero-progress viewed rows remain excluded.
+  const resumable = resumeCards(continueWatching);
 
   // "See all" → open the full paginated Browse for a rail's exact category.
   const seeAll = (ctx: BrowseContext) => () => openBrowse(ctx);

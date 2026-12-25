@@ -103,6 +103,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-md);
+}
+/* Lines of text stay short. The buttons may use the room beside them. */
+.detail-hero-info > :not(.detail-hero-actions) {
   max-width: 760px;
 }
 

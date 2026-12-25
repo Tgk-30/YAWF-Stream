@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { Suspense } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -16,6 +16,10 @@ const renderPlayerMock = vi.hoisted(() => ({
   getProperty: vi.fn(),
 }));
 const iconMock = vi.hoisted(() => vi.fn(({ name }: { name: string }) => <span data-icon={name} />));
+const storeMock = vi.hoisted(() => ({
+  settings: { subtitleFontScale: 1, subtitleTextColor: "#ffffff", subtitleBgOpacity: 0.55 },
+  updateSettings: vi.fn(),
+}));
 const openInExternalPlayerMock = vi.hoisted(() => vi.fn(async () => "opened"));
 
 const tauriWindowMock = vi.hoisted(() => ({
@@ -45,6 +49,14 @@ vi.mock("../lib/tauri", () => ({
 
 vi.mock("./Icon", () => ({
   Icon: iconMock,
+}));
+
+// The player's subtitle panel reads its look from here.
+vi.mock("../store/AppStore", () => ({
+  useAppStore: () => ({
+    settings: storeMock.settings,
+    updateSettings: storeMock.updateSettings,
+  }),
 }));
 
 import { EmbeddedPlayer } from "./EmbeddedPlayer";
@@ -643,6 +655,34 @@ describe("EmbeddedPlayer playback controls", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
     expect(screen.getByRole("menuitemradio", { name: "English" })).toBeInTheDocument();
+  });
+
+  it("lists the file's own subtitles in the search panel, where Off turns them off", async () => {
+    renderPlayerMock.getProperty.mockResolvedValue([
+      { id: 11, type: "sub", lang: "eng", title: "eng", selected: true },
+      { id: 12, type: "sub", lang: "fre", title: "fre" },
+    ]);
+    render(
+      <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />,
+    );
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    emitProperty("track-list/count", 2);
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "English" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Search and translate/ }));
+    const panel = await screen.findByRole("dialog", { name: "Subtitles" });
+    expect(within(panel).getByRole("button", { name: "English" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(panel).getByRole("button", { name: "French" })).toHaveAttribute("aria-pressed", "false");
+    const off = within(panel).getByRole("button", { name: "Off" });
+    expect(off).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(off);
+    expect(renderPlayerMock.setProperty).toHaveBeenLastCalledWith("sid", "no");
+    expect(off).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(panel).getByRole("button", { name: "French" }));
+    expect(renderPlayerMock.setProperty).toHaveBeenLastCalledWith("sid", "12");
   });
 
   it("lifts the subtitle line above the time bar while the controls show", async () => {
@@ -1745,9 +1785,47 @@ describe("EmbeddedPlayer popover material", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));
     const subtitleSize = screen.getByRole("slider", { name: /Subtitle size/ });
-    fireEvent.change(subtitleSize, { target: { value: "1.75" } });
+    fireEvent.change(subtitleSize, { target: { value: "1.7" } });
 
-    expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("sub-scale", 1.75);
+    expect(storeMock.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ subtitleFontScale: 1.7 }));
+  });
+
+  it("lists each sound device once", async () => {
+    // Every property answers with this list; only the menu of devices reads it as one.
+    renderPlayerMock.getProperty.mockResolvedValue([
+      { name: "auto", description: "Autoselect device" },
+      { name: "coreaudio/a", description: "Headphones" },
+      { name: "coreaudio/b", description: "USB DAC" },
+      { name: "coreaudio/c", description: "USB DAC" },
+      { name: "avfoundation/a", description: "Headphones" },
+    ]);
+    render(<EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />);
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const list = await screen.findByRole("combobox", { name: /Audio output device/ });
+    await waitFor(() => expect(within(list).getAllByRole("option").map((option) => option.textContent))
+      .toEqual(["System default", "Headphones", "USB DAC", "USB DAC"]));
+  });
+
+  it("shows subtitles in the size chosen in Settings, and in the panel's", async () => {
+    storeMock.settings = { ...storeMock.settings, subtitleFontScale: 1.4 };
+    onTestFinished(() => { storeMock.settings = { ...storeMock.settings, subtitleFontScale: 1 }; });
+    const player = <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />;
+    const { rerender } = render(player);
+    await waitFor(() => expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("sub-scale", 1.4));
+
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Search and translate/ }));
+    const panel = await screen.findByRole("dialog", { name: "Subtitles" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Larger subtitles" }));
+    expect(storeMock.updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ subtitleFontScale: 1.5 }));
+    // mpv is not told about these, so they aren't offered here.
+    expect(within(panel).queryByText("Color")).toBeNull();
+    expect(within(panel).queryByText("Background")).toBeNull();
+
+    storeMock.settings = { ...storeMock.settings, subtitleFontScale: 1.5 };
+    rerender(<EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />);
+    expect(renderPlayerMock.setProperty).toHaveBeenLastCalledWith("sub-scale", 1.5);
   });
 
   it("applies a playback speed selection and closes the popover", async () => {

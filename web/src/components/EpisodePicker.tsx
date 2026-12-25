@@ -16,7 +16,7 @@ import { seasonIsWatched } from "../data/watchedState";
 import { Icon } from "./Icon";
 import { ImgWithFallback } from "./ImgWithFallback";
 import { isNetworkAllowed } from "../lib/networkPolicy";
-import { episodeAirDateLabel } from "../lib/episodeAirDate";
+import { airsAfter, episodeAirDateLabel } from "../lib/episodeAirDate";
 import { localISODate } from "../lib/metadata";
 import "./EpisodePicker.css";
 
@@ -64,11 +64,6 @@ interface EpisodePickerProps {
   onToggleSeriesWatched?: (watched: boolean) => void;
   /** True only when every regular TMDB season is complete. */
   seriesWatched?: boolean;
-}
-
-/** True for an episode with a valid air date after today (the viewer's day). */
-function isUpcoming(ep: Episode, today: string): boolean {
-  return episodeAirDateLabel(ep.airDate) != null && ep.airDate! > today;
 }
 
 function metaLabel(ep: Episode, upcoming: boolean): string {
@@ -312,7 +307,7 @@ export function EpisodePicker({
         {!episodes.loading &&
           episodes.episodes.map((ep) => {
             const id = episodeIdFor(ep.seasonNumber, ep.episodeNumber);
-            const upcoming = isUpcoming(ep, today);
+            const upcoming = airsAfter(ep.airDate, today);
             const isSelected =
               ep.seasonNumber === selected.season &&
               ep.episodeNumber === selected.episode;

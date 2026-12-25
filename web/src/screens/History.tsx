@@ -13,7 +13,7 @@ import { Rail } from "../components/Rail";
 import { EmptyState } from "../components/EmptyState";
 import { useIsKidProfile } from "../lib/ServerSessionContext";
 import { WatchStatsCard } from "../components/WatchStatsCard";
-import { latestResumeByMedia, watchProgressMap } from "../storage/models";
+import { resumeCards, watchProgressMap } from "../storage/models";
 import { episodeLabel, parseEpisodeId } from "../data/episodes";
 import { useWatchStats } from "../data/useWatchStats";
 import { hasWatchStats } from "../data/watchStats";
@@ -36,9 +36,7 @@ export function History() {
   // ONE card per show in the rail - the newest incomplete episode/movie record
   // wins (per-episode records used to produce duplicate cards + duplicate React
   // keys for the same series). Newest-first ordering.
-  const latestRecords = Object.values(latestResumeByMedia(continueWatching)).sort(
-    (a, b) => b.lastWatched.localeCompare(a.lastWatched),
-  );
+  const latestRecords = resumeCards(continueWatching);
   const resumable = latestRecords.map((r) => r.preview);
   // "S2 E5" corner labels for series cards (movies have no episodeId → no label).
   const resumableLabels: Record<string, string> = {};

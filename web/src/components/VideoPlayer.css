@@ -319,6 +319,10 @@ html.film-covers-page .episode-streams {
 .cast-local-placeholder svg {
   color: rgb(var(--accent-rgb));
 }
+.player-pip-placeholder {
+  /* A click still reaches the video, which plays or pauses. */
+  pointer-events: none;
+}
 .player-stage {
   position: absolute;
   inset: 0;
@@ -416,7 +420,7 @@ html.film-covers-page .episode-streams {
   bottom: calc(76px + var(--safe-area-bottom));
   z-index: 18;
   width: min(380px, calc(100% - 32px));
-  max-height: min(540px, calc(100% - 120px));
+  max-height: min(540px, calc(100% - 140px));
   overflow-y: auto;
   min-height: 0;
   overscroll-behavior: contain;
@@ -756,10 +760,10 @@ html.film-covers-page .episode-streams {
   background: rgba(7, 9, 16, 0.92);
 }
 
-/* Captions menu popover. */
+/* Captions menu popover, above its button like Playback settings. */
 .captions-menu {
   position: absolute;
-  left: max(var(--sp-md), var(--safe-area-left));
+  right: max(24px, var(--safe-area-right));
   bottom: calc(76px + var(--safe-area-bottom));
   width: min(440px, calc(100% - var(--sp-xl)));
   max-height: 60vh;
@@ -1200,6 +1204,12 @@ html.film-covers-page .episode-streams {
 }
 
 @media (min-width: 561px) and (max-width: 767px) and (min-height: 501px) {
+  /* Play has a row of its own here. An open panel ends above it. */
+  .player-options-menu,
+  .captions-menu {
+    bottom: calc(126px + var(--safe-area-bottom));
+    max-height: min(540px, calc(100% - 196px));
+  }
   .webview-player {
     --player-compact-osd-reserve: calc(
       calc(46px * var(--density-scale))

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from "vitest";
-import { render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
 import { defaultSettings } from "../../data/settings";
 
 const iconRender = vi.hoisted(() => vi.fn(() => null));
@@ -61,5 +61,38 @@ describe("AppearanceSettings style cards", () => {
     // In the name row, so it wraps under a long name on a narrow card.
     expect(badge?.parentElement?.classList.contains("appearance-style-name")).toBe(true);
     expect(badge?.parentElement?.querySelector("strong")).not.toBeNull();
+  });
+});
+
+describe("AppearanceSettings subtitle look", () => {
+  const show = () => render(
+    <AppearanceSettings
+      draft={defaultSettings()}
+      serverMode={false}
+      smartPreload={false}
+      onApplyAppearance={vi.fn()}
+      onSmartPreloadChange={vi.fn()}
+      onReplayWelcomeGuide={vi.fn()}
+      onReplayTierWelcome={vi.fn()}
+    />,
+  );
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("says nothing extra in a browser", () => {
+    show();
+    expect(screen.queryByText(/caption settings|uses the size only/)).toBeNull();
+  });
+
+  it("says that a TV follows its own caption settings", () => {
+    vi.stubGlobal("YawfAndroidTV", { play: vi.fn(), stop: vi.fn() });
+    show();
+    expect(screen.getByText(/follow the TV's own caption settings/)).toBeInTheDocument();
+  });
+
+  it("says what a desktop app's own player uses", () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    vi.stubGlobal("navigator", { ...navigator, userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", platform: "MacIntel", maxTouchPoints: 0 });
+    show();
+    expect(screen.getByText(/own player uses the size only/)).toBeInTheDocument();
   });
 });

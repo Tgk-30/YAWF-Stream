@@ -14,3 +14,8 @@ export function episodeAirDateLabel(airDate: string | null | undefined): string 
   }
   return AIR_DATE_FORMAT.format(date);
 }
+
+/** True for a valid air date after today (`today` is the viewer's day, YYYY-MM-DD). */
+export function airsAfter(airDate: string | null | undefined, today: string): boolean {
+  return episodeAirDateLabel(airDate) != null && airDate! > today;
+}

@@ -2747,7 +2747,8 @@ function PlaybackTab({ draft, patch }: TabProps) {
           <span>
             <strong>Show cached streams only</strong>
             <InfoTip label="About cached streams only">
-              Avoid streams that need to be cached before playback.
+              Hides streams that are not ready to play at once. It has no effect
+              when your provider doesn't say what is ready, as with Real-Debrid.
             </InfoTip>
           </span>
       </label>
@@ -2761,9 +2762,9 @@ function PlaybackTab({ draft, patch }: TabProps) {
           <span>
             <strong>Auto-play next episode</strong>
             <InfoTip label="About auto-play next episode">
-              When a series episode ends, play the next one automatically if an
-              instant cached stream is available. Otherwise, return to the stream
-              list.
+              When an episode ends, the next one starts by itself if it is ready
+              at your provider or in the same season pack. Otherwise you choose a
+              stream.
             </InfoTip>
           </span>
       </label>

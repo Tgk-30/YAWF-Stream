@@ -3724,6 +3724,8 @@ export function VideoPlayer({
   });
 
   if (androidTVNative) {
+    // The card is see-through and has its own way out.
+    const showsNextCard = androidTVEnded && upNext != null && onPlayNext != null;
     return createPortal(
       <div className="player-backdrop">
         <div
@@ -3732,8 +3734,8 @@ export function VideoPlayer({
           aria-modal="true"
           aria-label={`Playing ${title} on Android TV`}
         >
-          <span className="player-title">{title}</span>
-          {androidTVEnded && upNext != null && onPlayNext != null ? (
+          {!showsNextCard && <span className="player-title">{title}</span>}
+          {showsNextCard ? (
             <UpNextOverlay
               label={upNext.label}
               auto={autoCountdown}
@@ -3758,13 +3760,15 @@ export function VideoPlayer({
               )}
             </>
           )}
-          <button
-            type="button"
-            className="btn"
-            onClick={closeAndroidTV}
-          >
-            Close player
-          </button>
+          {!showsNextCard && (
+            <button
+              type="button"
+              className="btn"
+              onClick={closeAndroidTV}
+            >
+              Close player
+            </button>
+          )}
         </div>
       </div>,
       document.body,
@@ -9720,6 +9724,14 @@ function WebviewPlayer({
       )}
 
       {suspended && <CastPlaceholder />}
+      {/* The browser leaves a line of its own and the subtitles here, under
+          the title and the controls. */}
+      {isPictureInPicture && !suspended && (
+        <div className="cast-local-placeholder player-pip-placeholder" aria-hidden="true">
+          <Icon name="picture-in-picture" size={36} />
+          <span>Playing in a small window</span>
+        </div>
+      )}
 
       {!touchPlayer && paused && !ended && subs.activeTrackId == null && embeddedCaptionState.activeTrackId == null &&
         !captionsOpen && !optionsOpen && !detailsOpen && !scrubbing && (

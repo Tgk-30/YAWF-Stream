@@ -23250,9 +23250,11 @@ describe("current video PiP capability admission", () => {
     property113(video, "webkitPresentationMode", "picture-in-picture"); fireEvent(video, new Event("webkitpresentationmodechanged"));
     predicate.mockReturnValue(false); fireEvent.canPlay(video);
     expect(screen.getByRole("button", { name: "Exit picture in picture" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Playing in a small window")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Exit picture in picture" }));
     expect(setter).toHaveBeenLastCalledWith("inline");
     property113(video, "webkitPresentationMode", "inline"); fireEvent(video, new Event("webkitpresentationmodechanged"));
+    expect(screen.queryByText("Playing in a small window")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Picture in picture" })).toBeNull();
   });
 

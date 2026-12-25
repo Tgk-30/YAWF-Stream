@@ -36,6 +36,7 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useControlKeys } from "../lib/playerKeys";
 import { openInExternalPlayer } from "../lib/tauri";
+import { useAppStore } from "../store/AppStore";
 import { externalPlayerError } from "./player/externalPlayerError";
 import {
   findPreferredLanguageMatch,
@@ -419,7 +420,7 @@ function parseChapters(raw: unknown): Chapter[] {
 
 function parseAudioDevices(raw: unknown): AudioDevice[] {
   if (!Array.isArray(raw)) return [];
-  return raw.flatMap((value) => {
+  const devices = raw.flatMap((value) => {
     if (value == null || typeof value !== "object") return [];
     const row = value as Record<string, unknown>;
     if (typeof row.name !== "string" || row.name.length === 0) return [];
@@ -431,6 +432,13 @@ function parseAudioDevices(raw: unknown): AudioDevice[] {
           : row.name,
     }];
   });
+  // mpv has an entry per sound system for each device, and "auto" is what the
+  // menu calls System default.
+  const system = (device: AudioDevice) => device.name.split("/")[0];
+  return devices.filter((device, i) =>
+    device.name !== "auto" &&
+    !devices.slice(0, i).some((other) =>
+      other.description === device.description && system(other) !== system(device)));
 }
 
 /** An open menu or details panel keeps the keys of its own controls. Escape
@@ -713,7 +721,15 @@ export function EmbeddedPlayer({
     await setProperty("sub-pos", place);
   }, []);
   const [audioDelay, setAudioDelay] = useState(0);
-  const [subScale, setSubScale] = useState(1);
+  // One size for every player: the one of Settings and of the subtitle panel.
+  const { settings, updateSettings } = useAppStore();
+  const subScale = settings.subtitleFontScale;
+  const subScaleRef = useRef(subScale);
+  useEffect(() => {
+    if (subScaleRef.current === subScale) return;
+    subScaleRef.current = subScale;
+    void setProperty("sub-scale", subScale).catch(() => {});
+  }, [subScale]);
   const [videoZoom, setVideoZoom] = useState(0);
   const [videoPanX, setVideoPanX] = useState(0);
   const [videoPanY, setVideoPanY] = useState(0);
@@ -1701,6 +1717,7 @@ export function EmbeddedPlayer({
           await setProperty("sid", "no");
         }
         await placeLine(true);
+        await setProperty("sub-scale", subScaleRef.current);
         // A backend switch overrides saved defaults only after the native source
         // has loaded. This preserves the viewer's in-session controls rather
         // than resetting them while returning from optimized HLS.
@@ -2019,10 +2036,6 @@ export function EmbeddedPlayer({
   const applyAudioDelay = useCallback((d: number) => {
     setAudioDelay(d);
     void setProperty("audio-delay", d);
-  }, []);
-  const applySubScale = useCallback((s: number) => {
-    setSubScale(s);
-    void setProperty("sub-scale", s);
   }, []);
   const controlsShown = controlsVisible || menu != null || detailsSection != null ||
     fullscreenError != null || castSuspended;
@@ -2999,11 +3012,11 @@ export function EmbeddedPlayer({
             <Slider
               label="Subtitle size"
               value={subScale}
-              min={0.5}
-              max={2}
-              step={0.05}
+              min={0.7}
+              max={1.8}
+              step={0.1}
               format={(v) => `${Math.round(v * 100)}%`}
-              onChange={applySubScale}
+              onChange={(size) => updateSettings({ ...settings, subtitleFontScale: size })}
             />
             <Slider
               label="Subtitle delay"
@@ -3148,6 +3161,18 @@ export function EmbeddedPlayer({
         )}
         {captionsSearchOpen && (
           <CaptionsMenu
+            embedded={{
+              tracks: subTracks.flatMap((track, i) =>
+                // Downloaded ones have an entry of their own in the panel.
+                [...nativeSubtitleIdsRef.current.values()].includes(track.id)
+                  ? []
+                  : [{ id: String(track.id), label: subtitleLabel(subTracks, i) }],
+              ),
+              activeTrackId:
+                subtitleSearch.activeTrackId == null && activeSid !== "no" ? activeSid : null,
+              setActiveTrack: (id) => selectSub(id ?? "no"),
+            }}
+            sizeOnly
             subs={subtitleSearch}
             seedTitle={title}
             seedImdbId={imdbId}
