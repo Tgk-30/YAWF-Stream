@@ -94,6 +94,12 @@
     border-color: var(--line);
   }
 
+  /* An icon beside a long text keeps its shape on narrow phones.
+     As an attribute, because Tailwind drops class names it does not see in the source. */
+  svg[class~='lucide'] {
+    flex-shrink: 0;
+  }
+
   html {
     background-color: var(--bg-0);
     scrollbar-color: var(--bg-2) var(--bg-0);
@@ -334,11 +340,9 @@
   .stream-fill > span {
     position: absolute;
     inset: 0 auto 0 0;
-    width: 100%;
     border-radius: inherit;
     background: var(--grad-stream);
-    transform-origin: left;
-    transform: scaleX(var(--value, 0));
+    /* The width grows, not scaleX: that would squash the dot at the end. */
   }
   .stream-fill > span::after {
     content: '';

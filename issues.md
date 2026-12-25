@@ -5172,3 +5172,29 @@ says otherwise.
   more follow. The settings ended in the same way.
 - **Fix:** the lists use the free height up to the buttons at the top. All nine speeds fit even
   into the smallest window. A longer list has a light lower edge while more follows.
+
+## 444. The website's sliders had no name for screen readers (fixed)
+
+- **Where:** `website-app/src/components/ui/slider.tsx`: subtitle size on the Features page; colour,
+  corners and glow on the Brand page.
+- **What happened:** the name sat on the frame around the slider, not on the handle that gets the
+  focus. A screen reader only said "slider, 1". The strip that reacts to a finger was 16 pixels
+  high.
+- **Fix:** the handle has the name, and the subtitle size is read as S, M, L or XL. The strip is 44
+  pixels high.
+
+## 445. The timeline on the website's Features page could not be dragged (fixed)
+
+- **Where:** `website-app/src/pages/features/PlayerDemo.tsx`.
+- **What happened:** a tap or click worked, but dragging the dot did nothing, with the mouse or a
+  finger. People expect to drag the timeline of a player.
+- **Fix:** it follows the mouse and the finger and shows the small preview while dragging. If the
+  swipe turns out to scroll the page, the dot goes back to where it was.
+
+## 446. On phones, some labels and symbols on the website were squeezed (fixed)
+
+- **Where:** Features, Household, Help, Download and Brand pages, at 320, 390 and 768 pixels.
+- **What happened:** "S01 E03 ends", "1 waiting", "VLC" and "IINA" broke into two lines inside their
+  round labels. Seven symbols next to long texts were pressed narrower, one to less than half. The
+  dot at the end of the progress bars was squashed as well, at every window size.
+- **Fix:** the labels stay on one line, symbols keep their shape, and the dots are round.

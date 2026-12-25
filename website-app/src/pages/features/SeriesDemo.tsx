@@ -97,7 +97,7 @@ export default function SeriesDemo() {
             setUpNext(true);
             showNext();
           }}
-          className="rounded-chip border border-line-strong bg-[var(--surface-glass)] px-3 py-1.5 font-mono text-[0.6875rem] tracking-[0.04em] text-brand transition-colors duration-150 hover:bg-[var(--surface-glass-2)]"
+          className="shrink-0 whitespace-nowrap rounded-chip border border-line-strong bg-[var(--surface-glass)] px-3 py-1.5 font-mono text-[0.6875rem] tracking-[0.04em] text-brand transition-colors duration-150 hover:bg-[var(--surface-glass-2)]"
         >
           S01 E03 ends ▸
         </button>

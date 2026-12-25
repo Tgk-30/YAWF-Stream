@@ -14,11 +14,10 @@ function ResumeBar({ value, delay = 0 }: { value: number; delay?: number }) {
   return (
     <div className="stream-fill">
       <motion.span
-        initial={{ scaleX: 0, opacity: reduced ? 0 : 1 }}
-        whileInView={{ scaleX: value, opacity: 1 }}
+        initial={{ width: '0%', opacity: reduced ? 0 : 1 }}
+        whileInView={{ width: `${value * 100}%`, opacity: 1 }}
         viewport={{ once: true, amount: 0.8 }}
         transition={{ duration: reduced ? 0.2 : 0.9, ease: EASE_EXPO, delay }}
-        style={{ transformOrigin: 'left' }}
       />
     </div>
   );

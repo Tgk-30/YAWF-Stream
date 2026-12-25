@@ -76,6 +76,7 @@ export default function SubtitlesDemo() {
               max={3}
               step={1}
               aria-label="Subtitle size"
+              aria-valuetext={SIZES[sizeIdx].label}
               className="max-w-[130px]"
             />
             <span className="w-6 font-mono text-[0.6875rem] text-brand">{SIZES[sizeIdx].label}</span>
