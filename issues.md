@@ -4312,18 +4312,20 @@ Design observations rather than defects; each works as built.
 - **Fix:** the page gets the highlight back.
 - **Verified:** a new test, and in the TV app.
 
-## 361. The public downloads and updates answer "not found" (open, needs a decision)
+## 361. The public downloads and updates answered "not found" (fixed)
 
 - **Where:** the public download page, and every installed app that looks for updates.
-- **What happens:** checked on 2026-12-24 the way a visitor would. All fourteen links to
-  GitHub on the download page answer 404: the Mac, Linux, Android phone, Android TV and
-  server files. So do the update file for the desktop apps and the lists the phone app
-  and the server updater read. The Docker image can still be fetched.
-- **Cause:** the repository is private now, and GitHub hides the releases of a private
-  repository.
-- **Not changed:** this is the owner's choice. Installed apps look at that address, so
-  only making the repository, or at least that address, public again helps them. New
-  downloads could also come from a separate public place, with new links on the page.
+- **What happened:** checked on 2026-12-24 the way a visitor would. All fourteen links to
+  GitHub on the download page answered 404: the Mac, Linux, Android phone, Android TV and
+  server files. So did the update file for the desktop apps and the lists the phone app
+  and the server updater read.
+- **Cause:** the repository had been private since December 23, and GitHub hides the
+  releases of a private repository.
+- **Fix, by the owner's choice:** the repository is public again since December 25. Its whole
+  history was scanned for secrets first, and the commits and texts of the private days for
+  private details.
+- **Verified:** as a visitor, all 48 files of the four current releases, both update files of
+  the desktop apps, the lists of the phone app and the server, and the Docker image.
 
 ## 362. After a short hiccup a page stayed on "Couldn't load" (fixed)
 
@@ -4661,28 +4663,32 @@ Design observations rather than defects; each works as built.
 - In the "More" list on phones the number on Calendar was cut off.
 - **Noted, not changed:** the desktop app does not remember the size of its window.
 
-## 391. Sources on this computer or the home network are refused in the apps (open, needs a decision)
+## 391. Sources on this computer or the home network were refused in the apps (fixed)
 
 - **Found by:** the Windows test (its D1), in the real app.
-- **Where:** `web/src-tauri/capabilities/default.json` and `mobile.json`.
-- **What happens:** without a server, the Mac, Windows, Linux and phone apps may only open
+- **Where:** `web/src-tauri/src/own_addresses.rs`, `web/src/lib/http.ts`.
+- **What happened:** without a server, the Mac, Windows, Linux and phone apps could only open
   addresses on the usual web ports, 80 and 443. Jackett (9117), Prowlarr (9696), Ollama
-  (11434) and any own address with a port are always refused. The browser version with a
-  server is not affected, because the server asks them.
-- **Why it is open:** this rule limits what the app's pages may reach, and loosening it is the
-  owner's decision. Suggested: allow every port for the app's own pages only, not for
-  the pages of a server. They may already reach every address on the usual ports.
+  (11434) and any own address with a port were always refused. The browser version with a
+  server was not affected, because the server asks them.
+- **Fix, by the owner's choice:** an address that was entered as a source or for Ollama is
+  allowed, exactly as it is: one scheme, host and port, until the app closes. Everything else
+  stays refused, and the pages of a server can't add any (SEC-022).
+- **Verified:** native and page tests; a source and Ollama on their own ports in the Mac app.
 
-## 392. A connected server may write and delete files on the computer (open, needs a decision)
+## 392. A connected server could write and delete files on the computer (fixed)
 
 - **Found while:** looking at 385, by reading the code.
 - **Where:** `web/src-tauri/permissions/remote-desktop-commands.toml`.
-- **What happens:** when the desktop app is connected to a server, that server's pages may
+- **What happened:** when the desktop app was connected to a server, that server's pages could
   use the app's download commands, which write and delete files at any place the person may.
-  The pages hide Downloads in that mode, so they don't need them. With one's own server
-  this is no danger, with somebody else's it is.
-- **Why it is open:** it changes what pages may do in the app. Suggested: take the download
-  and conversion commands away from server pages.
+  The pages hide Downloads in that mode, so they never needed them. With one's own server
+  this was no danger, with somebody else's it was.
+- **Fix, by the owner's choice:** these pages no longer have the download, conversion and delete
+  commands. Saving an export into Downloads stays, because it names no folder and replaces
+  nothing.
+- **Verified:** native tests and the security check; asked for by hand from a server's page in
+  the Mac app.
 
 ## 393. Opening a saved film in Offline mode crashed the app (fixed)
 
@@ -4885,19 +4891,18 @@ Design observations rather than defects; each works as built.
 - **Fix:** it lists the film's own subtitles as the browser's player does, and Off turns them off.
 - **Verified:** a new test; seen in the Mac app.
 
-## 412. The Mac, Windows and Linux player ignored the chosen look of subtitles (size fixed, colors open)
+## 412. The app's own players ignored the chosen look of subtitles (fixed)
 
 - **Found by:** pressing the buttons under "Appearance" in the subtitle panel of the Mac app.
-- **Where:** `web/src/components/EmbeddedPlayer.tsx`, `web/src/components/player/CaptionsMenu.tsx`.
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`, `web/src-tauri/src/render_player/core.rs`,
+  `web/src/screens/settings/AppearanceSettings.tsx`.
 - **What happened:** size, color and background from Settings and from the panel changed nothing in
-  the app's own player. Playback settings had a second size, which was forgotten after each film.
-  The TV app's player ignored all three: it follows the TV's own caption settings.
-- **Fix:** there is one size, used by every player except the TV's, and it is kept. The panel no
-  longer offers color and background where the player cannot change them, and Settings says on a
-  TV and in a desktop app what applies there.
-- **Still open:** color and background in the desktop app's own player. The app allows its pages only a
-  fixed list of player settings, and these two are not on it. Adding them needs the owner's yes.
-- **Verified:** a new test; seen in the Mac app.
+  the Mac, Windows and Linux app's own player. Playback settings had a second size, which was
+  forgotten after each film. The TV app's player follows the TV's own caption settings.
+- **Fix:** the desktop player uses size, color and background, and there is one size, which is kept.
+  The app had to allow its pages two more player settings for that, by the owner's choice. On a
+  TV, Settings says that the TV's own caption settings apply.
+- **Verified:** native and page tests; seen in the Mac app.
 
 ## 413. One of the native tests could fail by chance (fixed)
 
@@ -4916,3 +4921,20 @@ Design observations rather than defects; each works as built.
   Speakers" and the others stood there twice. "Autoselect device" was "System default" again.
 - **Fix:** each device once. Two different devices with the same name both stay.
 - **Verified:** a new test; seen in the Mac app.
+
+## 415. Opening a saved title asked every source twice (fixed)
+
+- **Found by:** counting what a made-up Jackett was asked by the Mac app without a server.
+- **Where:** `useStreams` in `web/src/data/streams.ts`.
+- **What happened:** a title whose IMDb number is known was searched at once, and again from the
+  start when its details had loaded. The list flickered, and each source had twice the work.
+- **Fix:** the details count only while the number itself is missing.
+- **Verified:** a new test, which fails without the change; counted again in the Mac app.
+
+## 416. A page said nothing was searched, above the number of releases it had found (fixed)
+
+- **Found by:** the same title in the Mac app, with a source and no debrid service.
+- **Where:** `web/src/components/StreamPicker.tsx`.
+- **What happened:** "Nothing was searched for playback yet" stood below "1 source total".
+- **Fix:** the sentence is gone. The rest says what is missing and where to add it.
+- **Verified:** looked at in the Mac app.

@@ -591,7 +591,7 @@ function StreamBody({
         </p>
         <p className="t-secondary streams-empty-sub">
           {noPlaybackBackend
-            ? "A debrid service turns a matched release into an instant stream. Nothing was searched for playback yet. Run the two-minute guided setup, or add one in Settings."
+            ? "A debrid service turns a matched release into an instant stream. Run the two-minute guided setup, or add one in Settings."
             : chipsEmpty
               ? "No release matches that resolution + codec combination. Clear a filter to see more."
               : cachedOnlyEmpty

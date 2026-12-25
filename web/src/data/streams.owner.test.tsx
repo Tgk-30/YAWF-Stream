@@ -90,4 +90,26 @@ describe("useStreams query ownership", () => {
     await waitFor(() => expect(resolved).toHaveBeenCalledWith("child-s1"));
     expect(resolved).not.toHaveBeenCalledWith("old-s16");
   });
+
+  it("asks the sources once when only the title's details finish loading", async () => {
+    const searchAll = vi.fn(async () => [result("ONE", "Film 2026 1080p")]);
+    const indexers = {
+      activeIndexers: ["test"],
+      lastSearchErrors: [],
+      searchAll,
+      fork: () => indexers,
+    } as unknown as IndexerManager;
+
+    const hook = renderHook(
+      ({ loading }) =>
+        useStreams("tt0000001", "movie", null, null, null, 2026, indexers, null, loading),
+      { initialProps: { loading: true } },
+    );
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(1));
+
+    hook.rerender({ loading: false });
+    expect(hook.result.current.rows).toHaveLength(1);
+    await act(async () => {});
+    expect(searchAll).toHaveBeenCalledTimes(1);
+  });
 });

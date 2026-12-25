@@ -430,7 +430,7 @@ function errorMessage(error: unknown): string {
  * season/episode so the search and ranking are episode-specific; movies pass
  * null/null. `year` is the item's release year when known - used to down-rank
  * (movies only) same-titled releases from a different year, e.g. The Odyssey
- * (2026) vs its 1997/2016 adaptations. `imdbIdPending` distinguishes metadata
+ * (2026) vs its 1997/2016 adaptations. `imdbIdLoading` distinguishes metadata
  * that is still loading from a settled title that genuinely has no IMDb id. */
 export function useStreams(
   imdbId: string | null,
@@ -441,15 +441,18 @@ export function useStreams(
   year: number | null,
   indexers: IndexerManager,
   debrid: DebridManager | null,
-  imdbIdPending = false,
+  imdbIdLoading = false,
   /** A new number searches again after the search failed. */
   attempt = 0,
 ): StreamsState {
+  // With the id at hand it doesn't matter that the details still load. Otherwise
+  // every source would be asked a second time once they have.
+  const imdbIdPending = imdbId == null && imdbIdLoading;
   const serverURL = configuredServerURL();
   const serverMode = serverURL != null;
   const hasIndexers = serverMode ? true : indexers.activeIndexers.length > 0;
   const hasDebrid = serverMode ? true : debrid != null && debrid.hasServices;
-  const waitingForImdbId = imdbId == null && imdbIdPending && hasIndexers;
+  const waitingForImdbId = imdbIdPending && hasIndexers;
   const queryOwner = useMemo<StreamQueryOwner>(() => ({
     imdbId,
     type,

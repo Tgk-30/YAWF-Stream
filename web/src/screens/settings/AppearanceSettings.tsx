@@ -27,7 +27,6 @@ import {
   type ScreenId,
 } from "../../components/NavRail";
 import { hasAndroidTVBridge } from "../../lib/androidTV";
-import { isDesktopTauri } from "../../lib/tauri";
 import { accentChannels, ACCENTS, themeById, THEMES } from "../../theme/themes";
 import { Field, SegmentedControl } from "./SettingsControls";
 
@@ -645,11 +644,8 @@ export const AppearanceSettings = memo(function AppearanceSettings({
           <span className="appearance-disclosure-chevron" aria-hidden>⌄</span>
         </summary>
         <div className="appearance-disclosure-body">
-          {/* What the native players make of these. */}
-          {hasAndroidTVBridge() ? (
+          {hasAndroidTVBridge() && (
             <p className="settings-hint">Films on this TV follow the TV's own caption settings. What you choose here applies on your other devices.</p>
-          ) : isDesktopTauri() && (
-            <p className="settings-hint">The app's own player uses the size only. Its text stays white.</p>
           )}
           <Field label="Font scale" hint="Adjust subtitle text size in the player.">
             <div className="settings-range-shell">

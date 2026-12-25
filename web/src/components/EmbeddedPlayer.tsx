@@ -418,6 +418,17 @@ function parseChapters(raw: unknown): Chapter[] {
     .filter((c) => Number.isFinite(c.time));
 }
 
+/** The look of subtitles chosen in Settings, as mpv takes it. */
+function subtitleLook(scale: number, color: string, background: number): Array<[string, string | number]> {
+  const alpha = Math.round(background * 255).toString(16).padStart(2, "0");
+  return [
+    ["sub-scale", scale],
+    ["sub-color", color],
+    ["sub-border-style", alpha === "00" ? "outline-and-shadow" : "background-box"],
+    ["sub-back-color", `#${alpha}000000`],
+  ];
+}
+
 function parseAudioDevices(raw: unknown): AudioDevice[] {
   if (!Array.isArray(raw)) return [];
   const devices = raw.flatMap((value) => {
@@ -721,15 +732,17 @@ export function EmbeddedPlayer({
     await setProperty("sub-pos", place);
   }, []);
   const [audioDelay, setAudioDelay] = useState(0);
-  // One size for every player: the one of Settings and of the subtitle panel.
+  // One look for every player: the one of Settings and of the subtitle panel.
   const { settings, updateSettings } = useAppStore();
-  const subScale = settings.subtitleFontScale;
-  const subScaleRef = useRef(subScale);
+  const { subtitleFontScale: subScale, subtitleTextColor, subtitleBgOpacity } = settings;
+  const lookRef = useRef(subtitleLook(subScale, subtitleTextColor, subtitleBgOpacity));
   useEffect(() => {
-    if (subScaleRef.current === subScale) return;
-    subScaleRef.current = subScale;
-    void setProperty("sub-scale", subScale).catch(() => {});
-  }, [subScale]);
+    const before = lookRef.current;
+    lookRef.current = subtitleLook(subScale, subtitleTextColor, subtitleBgOpacity);
+    lookRef.current.forEach(([name, value], i) => {
+      if (before[i]![1] !== value) void setProperty(name, value).catch(() => {});
+    });
+  }, [subScale, subtitleTextColor, subtitleBgOpacity]);
   const [videoZoom, setVideoZoom] = useState(0);
   const [videoPanX, setVideoPanX] = useState(0);
   const [videoPanY, setVideoPanY] = useState(0);
@@ -1717,7 +1730,8 @@ export function EmbeddedPlayer({
           await setProperty("sid", "no");
         }
         await placeLine(true);
-        await setProperty("sub-scale", subScaleRef.current);
+        // An older mpv knows no border style. The film matters more.
+        await Promise.all(lookRef.current.map(([name, value]) => setProperty(name, value).catch(() => {})));
         // A backend switch overrides saved defaults only after the native source
         // has loaded. This preserves the viewer's in-session controls rather
         // than resetting them while returning from optimized HLS.
@@ -3172,7 +3186,6 @@ export function EmbeddedPlayer({
                 subtitleSearch.activeTrackId == null && activeSid !== "no" ? activeSid : null,
               setActiveTrack: (id) => selectSub(id ?? "no"),
             }}
-            sizeOnly
             subs={subtitleSearch}
             seedTitle={title}
             seedImdbId={imdbId}

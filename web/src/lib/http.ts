@@ -70,6 +70,43 @@ async function loadTauriFetch(): Promise<TauriFetch> {
   return cachedTauriFetch;
 }
 
+/** Addresses the person gave for a source or an AI service, on a port of their
+ * own. The apps open other ports than 80 and 443 only after the native part has
+ * been told the address, so the first request to one asks for it. */
+const ownAddresses = new Map<string, Promise<void> | null>();
+
+export function rememberOwnAddress(address: string): void {
+  try {
+    const url = new URL(address.trim());
+    if (/^https?:$/.test(url.protocol) && url.port !== "" && !ownAddresses.has(url.origin)) {
+      ownAddresses.set(url.origin, null);
+    }
+  } catch {
+    // Half typed, or no address at all.
+  }
+}
+
+async function allowOwnAddress(url: string): Promise<void> {
+  let origin: string;
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    return;
+  }
+  if (!ownAddresses.has(origin)) return;
+  let allowed = ownAddresses.get(origin) ?? null;
+  if (allowed == null) {
+    allowed = import("@tauri-apps/api/core")
+      .then(({ invoke }) => invoke<void>("allow_own_address", { address: origin }))
+      .catch(() => {
+        // The request itself then says that it is not allowed.
+        ownAddresses.set(origin, null);
+      });
+    ownAddresses.set(origin, allowed);
+  }
+  await allowed;
+}
+
 /** A service that gave no answer at all, in words for the person watching. The
  * system's own are "Failed to fetch" in a browser, and in the apps the whole
  * address, with any key in it. */
@@ -123,6 +160,7 @@ export const appFetch: FetchImpl = async (url, init) => {
       // but that's the same behavior as a non-Tauri browser).
       return reach(url, requestInit, fetch);
     }
+    await allowOwnAddress(url);
     // Once the native transport is available, its request result is
     // authoritative. Replaying a rejected write through browser fetch can
     // duplicate a request whose remote outcome is unknown.

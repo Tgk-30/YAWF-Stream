@@ -1807,25 +1807,33 @@ describe("EmbeddedPlayer popover material", () => {
       .toEqual(["System default", "Headphones", "USB DAC", "USB DAC"]));
   });
 
-  it("shows subtitles in the size chosen in Settings, and in the panel's", async () => {
-    storeMock.settings = { ...storeMock.settings, subtitleFontScale: 1.4 };
-    onTestFinished(() => { storeMock.settings = { ...storeMock.settings, subtitleFontScale: 1 }; });
+  it("shows subtitles in the look chosen in Settings, and in the panel's", async () => {
+    const usual = storeMock.settings;
+    storeMock.settings = { subtitleFontScale: 1.4, subtitleTextColor: "#ffe066", subtitleBgOpacity: 0.85 };
+    onTestFinished(() => { storeMock.settings = usual; });
     const player = <EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />;
     const { rerender } = render(player);
-    await waitFor(() => expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("sub-scale", 1.4));
+    // One that an older mpv doesn't know must not keep the film from starting.
+    renderPlayerMock.setProperty.mockImplementation(async (name: string) => {
+      if (name === "sub-border-style") throw new Error("property unavailable");
+    });
+    await waitFor(() => expect(renderPlayerMock.setProperty.mock.calls).toEqual(expect.arrayContaining([
+      ["sub-scale", 1.4], ["sub-color", "#ffe066"], ["sub-border-style", "background-box"], ["sub-back-color", "#d9000000"],
+    ])));
 
     fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /Search and translate/ }));
     const panel = await screen.findByRole("dialog", { name: "Subtitles" });
     fireEvent.click(within(panel).getByRole("button", { name: "Larger subtitles" }));
     expect(storeMock.updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ subtitleFontScale: 1.5 }));
-    // mpv is not told about these, so they aren't offered here.
-    expect(within(panel).queryByText("Color")).toBeNull();
-    expect(within(panel).queryByText("Background")).toBeNull();
 
-    storeMock.settings = { ...storeMock.settings, subtitleFontScale: 1.5 };
+    renderPlayerMock.setProperty.mockClear();
+    storeMock.settings = { ...storeMock.settings, subtitleFontScale: 1.5, subtitleBgOpacity: 0 };
     rerender(<EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />);
-    expect(renderPlayerMock.setProperty).toHaveBeenLastCalledWith("sub-scale", 1.5);
+    // Only what changed; without a background the words keep their dark edge.
+    expect(renderPlayerMock.setProperty.mock.calls).toEqual([
+      ["sub-scale", 1.5], ["sub-border-style", "outline-and-shadow"], ["sub-back-color", "#00000000"],
+    ]);
   });
 
   it("applies a playback speed selection and closes the popover", async () => {

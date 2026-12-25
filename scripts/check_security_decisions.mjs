@@ -407,6 +407,26 @@ check(
   ),
   "Follow-mode pages cannot access desktop keychain commands",
 );
+check(
+  ![...remoteDesktopCommandNames].some((command) =>
+    /^(downloads?_|transcode_)/.test(command),
+  ) && remoteDesktopCommandNames.has("save_to_downloads"),
+  "Follow-mode pages can save an export, but cannot download, convert or delete files",
+);
+const ownAddresses = read("web/src-tauri/src/own_addresses.rs");
+check(
+  desktopCommandNames.has("allow_own_address") &&
+    mobileCommandNames.has("allow_own_address") &&
+    !remoteDesktopCommandNames.has("allow_own_address") &&
+    [permissions, mobileCapability.permissions ?? []].every((entries) =>
+      JSON.stringify(entries.find((entry) => entry.identifier === "http:default")?.allow) ===
+        '[{"url":"https://**"},{"url":"http://**"}]',
+    ) &&
+    ownAddresses.includes('matches!(url.scheme(), "http" | "https")') &&
+    !/\.remote\(/.test(ownAddresses) &&
+    /SEC-022[^\n]*one scheme, host and port[^\n]*pages of a server have neither/.test(decisions),
+  "A source on a port of its own is opened address by address, for the app's own pages only",
+);
 
 // v2.2.0 shipped an Android build in which no capability listed a mobile
 // platform at all. Tauri denied every command including the HTTP plugin, so the

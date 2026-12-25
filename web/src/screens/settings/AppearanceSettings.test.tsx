@@ -80,19 +80,12 @@ describe("AppearanceSettings subtitle look", () => {
 
   it("says nothing extra in a browser", () => {
     show();
-    expect(screen.queryByText(/caption settings|uses the size only/)).toBeNull();
+    expect(screen.queryByText(/caption settings/)).toBeNull();
   });
 
   it("says that a TV follows its own caption settings", () => {
     vi.stubGlobal("YawfAndroidTV", { play: vi.fn(), stop: vi.fn() });
     show();
     expect(screen.getByText(/follow the TV's own caption settings/)).toBeInTheDocument();
-  });
-
-  it("says what a desktop app's own player uses", () => {
-    vi.stubGlobal("__TAURI_INTERNALS__", {});
-    vi.stubGlobal("navigator", { ...navigator, userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", platform: "MacIntel", maxTouchPoints: 0 });
-    show();
-    expect(screen.getByText(/own player uses the size only/)).toBeInTheDocument();
   });
 });
