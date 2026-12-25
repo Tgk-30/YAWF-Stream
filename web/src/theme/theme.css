@@ -977,6 +977,16 @@ textarea::placeholder {
   border-color: rgba(var(--accent-rgb), 0.55);
   background: rgba(var(--accent-rgb), 0.1);
 }
+/* A small button that cannot be pressed now fades like the large ones, and the
+   mouse does not light it up. */
+.chip:disabled {
+  cursor: default;
+  opacity: 0.62;
+}
+.chip:disabled:not(.is-active):hover {
+  border-color: var(--glass-border);
+  background: var(--glass-tint-control);
+}
 
 @media (max-width: 860px) {
   .chip {
