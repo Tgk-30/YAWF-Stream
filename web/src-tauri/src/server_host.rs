@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::net::{IpAddr, TcpStream, UdpSocket};
@@ -19,12 +20,18 @@ const SERVER_LOG_MAX_BYTES: u64 = 1024 * 1024;
 const SERVER_MONITOR_INTERVAL: Duration = Duration::from_millis(250);
 const SERVER_MAX_RESPAWN_ATTEMPTS: usize = 5;
 const SERVER_MAX_BACKOFF: Duration = Duration::from_secs(4);
+/// The first start after an install or an update runs a program the computer has
+/// not seen before, and macOS checks it first. That alone took over 7 seconds
+/// for Node here. A server that has died is noticed at once, so this is only the
+/// limit for one that is alive and silent.
+const SERVER_START_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct ServerProcess {
     child: Child,
-    port: u16,
     setup_token: String,
     generation: u64,
+    /// It has answered. A process that exists is not hosting yet.
+    ready: bool,
 }
 
 #[derive(Default)]
@@ -44,12 +51,17 @@ struct ServerLaunch {
     setup_token: String,
     port: u16,
     log_path: PathBuf,
+    /// Search path with the packaged FFmpeg first. Without it the server only
+    /// finds a copy the owner installed, and cannot convert MKV for browsers.
+    search_path: Option<OsString>,
 }
 
 #[derive(Serialize)]
 pub struct DesktopServerStatus {
     pub available: bool,
     pub running: bool,
+    /// Launched, and not answering yet.
+    pub starting: bool,
     pub url: Option<String>,
     pub urls: Vec<String>,
     pub lan_urls: Vec<String>,
@@ -124,9 +136,21 @@ impl Drop for ServerProcess {
     }
 }
 
+/// Desktop host overrides. `YAWF_<NAME>` is the documented name; the older
+/// `DEBRIDSTREAMER_<NAME>` is still read so existing launch scripts keep working.
+/// Blank values are ignored, as an empty value never selected anything before.
+fn desktop_env(name: &str) -> Option<String> {
+    desktop_env_from(name, |key| std::env::var(key).ok())
+}
+
+fn desktop_env_from(name: &str, lookup: impl Fn(&str) -> Option<String>) -> Option<String> {
+    [format!("YAWF_{name}"), format!("DEBRIDSTREAMER_{name}")]
+        .iter()
+        .find_map(|key| lookup(key).filter(|value| !value.trim().is_empty()))
+}
+
 fn configured_port() -> u16 {
-    std::env::var("DEBRIDSTREAMER_DESKTOP_SERVER_PORT")
-        .ok()
+    desktop_env("DESKTOP_SERVER_PORT")
         .and_then(|value| value.parse::<u16>().ok())
         .filter(|port| *port > 0)
         .unwrap_or(DEFAULT_PORT)
@@ -152,7 +176,7 @@ fn resource_server_dirs<R: Runtime>(app: &AppHandle<R>) -> Vec<PathBuf> {
 }
 
 fn server_entry_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("DEBRIDSTREAMER_SERVER_ENTRY") {
+    if let Some(path) = desktop_env("SERVER_ENTRY") {
         let candidate = PathBuf::from(path);
         if candidate.is_file() {
             return Some(candidate);
@@ -171,7 +195,7 @@ fn server_entry_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
 }
 
 fn web_dist_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("DEBRIDSTREAMER_WEB_DIST") {
+    if let Some(path) = desktop_env("WEB_DIST") {
         let candidate = PathBuf::from(path);
         if candidate.join("index.html").is_file() {
             return Some(candidate);
@@ -190,7 +214,7 @@ fn web_dist_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
 }
 
 fn configured_node_path() -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("DEBRIDSTREAMER_NODE_BIN") {
+    if let Some(path) = desktop_env("NODE_BIN") {
         let candidate = PathBuf::from(path);
         if candidate.is_file() {
             return Some(candidate);
@@ -283,6 +307,11 @@ fn node_executable_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Strin
     }
 }
 
+fn search_path_with(tools: PathBuf, inherited: Option<OsString>) -> Option<OsString> {
+    let rest = inherited.unwrap_or_default();
+    std::env::join_paths(std::iter::once(tools).chain(std::env::split_paths(&rest))).ok()
+}
+
 fn spawn_server_process(launch: &ServerLaunch, generation: u64) -> Result<ServerProcess, String> {
     let (stdout, stderr) = server_log_files(&launch.log_path)?;
     let mut command = Command::new(&launch.node_path);
@@ -303,12 +332,23 @@ fn spawn_server_process(launch: &ServerLaunch, generation: u64) -> Result<Server
         )
         .env("DS_SERVER_COOKIE_SECURE", "false")
         .env("DS_SERVER_COOKIE_SAMESITE", "lax")
-        .stdin(Stdio::null())
+        // This app's end closes with this app, whether it quits, crashes or is
+        // replaced by an update, and the server stops when it does. The clean-up
+        // in Drop is not enough: quitting ends the process without running it.
+        .env("DS_SERVER_STOP_WITH_PARENT", "true")
+        .stdin(Stdio::piped())
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr));
 
     if let Some(web_dist) = &launch.web_dist {
         command.env("DS_WEB_DIST", web_dist);
+    }
+    if let Some(search_path) = &launch.search_path {
+        command.env("PATH", search_path);
+        // On like the other official setups, unless the owner chose otherwise.
+        if std::env::var_os("DS_SERVER_ENABLE_TRANSCODE").is_none() {
+            command.env("DS_SERVER_ENABLE_TRANSCODE", "true");
+        }
     }
 
     let child = command
@@ -316,9 +356,9 @@ fn spawn_server_process(launch: &ServerLaunch, generation: u64) -> Result<Server
         .map_err(|e| format!("Failed to start bundled server with Node: {e}"))?;
     Ok(ServerProcess {
         child,
-        port: launch.port,
         setup_token: launch.setup_token.clone(),
         generation,
+        ready: false,
     })
 }
 
@@ -352,8 +392,7 @@ fn detected_lan_urls(port: u16) -> Vec<String> {
 }
 
 fn configured_share_url() -> Option<String> {
-    std::env::var("DEBRIDSTREAMER_DESKTOP_SHARE_URL")
-        .ok()
+    desktop_env("DESKTOP_SHARE_URL")
         .map(|value| value.trim().trim_end_matches('/').to_string())
         .filter(|value| value.starts_with("http://") || value.starts_with("https://"))
 }
@@ -422,15 +461,63 @@ fn port_is_open(port: u16) -> bool {
     TcpStream::connect(("127.0.0.1", port)).is_ok()
 }
 
-fn wait_for_port(port: u16) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(6);
+/// Whether the hosted server still has no owner. The setup link is only useful
+/// until then. An answer that cannot be read keeps the link: losing it early
+/// would leave a new owner with no way in.
+fn needs_owner(port: u16) -> bool {
+    // On a thread of its own, because a blocking client must not be dropped on
+    // the ones that run commands.
+    thread::spawn(move || ask_needs_owner(port))
+        .join()
+        .unwrap_or(true)
+}
+
+fn ask_needs_owner(port: u16) -> bool {
+    let answer = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .and_then(|client| {
+            client
+                .get(format!("http://127.0.0.1:{port}/api/health"))
+                .send()
+        })
+        .and_then(|response| response.text())
+        .ok()
+        .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok());
+    answer
+        .and_then(|health| health.get("setupRequired")?.as_bool())
+        .unwrap_or(true)
+}
+
+/// Wait for a server that was just launched to answer.
+fn wait_for_start(state: &ServerState, port: u16, generation: u64) -> Result<(), String> {
+    let deadline = Instant::now() + SERVER_START_TIMEOUT;
     while Instant::now() < deadline {
-        if port_is_open(port) {
-            return true;
+        if state.desired_generation.load(Ordering::Acquire) != generation {
+            return Err("Hosting was stopped before the server had started.".to_string());
+        }
+        let answers = port_is_open(port);
+        let exited = {
+            let mut guard = state.process.lock().map_err(|e| e.to_string())?;
+            let Some(process) = guard.as_mut() else {
+                return Err("Hosting was stopped before the server had started.".into());
+            };
+            let exited = process.child.try_wait().map_err(|e| e.to_string())?;
+            process.ready = answers && exited.is_none();
+            exited
+        };
+        if let Some(status) = exited {
+            return Err(format!(
+                "The server stopped while it was starting ({status}). The reason is in desktop-server.log, in the app's log folder."
+            ));
+        }
+        if answers {
+            return Ok(());
         }
         thread::sleep(Duration::from_millis(100));
     }
-    false
+    Err("The server did not finish starting. Try again, or restart the app first.".to_string())
 }
 
 fn wait_while_desired(desired: &AtomicU64, generation: u64, duration: Duration) -> bool {
@@ -569,6 +656,11 @@ fn spawn_server_monitor(
                         if wait_for_port_while_desired(launch.port, &desired_generation, generation)
                         {
                             append_server_log(&launch.log_path, "monitor", "server respawned");
+                            if let Ok(mut guard) = process_state.lock() {
+                                if let Some(process) = guard.as_mut() {
+                                    process.ready = process.generation == generation;
+                                }
+                            }
                             // A confirmed-healthy respawn resets the budget so
                             // the cap counts consecutive failures in one crash
                             // burst, not the lifetime total; otherwise a
@@ -609,9 +701,10 @@ fn status_for<R: Runtime>(
     let running_process = state.process.lock().ok().and_then(|guard| {
         guard
             .as_ref()
-            .map(|process| (process.port, process.setup_token.clone()))
+            .map(|process| (process.ready, process.setup_token.clone()))
     });
-    let running = running_process.is_some();
+    let running = matches!(running_process, Some((true, _)));
+    let starting = matches!(running_process, Some((false, _)));
     let server_entry = server_entry_path(app);
     let web_dist = web_dist_path(app);
     let available = server_entry.is_some();
@@ -620,7 +713,9 @@ fn status_for<R: Runtime>(
     } else {
         (Vec::new(), Vec::new(), configured_share_url())
     };
-    let setup_token = running_process.map(|(_, token)| token);
+    let setup_token = running_process
+        .filter(|(ready, _)| *ready && needs_owner(port))
+        .map(|(_, token)| token);
     let setup_url = setup_token.as_ref().and_then(|token| {
         share_url
             .as_ref()
@@ -630,9 +725,11 @@ fn status_for<R: Runtime>(
     });
     let detail = detail.unwrap_or_else(|| {
         if running {
-            "Desktop server is running.".to_string()
+            "This computer is hosting. It stops when you close or quit the app.".to_string()
+        } else if starting {
+            "Starting.".to_string()
         } else if available {
-            "Desktop server bundle is available.".to_string()
+            "Ready to start.".to_string()
         } else {
             "Server bundle was not found. Build server/dist/index.cjs first or package resources/server/index.cjs.".to_string()
         }
@@ -641,6 +738,7 @@ fn status_for<R: Runtime>(
     DesktopServerStatus {
         available,
         running,
+        starting,
         url: running.then(|| local_url(port)),
         urls,
         lan_urls,
@@ -654,7 +752,9 @@ fn status_for<R: Runtime>(
     }
 }
 
-#[tauri::command]
+// These run off the main thread, which draws the window: they ask the server a
+// question, and starting one waits for seconds.
+#[tauri::command(async)]
 pub fn desktop_server_status<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, ServerState>,
@@ -662,14 +762,19 @@ pub fn desktop_server_status<R: Runtime>(
     status_for(&app, &state, None)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn desktop_server_start<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, ServerState>,
 ) -> Result<DesktopServerStatus, String> {
     state.prune_exited();
     let has_process = state.process.lock().map_err(|e| e.to_string())?.is_some();
-    if has_process || state.desired_generation.load(Ordering::Acquire) != 0 {
+    let desired = state.desired_generation.load(Ordering::Acquire);
+    if has_process && desired != 0 {
+        // Already on its way, perhaps from a screen that has since been closed.
+        wait_for_start(&state, configured_port(), desired)?;
+    }
+    if has_process || desired != 0 {
         return Ok(status_for(&app, &state, None));
     }
     if let Some(handle) = state.monitor.lock().map_err(|e| e.to_string())?.take() {
@@ -704,10 +809,13 @@ pub fn desktop_server_start<R: Runtime>(
             .app_log_dir()
             .map_err(|e| e.to_string())?
             .join("desktop-server.log"),
+        search_path: crate::downloads::bundled_tools_dir(&app)
+            .and_then(|tools| search_path_with(tools, std::env::var_os("PATH"))),
     };
     if let Some(parent) = launch.log_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    let log_path = launch.log_path.clone();
     let generation = state.generation();
     state
         .desired_generation
@@ -725,11 +833,18 @@ pub fn desktop_server_start<R: Runtime>(
         *guard = Some(process);
     }
 
-    if !wait_for_port(port) {
-        state.desired_generation.store(0, Ordering::Release);
-        let mut guard = state.process.lock().map_err(|e| e.to_string())?;
-        *guard = None;
-        return Err("Server process started but did not open its port.".to_string());
+    if let Err(error) = wait_for_start(&state, port, generation) {
+        // Leave a newer start alone if this one was replaced.
+        if state
+            .desired_generation
+            .compare_exchange(generation, 0, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            let mut guard = state.process.lock().map_err(|e| e.to_string())?;
+            *guard = None;
+        }
+        append_server_log(&log_path, "start", &error);
+        return Err(error);
     }
     let monitor = spawn_server_monitor(
         Arc::clone(&state.process),
@@ -739,14 +854,10 @@ pub fn desktop_server_start<R: Runtime>(
     );
     *state.monitor.lock().map_err(|e| e.to_string())? = Some(monitor);
 
-    Ok(status_for(
-        &app,
-        &state,
-        Some(format!("Desktop server started at {}.", local_url(port))),
-    ))
+    Ok(status_for(&app, &state, None))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn desktop_server_stop<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, ServerState>,
@@ -762,6 +873,154 @@ pub fn desktop_server_stop<R: Runtime>(
     Ok(status_for(
         &app,
         &state,
-        Some("Desktop server stopped.".to_string()),
+        Some("Hosting stopped.".to_string()),
     ))
+}
+
+#[cfg(test)]
+mod desktop_env_tests {
+    use super::{desktop_env_from, search_path_with};
+
+    #[test]
+    fn the_hosted_server_finds_the_packaged_tools_before_any_others() {
+        let inherited = std::env::join_paths(["/usr/bin", "/bin"]).unwrap();
+        let path = search_path_with("/app/ffmpeg dir".into(), Some(inherited)).unwrap();
+        assert_eq!(
+            std::env::split_paths(&path).collect::<Vec<_>>(),
+            ["/app/ffmpeg dir", "/usr/bin", "/bin"].map(std::path::PathBuf::from)
+        );
+    }
+
+    fn lookup<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |key| {
+            pairs
+                .iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| value.to_string())
+        }
+    }
+
+    #[test]
+    fn prefers_the_yawf_name_over_the_legacy_name() {
+        let env = [
+            ("YAWF_WEB_DIST", "/new"),
+            ("DEBRIDSTREAMER_WEB_DIST", "/old"),
+        ];
+        assert_eq!(
+            desktop_env_from("WEB_DIST", lookup(&env)).as_deref(),
+            Some("/new")
+        );
+    }
+
+    #[test]
+    fn still_reads_the_legacy_name() {
+        let env = [("DEBRIDSTREAMER_DESKTOP_SHARE_URL", "https://share.example")];
+        assert_eq!(
+            desktop_env_from("DESKTOP_SHARE_URL", lookup(&env)).as_deref(),
+            Some("https://share.example")
+        );
+    }
+
+    #[test]
+    fn ignores_blank_values_and_reports_absence() {
+        let env = [
+            ("YAWF_NODE_BIN", "  "),
+            ("DEBRIDSTREAMER_NODE_BIN", "/bin/node"),
+        ];
+        assert_eq!(
+            desktop_env_from("NODE_BIN", lookup(&env)).as_deref(),
+            Some("/bin/node")
+        );
+        assert_eq!(desktop_env_from("SERVER_ENTRY", lookup(&[])), None);
+    }
+
+    #[test]
+    fn offers_the_setup_link_only_until_there_is_an_owner() {
+        use super::*;
+        use std::io::{Read, Write};
+        let ask = |body: &'static str| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let served = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0u8; 1024];
+                let read = stream.read(&mut request).unwrap();
+                assert!(request[..read].starts_with(b"GET /api/health "));
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            });
+            // Where the commands run. A blocking client dropped here panics.
+            let needed = tauri::async_runtime::block_on(async { needs_owner(port) });
+            served.join().unwrap();
+            needed
+        };
+        assert!(ask(r#"{"ok":true,"setupRequired":true}"#));
+        assert!(!ask(r#"{"ok":true,"setupRequired":false}"#));
+        // Never hide the only way in because of an answer that makes no sense.
+        assert!(ask("not json"));
+    }
+
+    #[cfg(unix)]
+    mod starting {
+        use super::super::*;
+
+        fn launched(script: &str) -> ServerState {
+            let state = ServerState::default();
+            state.desired_generation.store(1, Ordering::Release);
+            *state.process.lock().unwrap() = Some(ServerProcess {
+                child: Command::new("/bin/sh")
+                    .args(["-c", script])
+                    .spawn()
+                    .unwrap(),
+                setup_token: String::new(),
+                generation: 1,
+                ready: false,
+            });
+            state
+        }
+
+        fn free_port() -> u16 {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        }
+
+        #[test]
+        fn waits_for_a_server_that_is_slow_but_alive() {
+            // The old limit was 6 seconds, which macOS alone could use up.
+            assert!(SERVER_START_TIMEOUT >= Duration::from_secs(30));
+            let port = free_port();
+            let state = launched("sleep 30");
+            let answering = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(400));
+                std::net::TcpListener::bind(("127.0.0.1", port)).unwrap()
+            });
+            assert!(!state.process.lock().unwrap().as_ref().unwrap().ready);
+            assert_eq!(wait_for_start(&state, port, 1), Ok(()));
+            assert!(state.process.lock().unwrap().as_ref().unwrap().ready);
+            drop(answering.join().unwrap());
+        }
+
+        #[test]
+        fn reports_a_server_that_died_without_waiting_it_out() {
+            let port = free_port();
+            let state = launched("exit 3");
+            let started = Instant::now();
+            let error = wait_for_start(&state, port, 1).unwrap_err();
+            assert!(error.contains("stopped while it was starting"), "{error}");
+            assert!(started.elapsed() < Duration::from_secs(5));
+        }
+
+        #[test]
+        fn gives_way_when_hosting_is_stopped_meanwhile() {
+            let port = free_port();
+            let state = launched("sleep 30");
+            state.desired_generation.store(0, Ordering::Release);
+            let error = wait_for_start(&state, port, 1).unwrap_err();
+            assert!(error.contains("was stopped before"), "{error}");
+        }
+    }
 }

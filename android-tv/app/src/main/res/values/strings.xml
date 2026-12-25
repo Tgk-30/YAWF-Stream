@@ -7,6 +7,8 @@
     <string name="connect">Connect</string>
     <string name="server_url_error">Enter a valid HTTP or HTTPS server address without a username, password, query, or fragment.</string>
     <string name="player_error">Native playback stopped. Try the next source or server transcoding.</string>
+    <string name="player_jump">Going to %1$s</string>
+    <string name="player_jump_failed">That part could not be prepared. Playback carries on from here.</string>
     <string name="server_setup_hint">Press Menu on your remote at any time to come back here and change this address.</string>
     <string name="server_unreachable_title">Cannot reach your server</string>
     <string name="server_unreachable_copy">%1$s did not respond. Check that the server is running, that this TV is on the same network, and that the address and port are correct.</string>
@@ -17,4 +19,8 @@
     <string name="web_startup_loading_copy">Starting the TV browser. This can take a few seconds the first time.</string>
     <string name="web_startup_error_title">Could not start the TV browser</string>
     <string name="web_startup_error_copy">The TV browser could not start. Try again or change the server address.</string>
+    <string name="web_page_loading_title">Opening YAWF Stream</string>
+    <string name="web_page_loading_copy">Loading your server page. If it stalls, the TV will try once more.</string>
+    <string name="web_page_timeout_title">Your server page did not finish loading</string>
+    <string name="web_page_timeout_copy">Try again or change the server address. Your saved connection and sign-in have not been cleared.</string>
 </resources>

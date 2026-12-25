@@ -410,33 +410,24 @@ async fn remove_partial_file(path: &Path) -> Result<(), std::io::Error> {
     Ok(())
 }
 
-/// Strip the query string, fragment, and any embedded credentials from a URL.
-/// Resolved debrid links can carry a secret in the query (for example TorBox's
-/// `?token=`), so this keeps a token out of any error message, log line, or
-/// `download-progress` event.
-fn redact_url(url: &str) -> String {
-    match reqwest::Url::parse(url) {
-        Ok(mut parsed) => {
-            parsed.set_query(None);
-            parsed.set_fragment(None);
-            let _ = parsed.set_username("");
-            let _ = parsed.set_password(None);
-            parsed.to_string()
-        }
-        // Not a parseable absolute URL: drop everything from the first `?`/`#`.
-        Err(_) => url.split(['?', '#']).next().unwrap_or("").to_string(),
-    }
-}
-
-/// Format a reqwest failure without leaking the request URL's query/credentials.
-/// reqwest's own `Display` appends the full URL, so the error is never formatted
-/// directly. Only its redacted URL and underlying transport cause (which does
-/// not carry the URL) are surfaced.
+/// Describe a failed request by server name only. A resolved debrid link is
+/// private from its path on, not just in its query, and this text reaches the
+/// Downloads list and exported diagnostics. reqwest's own `Display` appends the
+/// full URL, so the error is never formatted directly; its transport cause does
+/// not carry the URL.
 fn redact_reqwest_error(context: &str, error: &reqwest::Error) -> String {
-    let mut message = context.to_string();
-    if let Some(url) = error.url() {
-        message.push_str(&format!(" for {}", redact_url(url.as_str())));
+    let host = error
+        .url()
+        .and_then(|url| url.host_str())
+        .unwrap_or("the download server");
+    // The queue retries by itself when it reads "connection" or "timed out".
+    if error.is_timeout() {
+        return format!("{context}. The connection to {host} timed out.");
     }
+    if error.is_connect() {
+        return format!("{context}. No connection to {host}.");
+    }
+    let mut message = format!("{context} from {host}");
     if let Some(source) = std::error::Error::source(error) {
         message.push_str(&format!(": {source}"));
     }
@@ -689,12 +680,41 @@ fn materialized_tool_path<R: Runtime>(
     Ok(dest)
 }
 
+/// The macOS tools load their libraries from a folder relative to themselves
+/// (`Contents/Frameworks`), so a copy anywhere else cannot start. Only copy a
+/// tool out when the package dropped its permission to run.
+fn runs_in_place(tool: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        fs::metadata(tool)
+            .map(|metadata| metadata.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        tool.is_file()
+    }
+}
+
 fn executable_path<R: Runtime>(app: &AppHandle<R>, tool: &str) -> Result<PathBuf, String> {
     if let Some(bundled) = bundled_tool_path(app, tool) {
+        if runs_in_place(&bundled) {
+            return Ok(bundled);
+        }
         materialized_tool_path(app, tool, &bundled)
     } else {
         Ok(PathBuf::from(tool))
     }
+}
+
+/// The folder with the packaged ffmpeg and ffprobe, for the server this app can
+/// host. None when the package has no pair for this computer.
+pub(crate) fn bundled_tools_dir<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    bundled_tool_path(app, "ffmpeg")?;
+    bundled_tool_path(app, "ffprobe")?;
+    executable_path(app, "ffprobe").ok()?;
+    let ffmpeg = executable_path(app, "ffmpeg").ok()?;
+    ffmpeg.parent().map(Path::to_path_buf)
 }
 
 fn executable_on_path(tool: &str) -> bool {
@@ -783,6 +803,19 @@ struct ProbeTags {
 #[derive(Deserialize)]
 struct ProbeFormat {
     duration: Option<String>,
+    bit_rate: Option<String>,
+}
+
+/// One line for the Downloads list. A tool that cannot start prints a page of
+/// loader details, which helps nobody there.
+fn tool_failure(tool: &str, detail: &str) -> String {
+    let line = detail
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("no reason given");
+    let short: String = line.chars().take(200).collect();
+    format!("{tool} failed: {short}")
 }
 
 async fn probe_input(ffprobe: &Path, input: &str) -> Result<ProbeOutput, String> {
@@ -790,7 +823,7 @@ async fn probe_input(ffprobe: &Path, input: &str) -> Result<ProbeOutput, String>
         .arg("-v")
         .arg("error")
         .arg("-show_entries")
-        .arg("stream=index,codec_type:stream_tags=language:format=duration")
+        .arg("stream=index,codec_type:stream_tags=language:format=duration,bit_rate")
         .arg("-of")
         .arg("json")
         .arg(input)
@@ -803,7 +836,7 @@ async fn probe_input(ffprobe: &Path, input: &str) -> Result<ProbeOutput, String>
         return Err(if detail.is_empty() {
             format!("ffprobe exited with {}.", output.status)
         } else {
-            format!("ffprobe failed: {detail}")
+            tool_failure("ffprobe", &detail)
         });
     }
     serde_json::from_slice(&output.stdout).map_err(|e| format!("Invalid ffprobe output: {e}"))
@@ -855,7 +888,70 @@ fn language_equivalent(left: &str, right: &str) -> bool {
         .any(|group| group.contains(&left.as_str()) && group.contains(&right.as_str()))
 }
 
-fn ffmpeg_args(args: &TranscodeStartArgs, probe: &ProbeOutput) -> Vec<OsString> {
+/// Video settings for the H.265 profile, from the encoders this FFmpeg has. The
+/// macOS build ships Apple's encoder instead of libx265. Apple's works to a
+/// bitrate, so it gets a little over half of the source's.
+fn h265_video_args(encoders: &str, probe: &ProbeOutput) -> Result<Vec<OsString>, String> {
+    let has = |name: &str| {
+        encoders
+            .lines()
+            .any(|line| line.split_whitespace().nth(1) == Some(name))
+    };
+    let args: Vec<String> = if has("libx265") {
+        ["-c:v", "libx265", "-crf", "23", "-preset", "medium"]
+            .map(String::from)
+            .to_vec()
+    } else if has("hevc_videotoolbox") {
+        let source = probe
+            .format
+            .as_ref()
+            .and_then(|format| format.bit_rate.as_deref())
+            .and_then(|rate| rate.parse::<u64>().ok())
+            .filter(|rate| *rate > 0)
+            .unwrap_or(8_000_000);
+        let target = (source / 100 * 55).to_string();
+        [
+            "-c:v",
+            "hevc_videotoolbox",
+            "-allow_sw",
+            "1",
+            "-b:v",
+            &target,
+            "-tag:v",
+            "hvc1",
+        ]
+        .map(String::from)
+        .to_vec()
+    } else {
+        return Err(
+            "This computer's FFmpeg cannot make H.265 files. Choose Repackaged instead."
+                .to_string(),
+        );
+    };
+    Ok(args.into_iter().map(OsString::from).collect())
+}
+
+async fn list_encoders(ffmpeg: &Path) -> Result<String, String> {
+    let output = Command::new(ffmpeg)
+        .args(["-hide_banner", "-encoders"])
+        .kill_on_drop(true)
+        .output()
+        .await
+        .map_err(|e| format!("Failed to run ffmpeg: {e}"))?;
+    if !output.status.success() {
+        return Err(tool_failure(
+            "ffmpeg",
+            &String::from_utf8_lossy(&output.stderr),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn ffmpeg_args(
+    args: &TranscodeStartArgs,
+    probe: &ProbeOutput,
+    h265_video: Vec<OsString>,
+) -> Vec<OsString> {
     let mut result: Vec<OsString> = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"]
         .into_iter()
         .map(OsString::from)
@@ -891,13 +987,11 @@ fn ffmpeg_args(args: &TranscodeStartArgs, probe: &ProbeOutput) -> Vec<OsString> 
             result.extend(["-c", "copy"].into_iter().map(OsString::from));
         }
         TranscodeProfile::H265 => {
+            result.extend(h265_video);
             result.extend(
-                [
-                    "-c:v", "libx265", "-crf", "23", "-preset", "medium", "-c:a", "copy", "-c:s",
-                    "copy",
-                ]
-                .into_iter()
-                .map(OsString::from),
+                ["-c:a", "copy", "-c:s", "copy"]
+                    .into_iter()
+                    .map(OsString::from),
             );
         }
     }
@@ -932,12 +1026,7 @@ fn spawn_transcode_worker<R: Runtime>(
                 Ok(()) => {
                     if Path::new(&args.input_path) != Path::new(&args.output_path) {
                         if let Err(error) = remove_partial_file(Path::new(&args.input_path)).await {
-                            let mut terminal = progress(
-                                &args.job_id,
-                                "failed",
-                                last_done.load(Ordering::Relaxed),
-                                Some(100),
-                            );
+                            let mut terminal = transcode_progress(&args.job_id, "failed", 100);
                             terminal.error = Some(format!(
                                 "Optimization finished, but the temporary source file could not be removed: {error}"
                             ));
@@ -946,16 +1035,22 @@ fn spawn_transcode_worker<R: Runtime>(
                         }
                     }
                     last_done.store(100, Ordering::Relaxed);
-                    let mut terminal = transcode_progress(&args.job_id, "completed", 100);
+                    // Real bytes now: the size of the file that was made.
+                    let size = fs::metadata(&args.output_path)
+                        .map(|metadata| metadata.len())
+                        .ok();
+                    let mut terminal = match size {
+                        Some(size) => progress(&args.job_id, "completed", size, Some(size)),
+                        None => transcode_progress(&args.job_id, "completed", 100),
+                    };
                     terminal.output_path = Some(args.output_path.clone());
                     finish_if_current(&app, generation, terminal);
                 }
                 Err(error) => {
-                    let mut terminal = progress(
+                    let mut terminal = transcode_progress(
                         &args.job_id,
                         "failed",
-                        last_done.load(Ordering::Relaxed),
-                        Some(100),
+                        last_done.load(Ordering::Relaxed).min(100) as u8,
                     );
                     terminal.error = Some(error);
                     finish_if_current(&app, generation, terminal);
@@ -1025,26 +1120,17 @@ pub async fn transcode_cancel<R: Runtime>(
     let JobSpec::Transcode { output_path, .. } = job.spec else {
         unreachable!("transcode job checked above");
     };
+    let percent = job.last_done.load(Ordering::Relaxed).min(100) as u8;
     if let Err(error) = remove_partial_file(Path::new(&output_path)).await {
         let message = format!("Failed to remove partial transcode: {error}");
-        let mut terminal = progress(
-            &job_id,
-            "failed",
-            job.last_done.load(Ordering::Relaxed),
-            Some(100),
-        );
+        let mut terminal = transcode_progress(&job_id, "failed", percent);
         terminal.error = Some(message.clone());
         let _ = app.emit("download-progress", terminal);
         return Err(message);
     }
     let _ = app.emit(
         "download-progress",
-        progress(
-            &job_id,
-            "canceled",
-            job.last_done.load(Ordering::Relaxed),
-            Some(100),
-        ),
+        transcode_progress(&job_id, "canceled", percent),
     );
     Ok(())
 }
@@ -1135,13 +1221,18 @@ async fn run_transcode<R: Runtime>(
         .and_then(|duration| duration.parse::<f64>().ok())
         .filter(|duration| *duration > 0.0);
 
+    let h265_video = match args.profile {
+        TranscodeProfile::Remux => Vec::new(),
+        TranscodeProfile::H265 => h265_video_args(&list_encoders(&ffmpeg).await?, &probe)?,
+    };
+
     emit_progress_if_current(
         app,
         generation,
         transcode_progress(&args.job_id, "optimizing", 0),
     );
     let mut child = Command::new(ffmpeg)
-        .args(ffmpeg_args(args, &probe))
+        .args(ffmpeg_args(args, &probe, h265_video))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
@@ -1198,7 +1289,7 @@ async fn run_transcode<R: Runtime>(
         return Err(if detail.is_empty() {
             format!("ffmpeg exited with {status}.")
         } else {
-            format!("ffmpeg failed: {detail}")
+            tool_failure("ffmpeg", &detail)
         });
     }
     if !Path::new(&args.output_path).is_file() {
@@ -1212,6 +1303,79 @@ mod tests {
     use super::*;
     use std::future::Future;
     use std::task::{Context, Poll};
+
+    fn probe_with_bit_rate(rate: &str) -> ProbeOutput {
+        serde_json::from_value(serde_json::json!({ "format": { "bit_rate": rate } })).unwrap()
+    }
+
+    #[test]
+    fn h265_uses_an_encoder_this_ffmpeg_has() {
+        let probe = probe_with_bit_rate("8000000");
+        let words = |encoders: &str| {
+            h265_video_args(encoders, &probe).map(|args| {
+                args.iter()
+                    .map(|arg| arg.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+        };
+        // What the packaged macOS FFmpeg lists: no libx265.
+        let mac = " V....D libx264      libx264 H.264\n V....D hevc_videotoolbox VideoToolbox H.265 Encoder (codec hevc)";
+        assert_eq!(
+            words(mac).unwrap(),
+            "-c:v hevc_videotoolbox -allow_sw 1 -b:v 4400000 -tag:v hvc1"
+        );
+        assert!(words(" V....D libx265 libx265 H.265 / HEVC (codec hevc)")
+            .unwrap()
+            .starts_with("-c:v libx265 -crf 23"));
+        assert!(words(" V....D libx264 libx264 H.264")
+            .unwrap_err()
+            .contains("Repackaged"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_bundled_tool_runs_where_it_is_unless_it_lost_its_permission() {
+        let dir = std::env::temp_dir().join(format!("yawf-tool-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let tool = dir.join("ffmpeg");
+        fs::write(&tool, b"x").unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(!runs_in_place(&tool));
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(runs_in_place(&tool));
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(!runs_in_place(&tool));
+    }
+
+    #[test]
+    fn a_failed_request_names_the_server_and_never_the_private_link() {
+        let error = tauri::async_runtime::block_on(async {
+            reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .unwrap()
+                .get("http://user:pw@127.0.0.1:1/d/PRIVATELINK/movie.mkv?token=secret")
+                .send()
+                .await
+                .unwrap_err()
+        });
+        assert_eq!(
+            redact_reqwest_error("Download request failed", &error),
+            "Download request failed. No connection to 127.0.0.1."
+        );
+    }
+
+    #[test]
+    fn a_tool_failure_is_one_short_line() {
+        let loader = format!(
+            "\ndyld[1]: Library not loaded: {}\n  Referenced from: x",
+            "y".repeat(400)
+        );
+        let shown = tool_failure("ffprobe", &loader);
+        assert!(shown.starts_with("ffprobe failed: dyld[1]: Library not loaded"));
+        assert!(!shown.contains("Referenced") && shown.len() < 230);
+    }
 
     #[test]
     fn download_progress_fires_at_the_time_or_byte_threshold() {

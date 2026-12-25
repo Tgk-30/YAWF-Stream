@@ -59,6 +59,44 @@ public final class MainActivityWebViewLifecycleContractTest {
         );
     }
 
+    @Test
+    public void successfulHttpWithoutRenderableContentCannotLeaveAnUnboundedBlankScreen() throws Exception {
+        String source = mainActivitySource();
+        String create = between(source, "private void createWebApp()", "private void showConnectionError(");
+        assertOrdered(create, "addWebPageLoadingOverlay", "webView.loadUrl(");
+        assertOrdered(create, "webView.loadUrl(", "webPageLoad.start();");
+        assertTrue(source.contains("postAtTime(this::timeout, this"));
+        assertTrue(source.contains("evaluateJavascript(WebPageStartup.PAGE_READY_SCRIPT"));
+        assertTrue(source.contains("createWebApp(false);"));
+        assertTrue(source.contains("R.string.web_page_timeout_title"));
+        assertOrdered(
+            methodBody(source, "private void destroyCurrentWebView()"),
+            "cancelWebPageLoad();",
+            "current.destroy();"
+        );
+    }
+
+    @Test
+    public void onlyTheNativeStartupRequestsTheDirectTvDocument() throws Exception {
+        String source = mainActivitySource();
+        String create = between(source, "private void createWebApp()", "private void showConnectionError(");
+        assertOrdered(create, "addWebPageLoadingOverlay", "webView.loadUrl(serverBase + \"/tv?native_tv=1\");");
+        assertEquals(1, occurrences(source, "native_tv=1"));
+    }
+
+    @Test
+    public void backClosesAnOpenPageDialogBeforeGoingBackInHistory() throws Exception {
+        String source = mainActivitySource();
+        String back = between(source, "public void handleOnBackPressed()", "serverBase = getPreferences");
+        assertOrdered(back, "releasePlayer(true);", "askPageToHandleBack(this);");
+        assertTrue("Back must ask the page before history", !back.contains("goBack()"));
+        String ask = methodBody(source, "private void askPageToHandleBack(");
+        assertOrdered(ask, "postDelayed(fallback, BACK_HOOK_TIMEOUT_MS)", "evaluateJavascript(TV_BACK_SCRIPT");
+        assertTrue(ask.contains("if (\"true\".equals(result)) return;"));
+        assertTrue(source.contains("window.__yawfTVBack() === true"));
+        assertTrue(methodBody(source, "private void defaultBack(").contains("view.goBack();"));
+    }
+
     private static String mainActivitySource() throws IOException {
         for (Path path : new Path[] {
             Path.of("src/main/java/com/yawf/stream/tv/MainActivity.java"),

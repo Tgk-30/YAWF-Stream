@@ -2,6 +2,7 @@
 <resources>
     <color name="yawf_background">#050A10</color>
     <color name="yawf_surface">#111B26</color>
+    <color name="yawf_surface_raised">#2A3644</color>
     <color name="yawf_cyan">#16D9F4</color>
     <color name="yawf_gold">#F4B84A</color>
     <color name="yawf_text">#F5FAFF</color>

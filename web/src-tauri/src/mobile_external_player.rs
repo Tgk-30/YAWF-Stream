@@ -70,10 +70,19 @@ fn canonical_external_player_url(raw: &str) -> Result<String, &'static str> {
     Ok(canonical)
 }
 
+/** The `position` extra Android players read is a positive 32-bit count of
+ * milliseconds. Anything else is left out and the player decides. */
+#[cfg(any(target_os = "android", test))]
+fn player_position_ms(raw: Option<i64>) -> Option<i32> {
+    raw.and_then(|position| i32::try_from(position).ok())
+        .filter(|position| *position > 0)
+}
+
 #[cfg(target_os = "android")]
 fn prepare_android_chooser<'local>(
     env: &mut jni::JNIEnv<'local>,
     url: &str,
+    position_ms: Option<i32>,
 ) -> jni::errors::Result<jni::objects::JObject<'local>> {
     use jni::objects::{JObject, JValue};
 
@@ -100,6 +109,15 @@ fn prepare_android_chooser<'local>(
         "(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;",
         &[JValue::Object(&uri), JValue::Object(&mime_type)],
     )?;
+    if let Some(position_ms) = position_ms {
+        let key = JObject::from(env.new_string("position")?);
+        env.call_method(
+            &intent,
+            "putExtra",
+            "(Ljava/lang/String;I)Landroid/content/Intent;",
+            &[JValue::Object(&key), JValue::Int(position_ms)],
+        )?;
+    }
 
     let chooser_title = JObject::from(env.new_string("Open with video player")?);
     env.call_static_method(
@@ -116,8 +134,10 @@ fn prepare_android_chooser<'local>(
 pub async fn mobile_open_external_player(
     webview: tauri::Webview,
     url: String,
+    position_ms: Option<i64>,
 ) -> Result<String, String> {
     let canonical = canonical_external_player_url(&url).map_err(str::to_string)?;
+    let position_ms = player_position_ms(position_ms);
 
     use std::sync::Arc;
     use std::time::Duration;
@@ -135,7 +155,7 @@ pub async fn mobile_open_external_player(
                     let _ = sender.send(false);
                     return;
                 }
-                let chooser = match prepare_android_chooser(env, &canonical) {
+                let chooser = match prepare_android_chooser(env, &canonical, position_ms) {
                     Ok(chooser) => chooser,
                     Err(_) => {
                         if env.exception_check().unwrap_or(false) {
@@ -190,9 +210,21 @@ pub async fn mobile_open_external_player(
 #[cfg(test)]
 mod tests {
     use super::{
-        canonical_external_player_url, ChooserDispatchState, DISPATCHING, DISPATCH_CANCELLED,
-        MAX_EXTERNAL_PLAYER_URL_BYTES,
+        canonical_external_player_url, player_position_ms, ChooserDispatchState, DISPATCHING,
+        DISPATCH_CANCELLED, MAX_EXTERNAL_PLAYER_URL_BYTES,
     };
+
+    #[test]
+    fn passes_only_positions_android_players_can_read() {
+        assert_eq!(player_position_ms(Some(754_482)), Some(754_482));
+        assert_eq!(
+            player_position_ms(Some(i64::from(i32::MAX))),
+            Some(i32::MAX)
+        );
+        for unusable in [None, Some(0), Some(-1), Some(i64::from(i32::MAX) + 1)] {
+            assert_eq!(player_position_ms(unusable), None);
+        }
+    }
 
     #[test]
     fn canonicalizes_valid_http_and_https_stream_urls() {

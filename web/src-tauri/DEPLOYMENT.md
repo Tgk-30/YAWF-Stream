@@ -76,7 +76,7 @@ already in `entitlements.plist`) let the app load the bundled dylibs.
   neither job clobbers the other (matrix is `fail-fast: false`).
 - **Clean-Mac smoke** - on a Mac with NO `brew install mpv`, open the notarized
   DMG, install, play an MKV → the in-window player renders. `DYLD_PRINT_LIBRARIES=1
-  /Applications/DebridStreamer.app/Contents/MacOS/debridstreamer` should load
+  "/Applications/YAWF Stream.app/Contents/MacOS/debridstreamer"` should load
   libmpv from inside the app bundle, not `/opt/homebrew` or `/usr/local`.
 
 ## Gotchas (from the render-player work)

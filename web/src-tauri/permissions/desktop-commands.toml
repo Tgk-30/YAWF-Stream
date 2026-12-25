@@ -41,6 +41,7 @@ commands.allow = [
   "downloads_default_dir",
   "downloads_available_space",
   "download_delete_file",
+  "save_to_downloads",
   "cast_discover",
   "cast_load",
   "cast_control",

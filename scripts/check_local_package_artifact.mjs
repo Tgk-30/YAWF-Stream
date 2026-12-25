@@ -10,7 +10,7 @@ const web = join(root, "web");
 const requireCurrent = process.argv.includes("--require-current");
 const runSmokeCheck = process.argv.includes("--smoke");
 const tauriConfig = JSON.parse(readFileSync(join(web, "src-tauri", "tauri.conf.json"), "utf8"));
-const productName = tauriConfig.productName ?? "DebridStreamer";
+const productName = tauriConfig.productName ?? "YAWF Stream";
 const version = tauriConfig.version ?? "0.0.0";
 const minArtifactBytes = 20 * 1024 * 1024;
 

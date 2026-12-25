@@ -1,6 +1,6 @@
 # Packaging & Distribution
 
-How to build, sign, and release the DebridStreamer desktop app (the Tauri app in
+How to build, sign, and release the YAWF Stream desktop app (the Tauri app in
 `web/`). The app is a Tauri v2 project: a React/Vite frontend (`web/`) wrapped by
 a Rust shell (`web/src-tauri/`).
 
@@ -23,7 +23,7 @@ secrets.
 
 Outputs land under `web/src-tauri/target/release/bundle/`:
 
-- macOS local: `bundle/macos/DebridStreamer.app` and `bundle/macos/DebridStreamer_<version>_<arch>.app.zip`
+- macOS local: `bundle/macos/YAWF Stream.app` and `bundle/macos/YAWF Stream_<version>_<arch>.app.zip`
 - macOS CI release: signed/notarized `.dmg` and updater artifacts from `.github/workflows/web-release.yml`
 - Linux: `bundle/deb/`, `bundle/rpm/`, `bundle/appimage/`
 - Windows: `bundle/msi/`, `bundle/nsis/`

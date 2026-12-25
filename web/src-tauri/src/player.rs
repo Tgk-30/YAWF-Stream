@@ -111,7 +111,7 @@ fn ipc_socket_path<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    base.join(format!("debridstreamer-mpv-{pid}-{nanos}.sock"))
+    base.join(format!("yawf-stream-mpv-{pid}-{nanos}.sock"))
 }
 
 /// Spawn the bundled mpv sidecar for `url`, controlled over a fresh IPC socket.

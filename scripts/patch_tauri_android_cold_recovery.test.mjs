@@ -9,6 +9,7 @@ import test from "node:test";
 const patcher = await import(process.env.ANDROID_COLD_PATCH_MODULE ? pathToFileURL(process.env.ANDROID_COLD_PATCH_MODULE).href : new URL("./patch_tauri_android.mjs",import.meta.url).href);
 const pkg="com.tgk30.debridstreamer";
 const activity=patcher.patchedMainActivityForWebViewCompatibilityTest(pkg);
+const recovery=patcher.previousSystemBarsMainActivityForTest(pkg);
 const previous=(patcher.previousColdRecoveryMainActivityForTest||patcher.patchedMainActivityForWebViewCompatibilityTest)(pkg);
 const hash=value=>createHash("sha256").update(value).digest("hex");
 function method(code,name){
@@ -103,11 +104,14 @@ test("preserves all existing server-player security updater client and permissio
     if(name==="completeServerPlayerChallenge"){
       const intent='      setDataAndType(Uri.parse(pending.url), "video/*")\n';
       assert.equal(expected.split(intent).length,2);
-      assert.equal(method(activity,name),expected.replace(intent,intent+`      // Some players otherwise show the capability as the title and wait at
+      assert.equal(method(recovery,name),expected.replace(intent,intent+`      // Some players otherwise show the capability as the title and wait at
       // a saved position instead of starting on a new handoff.
       putExtra("title", "YAWF Stream")
 `),name);
-    }else assert.equal(method(activity,name),expected,name);
+    }else assert.equal(method(recovery,name),expected,name);
+    // The start position reaches exactly these methods and nothing else moves.
+    const changed=["handleServerPlayerMessage","completeServerPlayerChallenge","replyServerPlayer"].includes(name);
+    assert.equal(method(activity,name)!==method(recovery,name),changed,name);
   }
   const beforeHttp=previous.slice(previous.indexOf("  private fun httpOrigin("),previous.indexOf("  fun showWebFullscreen("));
   assert.ok(activity.includes(beforeHttp));
