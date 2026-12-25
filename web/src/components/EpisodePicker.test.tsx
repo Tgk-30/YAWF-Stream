@@ -282,6 +282,28 @@ describe("EpisodePicker - rich mode", () => {
       expectedDate,
     );
   });
+  it("marks an episode that has not aired yet as upcoming", () => {
+    mockUseSeasons.mockReturnValue({ seasons: [season(2)], loading: false, source: "live" });
+    const future = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+    mockUseEpisodes.mockReturnValue({
+      episodes: [
+        episode(2, 1, { airDate: "2022-03-15", title: "Aired" }),
+        episode(2, 2, { airDate: future, title: "Horizon" }),
+      ],
+      loading: false,
+      source: "live",
+    });
+    renderPicker({ selected: { season: 2, episode: 1 }, onToggleWatched: vi.fn() });
+    const upcoming = screen.getByRole("button", { name: /Horizon/ });
+    expect(upcoming.closest("li")).toHaveClass("is-upcoming");
+    expect(upcoming.querySelector(".episode-meta")?.textContent).toMatch(/^Airs /);
+    expect(screen.queryByRole("button", { name: "Mark E2 watched" })).toBeNull();
+    const aired = screen.getByRole("button", { name: /Aired/ });
+    expect(aired.closest("li")).not.toHaveClass("is-upcoming");
+    expect(aired.querySelector(".episode-meta")?.textContent).not.toMatch(/Airs/);
+    expect(screen.getByRole("button", { name: "Mark E1 watched" })).toBeInTheDocument();
+  });
+
   it("renders calendar-only air dates without changing episode or watched selection", () => {
     mockUseSeasons.mockReturnValue({ seasons: [season(17)], loading: false, source: "live" });
     mockUseEpisodes.mockReturnValue({

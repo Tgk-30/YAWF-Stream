@@ -1,7 +1,12 @@
-const SERVER_URL_STORAGE_KEY = "debridstreamer.server.url";
-const SERVER_FOLLOW_STORAGE_KEY = "debridstreamer.server.follow";
+import {
+  readStoredItem,
+  SERVER_FOLLOW_STORAGE_KEY,
+  SERVER_URL_STORAGE_KEY,
+  writeStoredItem,
+} from "./storageKeys";
+
 const LOCAL_MODE_FOLLOW_VALUE = "local";
-const ANDROID_LOCAL_ENTRY_HASH = "#yawf-local-mode";
+const LOCAL_ENTRY_HASH = "#yawf-local-mode";
 let localEntryForCurrentDocument = false;
 
 function bundledAndroidDocument(): URL | null {
@@ -17,25 +22,54 @@ function bundledAndroidDocument(): URL | null {
   }
 }
 
+/** True on the Android app's own pages, false once it has opened a server. */
+export function isBundledAndroidApp(): boolean {
+  return bundledAndroidDocument() != null;
+}
+
+/** The app's own pages, on Android or a computer. */
+function bundledAppDocument(): URL | null {
+  const android = bundledAndroidDocument();
+  if (android != null || !isDesktopApp()) return android;
+  const page = new URL(window.location.href);
+  return ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"]
+    .includes(`${page.protocol}//${page.host}`) ? page : null;
+}
+
+function isDesktopApp(): boolean {
+  if (typeof window === "undefined") return false;
+  const runtime = window as unknown as Record<string, unknown>;
+  return runtime.__TAURI_INTERNALS__ != null && runtime.__YAWF_TAURI_ANDROID__ !== true &&
+    runtime.__YAWF_TAURI_MOBILE__ !== true && !/Android|iPhone|iPad/.test(navigator.userAgent);
+}
+
+/** Where the desktop app's own pages are, while it shows a server's pages.
+ * Null everywhere else. Android has its own way back. */
+export function desktopLocalModeURL(): string | null {
+  if (!isDesktopApp() || bundledAppDocument() != null) return null;
+  const origin = /Windows/.test(navigator.userAgent) ? "http://tauri.localhost" : "tauri://localhost";
+  return `${origin}/${LOCAL_ENTRY_HASH}`;
+}
+
 function savedLocalModeOverride(): boolean {
-  if (bundledAndroidDocument() == null) return false;
+  if (bundledAppDocument() == null) return false;
   if (localEntryForCurrentDocument) return true;
   try {
-    return globalThis.localStorage?.getItem(SERVER_FOLLOW_STORAGE_KEY) === LOCAL_MODE_FOLLOW_VALUE;
+    return readStoredItem(SERVER_FOLLOW_STORAGE_KEY) === LOCAL_MODE_FOLLOW_VALUE;
   } catch {
     return false;
   }
 }
 
-/** Consume only the fixed native Android Local Mode destination, before boot
- * follows a saved server. The URL bookmark and all profile/credential data stay
+/** Consume only the app's fixed Local Mode destination, before boot follows a
+ * saved server. The URL bookmark and all profile/credential data stay
  * untouched; the existing follow preference records the explicit Local choice. */
-export function consumeAndroidLocalModeEntry(): boolean {
-  const page = bundledAndroidDocument();
-  if (page == null || page.pathname !== "/" || page.search !== "" || page.hash !== ANDROID_LOCAL_ENTRY_HASH) return false;
+export function consumeLocalModeEntry(): boolean {
+  const page = bundledAppDocument();
+  if (page == null || page.pathname !== "/" || page.search !== "" || page.hash !== LOCAL_ENTRY_HASH) return false;
   localEntryForCurrentDocument = true;
   try {
-    globalThis.localStorage?.setItem(SERVER_FOLLOW_STORAGE_KEY, LOCAL_MODE_FOLLOW_VALUE);
+    writeStoredItem(SERVER_FOLLOW_STORAGE_KEY, LOCAL_MODE_FOLLOW_VALUE);
   } catch {
     // Keep this document local even when persistence is unavailable.
   }
@@ -48,16 +82,28 @@ export function consumeAndroidLocalModeEntry(): boolean {
 }
 
 declare global {
-  var __DEBRIDSTREAMER_SERVER_URL__: string | null | undefined;
-  var __DEBRIDSTREAMER_SERVER_MODE_ENV__: Record<string, string> | undefined;
+  var __YAWF_SERVER_URL__: string | null | undefined;
+  var __YAWF_SERVER_MODE_ENV__: Record<string, string> | undefined;
 }
 
 function envValue(key: string): string {
   const env =
-    (globalThis as { __DEBRIDSTREAMER_SERVER_MODE_ENV__?: Record<string, string> })
-      .__DEBRIDSTREAMER_SERVER_MODE_ENV__ ??
+    (globalThis as { __YAWF_SERVER_MODE_ENV__?: Record<string, string> }).__YAWF_SERVER_MODE_ENV__ ??
     (import.meta as ImportMeta & { env?: Record<string, string> }).env;
   return env?.[key]?.trim() ?? "";
+}
+
+// Build-time server pin. VITE_YAWF_SERVER_URL is the documented name; the
+// older VITE_DEBRIDSTREAMER_SERVER_URL is still read so existing builds keep
+// working.
+const SERVER_URL_ENV_KEYS = ["VITE_YAWF_SERVER_URL", "VITE_DEBRIDSTREAMER_SERVER_URL"] as const;
+
+function explicitServerURL(): string {
+  for (const key of SERVER_URL_ENV_KEYS) {
+    const value = envValue(key);
+    if (value.length > 0) return value;
+  }
+  return "";
 }
 
 function normalizeBaseURL(value: string): string {
@@ -67,16 +113,16 @@ function normalizeBaseURL(value: string): string {
 }
 
 export function configuredServerURL(): string | null {
-  const explicit = envValue("VITE_DEBRIDSTREAMER_SERVER_URL");
+  const explicit = explicitServerURL();
   if (explicit.length > 0) return normalizeBaseURL(explicit);
 
-  const injected = globalThis.__DEBRIDSTREAMER_SERVER_URL__?.trim();
+  const injected = globalThis.__YAWF_SERVER_URL__?.trim();
   if (injected != null && injected.length > 0) return normalizeBaseURL(injected);
 
   if (savedLocalModeOverride()) return null;
 
   try {
-    const stored = globalThis.localStorage?.getItem(SERVER_URL_STORAGE_KEY);
+    const stored = readStoredItem(SERVER_URL_STORAGE_KEY);
     if (stored != null && stored.trim().length > 0) {
       return normalizeBaseURL(stored);
     }
@@ -88,16 +134,16 @@ export function configuredServerURL(): string | null {
 }
 
 export function configuredServerURLSource(): "env" | "same-origin" | "saved" | null {
-  const explicit = envValue("VITE_DEBRIDSTREAMER_SERVER_URL");
+  const explicit = explicitServerURL();
   if (explicit.length > 0) return "env";
 
-  const injected = globalThis.__DEBRIDSTREAMER_SERVER_URL__?.trim();
+  const injected = globalThis.__YAWF_SERVER_URL__?.trim();
   if (injected != null && injected.length > 0) return "same-origin";
 
   if (savedLocalModeOverride()) return null;
 
   try {
-    const stored = globalThis.localStorage?.getItem(SERVER_URL_STORAGE_KEY);
+    const stored = readStoredItem(SERVER_URL_STORAGE_KEY);
     if (stored != null && stored.trim().length > 0) return "saved";
   } catch {
     // Ignore private-mode/localStorage failures and report Local Mode.
@@ -113,15 +159,15 @@ export function isServerMode(): boolean {
 export function saveServerURL(url: string | null, options?: { follow?: boolean }): void {
   try {
     if (url == null || url.trim().length === 0) {
-      globalThis.localStorage?.removeItem(SERVER_URL_STORAGE_KEY);
-      globalThis.localStorage?.removeItem(SERVER_FOLLOW_STORAGE_KEY);
+      writeStoredItem(SERVER_URL_STORAGE_KEY, null);
+      writeStoredItem(SERVER_FOLLOW_STORAGE_KEY, null);
     } else {
       const leavingLocalMode = savedLocalModeOverride();
-      globalThis.localStorage?.setItem(SERVER_URL_STORAGE_KEY, normalizeBaseURL(url));
+      writeStoredItem(SERVER_URL_STORAGE_KEY, normalizeBaseURL(url));
       if (options?.follow === true) {
-        globalThis.localStorage?.setItem(SERVER_FOLLOW_STORAGE_KEY, "1");
+        writeStoredItem(SERVER_FOLLOW_STORAGE_KEY, "1");
       } else if (options?.follow === false || leavingLocalMode) {
-        globalThis.localStorage?.removeItem(SERVER_FOLLOW_STORAGE_KEY);
+        writeStoredItem(SERVER_FOLLOW_STORAGE_KEY, null);
       }
     }
     localEntryForCurrentDocument = false;
@@ -137,10 +183,10 @@ export function saveServerURL(url: string | null, options?: { follow?: boolean }
 export function followServerURL(): string | null {
   if (savedLocalModeOverride()) return null;
   try {
-    if (globalThis.localStorage?.getItem(SERVER_FOLLOW_STORAGE_KEY) !== "1") {
+    if (readStoredItem(SERVER_FOLLOW_STORAGE_KEY) !== "1") {
       return null;
     }
-    const stored = globalThis.localStorage?.getItem(SERVER_URL_STORAGE_KEY);
+    const stored = readStoredItem(SERVER_URL_STORAGE_KEY);
     if (stored != null && stored.trim().length > 0) {
       return normalizeBaseURL(stored);
     }

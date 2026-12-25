@@ -20,6 +20,16 @@ import {
   type SubtitleCue,
 } from "../../services/subtitles/cues";
 
+/** "en" → "English". Translated tracks already carry the full name. */
+export function subtitleLanguageName(language: string): string {
+  if (!/^[a-z]{2,3}(-[a-z0-9]+)*$/i.test(language)) return language;
+  try {
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(language) ?? language;
+  } catch {
+    return language.toUpperCase();
+  }
+}
+
 /** A loaded subtitle track the player can attach as a `<track>`. */
 export interface SubtitleTrack {
   id: string;
@@ -34,6 +44,8 @@ export interface SubtitleTrack {
   vttUrl: string;
   /** True for AI-translated tracks (badge in the menu). */
   translated: boolean;
+  /** The language a translation was made from. */
+  translatedFrom?: string;
 }
 
 export interface UseSubtitleTracks {
@@ -60,6 +72,7 @@ export interface UseSubtitleTracks {
   canTranslate: boolean;
   translatingTrackId: string | null;
   translateProgress: { done: number; total: number } | null;
+  translateError: string | null;
   translateTrack: (trackId: string, targetLanguage: string) => Promise<void>;
 }
 
@@ -85,6 +98,7 @@ export function useSubtitleTracks(
     done: number;
     total: number;
   } | null>(null);
+  const [translateError, setTranslateError] = useState<string | null>(null);
 
   // The imdb id of the last search - forwarded to download() so a Server-Mode
   // client can enforce a kid's maturity cap on the fetched dialogue.
@@ -192,6 +206,7 @@ export function useSubtitleTracks(
       if (translator == null || !translator.available) return;
       const source = tracks.find((t) => t.id === trackId);
       if (source == null) return;
+      setTranslateError(null);
       setTranslatingTrackId(trackId);
       setTranslateProgress({ done: 0, total: 1 });
       try {
@@ -202,11 +217,14 @@ export function useSubtitleTracks(
         );
         addTrack({
           id: `${trackId}-${targetLanguage}-${Date.now()}`,
-          label: `${targetLanguage} (AI) · from ${source.language.toUpperCase()}`,
+          label: `${targetLanguage} (AI) · from ${subtitleLanguageName(source.language)}`,
           language: targetLanguage,
           cues: translatedCues,
           translated: true,
+          translatedFrom: source.translatedFrom ?? source.language,
         });
+      } catch (err) {
+        setTranslateError(err instanceof Error ? err.message : "Translation failed. Try again.");
       } finally {
         setTranslatingTrackId(null);
         setTranslateProgress(null);
@@ -230,6 +248,7 @@ export function useSubtitleTracks(
     canTranslate,
     translatingTrackId,
     translateProgress,
+    translateError,
     translateTrack,
   };
 }

@@ -46,6 +46,33 @@ describe("captionLayout", () => {
     expect(result).not.toBeNull();
     expect(result!.line).toBeCloseTo(61.25);
   });
+  it("keeps a compact cue above the center transport when its lower gap is too short", () => {
+    const viewport = { left: 0, top: 0, width: 320, height: 568 };
+    const controls = { left: 0, top: 337, width: 320, height: 231 };
+    const transport = { left: 42, top: 250, width: 236, height: 68 };
+    const result = captionLayout(input({
+      video: viewport, viewport, mediaWidth: 640, mediaHeight: 480, controls, transport,
+      text: "CALIBRATED CAPTION 7135",
+    }))!;
+    expect(result.lineAlign).toBe("end");
+    expect(result.line / 100 * viewport.height).toBeCloseTo(transport.top - 8);
+  });
+
+  it("uses the nearest available lower band when an end-aligned cue overlaps the transport", () => {
+    const result = captionLayout(input({
+      fit: "cover", position: 68, transport: { left: 40, top: 430, width: 320, height: 100 },
+    }))!;
+    expect(result.line / 100 * 800).toBeCloseTo(538 + 32 * 1.3);
+  });
+
+  it("keeps the requested placement for a disjoint transport or a caption in a clear lower band", () => {
+    const wide = input({ fit: "cover" });
+    expect(captionLayout({ ...wide, transport: { left: 60, top: 240, width: 280, height: 72 } }))
+      .toEqual(captionLayout(wide));
+    expect(captionLayout({ ...wide, transport: { left: 450, top: 600, width: 90, height: 72 } }))
+      .toEqual(captionLayout(wide));
+  });
+
   it("declines unknown, empty, offscreen or fully obscured geometry", () => {
     for (const overrides of [
       { mediaWidth: 0 }, { mediaHeight: NaN },

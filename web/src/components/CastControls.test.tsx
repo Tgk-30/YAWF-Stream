@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CastDevice } from "../lib/tauri";
@@ -21,10 +21,18 @@ let castState: CastState = {
   status: null,
   volume: 50,
   error: null,
+  media: null,
+  handback: null,
 };
 
+vi.mock("../storage", () => {
+  const store = {};
+  return { getStore: () => store };
+});
 vi.mock("../lib/cast", () => ({
+  castKey: (media: { key?: string; title: string }) => media.key ?? media.title,
   castController: {
+    attach: () => () => {},
     discover: (...args: unknown[]) => discover(...args),
     load: (...args: unknown[]) => load(...args),
     control: (...args: unknown[]) => control(...args),
@@ -39,7 +47,7 @@ vi.mock("../lib/tauri", () => ({
   isTauri: () => isTauri(),
 }));
 
-import { CastControls, CastDevicePicker } from "./CastControls";
+import { CastControls, CastDevicePicker, CastDock } from "./CastControls";
 
 const devices: CastDevice[] = [
   {
@@ -66,6 +74,8 @@ function resetState(override: Partial<CastState> = {}) {
     status: null,
     volume: 50,
     error: null,
+    media: null,
+    handback: null,
     ...override,
   };
 }
@@ -90,6 +100,29 @@ afterEach(() => {
 const media = { url: "https://cdn.example/movie.mkv", title: "Movie" };
 
 describe("CastDevicePicker", () => {
+  it("takes focus and closes on Escape, except while it is working", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const picker = (phase: "selecting" | "loading") => (
+      <CastDevicePicker
+        phase={phase}
+        devices={devices}
+        device={devices[0]!}
+        error={null}
+        onSelect={() => {}}
+        onRetry={() => {}}
+        onClose={onClose}
+      />
+    );
+    const { rerender } = render(picker("loading"));
+    expect(screen.getByRole("dialog", { name: "Cast to a device" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    rerender(picker("selecting"));
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("lists discovered devices and selects the chosen renderer", () => {
     render(
       <CastDevicePicker
@@ -233,7 +266,7 @@ describe("CastControls", () => {
     const castButton = screen.getByRole("button", { name: "Cast to a device" });
     expect(castButton).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Bedroom Kodi" }));
-    expect(load).toHaveBeenCalledWith(devices[1], media);
+    expect(load).toHaveBeenCalledWith(devices[1], { ...media, key: "Movie", startSeconds: 0 });
 
     await user.click(screen.getByRole("button", { name: "Close cast device picker" }));
     expect(dismissPicker).toHaveBeenCalledTimes(1);
@@ -268,11 +301,11 @@ describe("CastControls", () => {
     const seek = screen.getByRole("slider", { name: "Cast position" });
     await user.click(seek);
     fireEvent.change(seek, { target: { value: "30" } });
-    expect(control).toHaveBeenCalledWith("seek", 30);
+    await waitFor(() => expect(control).toHaveBeenCalledWith("seek", 30));
 
     const volume = screen.getByRole("slider", { name: "Cast volume" });
     fireEvent.change(volume, { target: { value: "80" } });
-    expect(setVolume).toHaveBeenCalledWith(80);
+    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(80));
 
     expect(screen.getByText("1:02:03")).toBeInTheDocument();
     expect(screen.getByText("2:00:00")).toBeInTheDocument();
@@ -408,4 +441,69 @@ describe("CastControls", () => {
     expectNoReceiverCommands();
   });
 
+  const playing = { state: "PLAYING", positionSecs: 60, durationSecs: 7200 };
+
+  it("asks the TV to jump once at the end of a drag, not at every step", async () => {
+    resetState({ phase: "casting", device: devices[0], status: playing });
+    render(<CastControls media={media} buttonClassName="cast-test-button" />);
+    const seek = screen.getByRole("slider", { name: "Cast position" });
+    for (const value of ["600", "1200", "2400", "3600"]) fireEvent.change(seek, { target: { value } });
+    expect(seek).toHaveValue("3600");
+    await waitFor(() => expect(control).toHaveBeenCalled());
+    expect(control.mock.calls).toEqual([["seek", 3600]]);
+  });
+
+  it("sends the film with the place the viewer had reached", async () => {
+    resetState({ phase: "selecting", devices });
+    render(<CastControls media={media} buttonClassName="cast-test-button" startSeconds={() => 101.4} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Living Room TV" }));
+    expect(load).toHaveBeenCalledWith(devices[0], expect.objectContaining({ startSeconds: 101.4 }));
+  });
+
+  it("returns the TV's place to the player that lent the film, and only to that one", () => {
+    const handback = { key: "Movie", positionSecs: 191, byTv: false };
+    const changed = vi.fn();
+    const controls = () => <CastControls media={media} buttonClassName="cast-test-button" onLocalPlaybackChange={changed} />;
+    resetState({ handback });
+    const { rerender, unmount } = render(controls());
+    expect(changed, "a player opened later starts from its own place").toHaveBeenLastCalledWith(false);
+    resetState({ phase: "casting", device: devices[0], status: playing, media });
+    rerender(controls());
+    expect(changed).toHaveBeenLastCalledWith(true);
+    resetState({ handback });
+    rerender(controls());
+    expect(changed).toHaveBeenLastCalledWith(false, handback);
+    unmount();
+  });
+
+  it("lets another film play here while the TV is busy, and offers to swap them", async () => {
+    const changed = vi.fn();
+    resetState({ phase: "casting", device: devices[0], status: playing, media: { url: "https://cdn.example/other.mkv", title: "Other" } });
+    render(<CastControls media={media} buttonClassName="cast-test-button" onLocalPlaybackChange={changed} />);
+    expect(changed).toHaveBeenLastCalledWith(false);
+    expect(document.querySelector(".casting-bar")).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Play this on Living Room TV instead" }));
+    expect(load).toHaveBeenCalledWith(devices[0], expect.objectContaining({ url: media.url }));
+  });
+
+  it.each(["/Users/me/Movies/Film.mkv", ""])("is not offered for a film a TV cannot fetch (%s)", (url) => {
+    render(<CastControls media={{ url, title: "Film" }} buttonClassName="cast-test-button" />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("keeps the TV's controls, with the film's name, when no player is open", async () => {
+    resetState({ phase: "casting", device: devices[0], status: playing, media });
+    render(<CastDock />);
+    const bar = screen.getByRole("complementary", { name: "Casting to Living Room TV" });
+    expect(bar).toHaveTextContent("Movie");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Stop casting" }));
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the TV is starting instead of paused", () => {
+    resetState({ phase: "casting", device: devices[0], status: { state: "TRANSITIONING", positionSecs: 101, durationSecs: 0 } });
+    render(<CastControls media={media} buttonClassName="cast-test-button" />);
+    expect(screen.getByRole("complementary")).toHaveTextContent("Starting on");
+    expect(screen.getByRole("button", { name: "Pause cast" })).toBeDisabled();
+  });
 });

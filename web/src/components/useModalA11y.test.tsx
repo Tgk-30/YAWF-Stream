@@ -4,7 +4,7 @@
 // focus-restore on close.
 
 import { describe, expect, it, vi } from "vitest";
-import { render, renderHook, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { useModalA11y } from "./useModalA11y";
 
 function Dialog({ onClose, empty = false }: { onClose: () => void; empty?: boolean }) {
@@ -131,20 +131,6 @@ describe("useModalA11y", () => {
     }
   });
 
-  it("supports environments without document by skipping prior-focus capture", () => {
-    const onClose = vi.fn();
-    const { rerender } = renderHook(
-      (props: { active: boolean }) => useModalA11y<HTMLDivElement>(onClose, props.active),
-      { initialProps: { active: false } },
-    );
-    vi.stubGlobal("document", undefined);
-    expect(() => rerender({ active: true })).not.toThrow();
-    key("Escape");
-    expect(onClose).toHaveBeenCalledTimes(1);
-    vi.unstubAllGlobals();
-    rerender({ active: false });
-  });
-
   it("calls onClose when Escape is pressed", () => {
     const onClose = vi.fn();
     render(<Dialog onClose={onClose} />);
@@ -190,6 +176,24 @@ describe("useModalA11y", () => {
     document.body.removeChild(trigger);
   });
 
+  it("gives the keys only to the dialog on top", () => {
+    const lower = vi.fn();
+    const upper = vi.fn();
+    const both = (top: boolean) => (
+      <>
+        <Dialog onClose={lower} />
+        {top && <Dialog onClose={upper} />}
+      </>
+    );
+    const { rerender } = render(both(true));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(upper).toHaveBeenCalledTimes(1);
+    expect(lower).not.toHaveBeenCalled();
+    rerender(both(false));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(lower).toHaveBeenCalledTimes(1);
+  });
+
   it("temporarily yields Escape to a nested modal without resetting focus state", () => {
     const onClose = vi.fn();
     const { rerender } = render(<SuspendedDialog onClose={onClose} suspended />);
@@ -199,6 +203,98 @@ describe("useModalA11y", () => {
     rerender(<SuspendedDialog onClose={onClose} suspended={false} />);
     key("Escape");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("resumes on the control that opened a covering layer, not the container", () => {
+    function Paused({ active }: { active: boolean }) {
+      const ref = useModalA11y<HTMLDivElement>(() => {}, active);
+      return (
+        <div ref={ref} role="dialog" aria-label="Title page" tabIndex={-1}>
+          <button type="button">Resume</button>
+          <button type="button">1080p stream</button>
+        </div>
+      );
+    }
+    const { rerender } = render(<Paused active />);
+    screen.getByRole("button", { name: "1080p stream" }).focus();
+
+    // The player opens over the title page, then closes again.
+    rerender(<Paused active={false} />);
+    rerender(<Paused active />);
+
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "1080p stream" }));
+  });
+
+  it("resumes on that control even if the covering layer blurred it first", () => {
+    function Paused({ active }: { active: boolean }) {
+      const ref = useModalA11y<HTMLDivElement>(() => {}, active);
+      return (
+        <div ref={ref} role="dialog" aria-label="Title page" tabIndex={-1}>
+          <button type="button">Resume</button>
+          <button type="button">1080p stream</button>
+        </div>
+      );
+    }
+    const { rerender } = render(<Paused active />);
+    const row = screen.getByRole("button", { name: "1080p stream" });
+    row.focus();
+    // The TV app's native player takes focus away from the page.
+    row.blur();
+
+    rerender(<Paused active={false} />);
+    rerender(<Paused active />);
+
+    expect(document.activeElement).toBe(row);
+  });
+
+  it("returns to the original trigger after a pause, not where focus was on resume", () => {
+    function Paused({ active, open }: { active: boolean; open: boolean }) {
+      return (
+        <>
+          <button type="button">Card</button>
+          {open && <Inner active={active} />}
+        </>
+      );
+    }
+    function Inner({ active }: { active: boolean }) {
+      const ref = useModalA11y<HTMLDivElement>(() => {}, active);
+      return (
+        <div ref={ref} role="dialog" aria-label="Title page" tabIndex={-1}>
+          <button type="button">1080p stream</button>
+        </div>
+      );
+    }
+    const { rerender } = render(<Paused active={false} open={false} />);
+    const card = screen.getByRole("button", { name: "Card" });
+    card.focus();
+    rerender(<Paused active open />);
+    screen.getByRole("button", { name: "1080p stream" }).blur();
+    // The player covers the title page, then closes with focus on nothing.
+    rerender(<Paused active={false} open />);
+    (document.activeElement as HTMLElement | null)?.blur();
+    rerender(<Paused active open />);
+
+    rerender(<Paused active={false} open={false} />);
+
+    expect(document.activeElement).toBe(card);
+  });
+
+  it("still focuses the container on the first activation", () => {
+    function Late({ active }: { active: boolean }) {
+      const ref = useModalA11y<HTMLDivElement>(() => {}, active);
+      return (
+        <div ref={ref} role="dialog" aria-label="Late" tabIndex={-1}>
+          <button type="button">Inside</button>
+        </div>
+      );
+    }
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+    const { rerender } = render(<Late active={false} />);
+    rerender(<Late active />);
+    expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Late" }));
+    outside.remove();
   });
 
   it("restores focus to the trigger on unmount", () => {

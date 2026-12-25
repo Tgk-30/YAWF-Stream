@@ -149,7 +149,7 @@ describe("browser external-player hand-offs", () => {
     for (const standalone of [false, true]) {
       expect(browserExternalGuidance("mac", standalone)).toContain("IINA 1.4.4 or newer");
       expect(browserExternalGuidance("mac", standalone)).toContain(
-        "playback compatibility is not verified",
+        "Infuse, which may not play every file",
       );
     }
   });
@@ -159,7 +159,7 @@ describe("browser external-player hand-offs", () => {
     for (const standalone of [false, true]) {
       expect(browserExternalPlayerLinks(capability, "Film", "windows", standalone)).toEqual([]);
       expect(browserExternalGuidance("windows", standalone)).toContain(
-        "cannot reliably launch a specific desktop player",
+        "cannot reliably open a player for you",
       );
     }
   });

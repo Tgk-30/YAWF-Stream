@@ -192,6 +192,10 @@
   display: block;
   position: relative;
 }
+/* Not aired yet: listed for reference, visibly quieter than aired episodes. */
+.episode-row-item.is-upcoming .episode-row {
+  opacity: 0.72;
+}
 /* Watched episodes remain fully legible and use an unmistakable full-row
    completion treatment. */
 .episode-row-item.is-watched .episode-row {
@@ -228,7 +232,7 @@
 .episode-watched-btn.is-watched {
   background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
   border-color: transparent;
-  color: #fff;
+  color: var(--on-accent);
   opacity: 1;
 }
 .episode-watched-btn:focus-visible {
@@ -409,5 +413,23 @@
   }
   .episode-overview {
     display: none;
+  }
+  .episode-rollup-series {
+    flex-wrap: wrap;
+  }
+  .episode-rollup-series-btn {
+    white-space: nowrap;
+  }
+  /* Beside the still, the number and the watched button there is room for only
+     a few letters, so a longer name gets a line of its own, then a second. */
+  .episode-head {
+    flex-wrap: wrap;
+  }
+  .episode-name {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

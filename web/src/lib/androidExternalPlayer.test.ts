@@ -101,6 +101,26 @@ describe("Android external player bridge", () => {
     });
   });
 
+  it("passes a known start position to the local chooser in whole milliseconds", async () => {
+    await openAndroidExternalPlayer("https://media.example/movie.mp4", () => true, 754.4821);
+
+    expect(invokeMock).toHaveBeenCalledWith("mobile_open_external_player", {
+      url: "https://media.example/movie.mp4",
+      positionMs: 754_482,
+    });
+  });
+
+  it.each([null, undefined, 0, -3, Number.NaN, Number.POSITIVE_INFINITY, 2_147_484])(
+    "leaves out a start position players cannot use: %s",
+    async (position) => {
+      await openAndroidExternalPlayer("https://media.example/movie.mp4", () => true, position);
+
+      expect(invokeMock).toHaveBeenCalledWith("mobile_open_external_player", {
+        url: "https://media.example/movie.mp4",
+      });
+    },
+  );
+
   it("rejects non-network, credentialed, and oversized links before native invoke", async () => {
     for (const url of [
       "file:///sdcard/movie.mp4",
@@ -259,7 +279,7 @@ describe("Android external player bridge", () => {
     runtimeMarkers.__YAWF_SERVER_PLAYER__ = bridge;
     return {
       bridge,
-      deliver(message: Record<string, string>) {
+      deliver(message: Record<string, string | boolean>) {
         for (const listener of [...listeners]) {
           listener({ data: JSON.stringify(message) });
         }
@@ -392,6 +412,52 @@ describe("Android external player bridge", () => {
 
     await expect(pending).resolves.toBe("External player opened.");
     expect(listenerCount()).toBe(0);
+  });
+
+  it.each([
+    ["accepts one", true, 213.98, { positionMs: 213_980 }],
+    ["does not mention it", undefined, 213.98, {}],
+    ["mentions it in an unknown form", "yes", 213.98, {}],
+    ["accepts one but none is known", true, null, {}],
+  ])("sends the start position only when the app %s", async (_case, accepts, seconds, expected) => {
+    isTauriMock.mockReturnValue(false);
+    deviceKindMock.mockReturnValue("desktop");
+    vi.stubGlobal("location", new URL("https://server.example/watch"));
+    const { bridge, deliver } = installServerPlayerBridge();
+    const order: string[] = [];
+    const pending = openAndroidServerExternalPlayer(
+      `https://server.example/api/external-stream/session-1/${"D".repeat(43)}`,
+      () => true,
+      new AbortController().signal,
+      () => order.push("paused"),
+      () => {
+        order.push("position");
+        return seconds;
+      },
+    );
+    await vi.waitFor(() => expect(bridge.postMessage).toHaveBeenCalledTimes(1));
+    const { requestId } = JSON.parse(bridge.postMessage.mock.calls[0][0] as string) as {
+      requestId: string;
+    };
+    const challenge = "cd".repeat(32);
+    deliver({
+      type: "confirm",
+      requestId,
+      challenge,
+      ...(accepts === undefined ? {} : { acceptsPositionMs: accepts }),
+    });
+
+    // An older app ignores a message with a field it does not know, so the
+    // exact earlier shape must stay when it does not offer support.
+    expect(JSON.parse(bridge.postMessage.mock.calls[1][0] as string)).toEqual({
+      action: "open",
+      requestId,
+      challenge,
+      ...expected,
+    });
+    expect(order).toEqual(accepts === true ? ["paused", "position"] : ["paused"]);
+    deliver({ type: "success", requestId });
+    await expect(pending).resolves.toBe("External player opened.");
   });
 
   it("cancels the owned native request when its source lifetime ends", async () => {

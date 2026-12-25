@@ -10,6 +10,7 @@ export interface CaptionLayoutInput {
   video: CaptionRect;
   viewport: CaptionRect;
   controls?: CaptionRect | null;
+  transport?: CaptionRect | null;
   mediaWidth: number;
   mediaHeight: number;
   fit: "contain" | "cover" | "fill";
@@ -94,9 +95,27 @@ export function captionLayout(input: CaptionLayoutInput): CaptionLayout | null {
   const preference = Number.isFinite(input.position) ? clamp(input.position, 10, 95) : 90;
   const end = preference >= 50;
   const desired = visible.top + visible.height * preference / 100;
-  const anchor = end
-    ? clamp(desired, top + height, bottom)
-    : clamp(desired, top, bottom - height);
+  const anchorForBand = (low: number, high: number) =>
+    end ? clamp(desired, low + height, high) : clamp(desired, low, high - height);
+  let anchor = anchorForBand(top, bottom);
+  const transport = input.transport;
+  if (transport != null && valid(transport) &&
+      transport.left < visible.left + visible.width &&
+      transport.left + transport.width > visible.left) {
+    // The touch transport can sit across a letterboxed picture rather than
+    // below it. Prefer the nearest clear band that fits the estimated cue.
+    const aboveBottom = Math.min(bottom, transport.top - gap);
+    const belowTop = Math.max(top, transport.top + transport.height + gap);
+    const above = aboveBottom - top >= height ? anchorForBand(top, aboveBottom) : null;
+    const below = bottom - belowTop >= height ? anchorForBand(belowTop, bottom) : null;
+    if (above != null && below != null) {
+      anchor = Math.abs(anchor - above) < Math.abs(anchor - below) ? above : below;
+    } else if (above != null) {
+      anchor = above;
+    } else if (below != null) {
+      anchor = below;
+    }
+  }
   return {
     line: clamp((anchor - video.top) / video.height * 100, 0, 100),
     lineAlign: end ? "end" : "start",

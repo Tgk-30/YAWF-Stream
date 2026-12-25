@@ -17,11 +17,11 @@ describe("firstRun", () => {
   beforeEach(() => {
     counter += 1;
     __setStoreForTesting(new DexieStore(`first-run-${counter}-${Date.now()}`));
-    delete g.__DEBRIDSTREAMER_SERVER_URL__;
+    delete g.__YAWF_SERVER_URL__;
   });
   afterEach(() => {
     __setStoreForTesting(null);
-    delete g.__DEBRIDSTREAMER_SERVER_URL__;
+    delete g.__YAWF_SERVER_URL__;
   });
 
   it("is true on a fresh local install", async () => {
@@ -35,7 +35,7 @@ describe("firstRun", () => {
   });
 
   it("never shows on a server-pinned build (configured server URL)", async () => {
-    g.__DEBRIDSTREAMER_SERVER_URL__ = "https://stream.example.com";
+    g.__YAWF_SERVER_URL__ = "https://stream.example.com";
     await expect(isFirstRun()).resolves.toBe(false);
   });
 

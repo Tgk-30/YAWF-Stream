@@ -9,7 +9,11 @@
   inset: 0 0 0 var(--nav-safe-left, 78px);
   z-index: 20;
   overflow-y: auto;
-  scroll-padding-top: var(--sp-xl);
+  /* Land scrolled-to content below the pinned back button (and the status
+     bar under it), not behind them. Matches .detail-sticky-chrome: its top
+     offset, the button, then a small gap. */
+  --detail-back-size: 38px;
+  scroll-padding-top: calc(max(var(--sp-lg), var(--safe-area-top)) + var(--detail-back-size) + var(--sp-sm));
   /* Opaque immersive surface: nothing behind it can bleed through. Keep the
      soft aurora glow + subtle glass hint over a solid deep base. */
   background:
@@ -20,6 +24,22 @@
      background bleed, while a full-viewport filter re-rasterizes the screen
      every frame anything underneath animates. The aurora radials supply the
      glass hint without that GPU cost. */
+}
+/* The Android app draws under a translucent status bar and reports it as a
+   native inset (0px everywhere else). This overlay covers the whole screen,
+   so pin an opaque strip under the bar to keep scrolled text from passing
+   behind the clock. It takes no layout space, and at rest the content
+   already starts below the bar. */
+.detail::before {
+  content: "";
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: block;
+  height: var(--native-safe-area-top);
+  margin-bottom: calc(-1 * var(--native-safe-area-top));
+  background: var(--bg-1);
+  pointer-events: none;
 }
 /* The container takes programmatic focus on open (a11y) - no ring on the
    surface itself; interactive children keep their own focus-visible rings. */
@@ -35,20 +55,19 @@
   top: max(var(--sp-lg), var(--safe-area-top));
   left: max(var(--sp-lg), var(--safe-area-left));
   z-index: 5;
-  width: 38px;
+  width: var(--detail-back-size, 38px);
   height: 0;
   pointer-events: none;
 }
 .detail-back {
   display: inline-grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
+  width: var(--detail-back-size, 38px);
+  height: var(--detail-back-size, 38px);
   border: 1px solid rgba(255, 255, 255, 0.26);
   border-radius: 50%;
   background: rgba(10, 12, 22, 0.68);
   backdrop-filter: blur(16px) saturate(1.35);
-  -webkit-backdrop-filter: blur(16px) saturate(1.35);
   color: #fff;
   cursor: pointer;
   pointer-events: auto;
@@ -88,10 +107,6 @@
   padding: var(--sp-xl);
   max-width: 1280px;
   margin: 0 auto;
-}
-
-.detail-streams-anchor {
-  scroll-margin-top: var(--sp-xl);
 }
 
 .detail-download-menu {
@@ -195,7 +210,36 @@
   margin-top: 0;
 }
 .detail-download-notice {
-  color: var(--accent-secondary);
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+/* Own styles: the Debrid screen's stylesheet is not loaded on a title page. */
+.detail-download-menu .chip.is-active {
+  background: rgba(var(--accent-rgb), 0.16);
+  border-color: rgba(var(--accent-rgb), 0.55);
+  color: var(--text-primary);
+}
+.detail-download-close {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.detail-download-close:hover {
+  background: var(--glass-tint-control-hover);
+  color: var(--text-primary);
+}
+.detail-download-close:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 @media (max-width: 699px),
@@ -276,7 +320,7 @@
   transition: background 0.16s, border-color 0.16s;
 }
 .episode-streams-back:hover {
-  background: var(--glass-tint-hover, rgba(255, 255, 255, 0.12));
+  background: var(--glass-tint-control-hover);
   border-color: rgba(var(--accent-rgb), 0.5);
 }
 .episode-streams-title {
@@ -292,6 +336,7 @@
 /* "Watch trailer" affordance - sits between the hero and the ratings/analysis. */
 .detail-trailer-btn {
   display: inline-flex;
+  align-self: flex-start;
   align-items: center;
   gap: calc(8px * var(--density-scale));
   margin: calc(4px * var(--density-scale)) 0 calc(10px * var(--density-scale));
@@ -328,7 +373,7 @@
   cursor: pointer;
 }
 .detail-rate-done:hover {
-  background: var(--glass-tint-hover, rgba(255, 255, 255, 0.14));
+  background: var(--glass-tint-control-hover);
 }
 
 /* Honest gate for the "Will I like this?" AI verdict when no AI provider is
@@ -352,4 +397,50 @@
 }
 .detail-ai-hint-link:hover {
   text-decoration: underline;
+}
+
+/* A title this profile may not open: one message, in the middle. */
+.detail-refused {
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+  padding: var(--sp-xl);
+}
+
+/* Between a source and its player, and between two episodes: the player's own
+   black in every theme, over the episode's source list. No fade, or the list
+   would show through for a moment. */
+.player-backdrop.playback-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 1001;
+  animation: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-md);
+  padding: var(--safe-area-top) var(--safe-area-right) var(--safe-area-bottom) var(--safe-area-left);
+  background: #000;
+  outline: none;
+}
+.playback-cover .spinner-wrap {
+  min-height: 0;
+  padding: var(--sp-lg);
+}
+.playback-cover .spinner-label {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 1rem;
+}
+.playback-cover-cancel {
+  min-width: 44px;
+  min-height: 44px;
+  padding: calc(8px * var(--density-scale)) calc(22px * var(--density-scale));
+  border: 0.75px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }

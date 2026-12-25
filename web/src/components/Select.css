@@ -1,0 +1,11 @@
+/* Drop-downs, drawn the same everywhere. Left to itself, Safari's engine (so
+   the Mac app too) keeps its own small height and ignores our padding, which
+   left them thinner and lower than the boxes beside them. */
+html select:not(.episode-season-select-input) {
+  appearance: none;
+  padding-right: calc(28px * var(--density-scale));
+  background-image: conic-gradient(from -45deg at 50% 100%, currentColor 90deg, transparent 0);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 9px 5px;
+}

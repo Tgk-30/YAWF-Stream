@@ -2,7 +2,6 @@
 // character). Mirrors the native detail cast strip. Renders nothing when empty.
 
 import type { CastMember } from "../models/media";
-import { Icon } from "./Icon";
 import { ImgWithFallback } from "./ImgWithFallback";
 import { isNetworkAllowed } from "../lib/networkPolicy";
 import "./CastRail.css";
@@ -15,6 +14,13 @@ interface CastRailProps {
    *  gave every card a pointer cursor, a hover lift and a tab stop for a click
    *  that could never do anything. */
   onSelect?: (member: CastMember) => void;
+}
+
+/** "Ada Lovelace" → "AL", for someone without a photo. */
+function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const picked = words.length > 1 ? [words[0]!, words[words.length - 1]!] : words;
+  return picked.map((word) => Array.from(word)[0]!.toUpperCase()).join("");
 }
 
 export function CastRail({ cast, onSelect }: CastRailProps) {
@@ -41,13 +47,13 @@ export function CastRail({ cast, onSelect }: CastRailProps) {
                       draggable={false}
                       fallback={
                         <div className="cast-photo-placeholder" aria-hidden="true">
-                          <Icon name="assistant" size={20} />
+                          {initials(member.name)}
                         </div>
                       }
                     />
                   ) : (
-                    <div className="cast-photo-placeholder">
-                      <Icon name="assistant" size={20} />
+                    <div className="cast-photo-placeholder" aria-hidden="true">
+                      {initials(member.name)}
                     </div>
                   )}
                 </div>

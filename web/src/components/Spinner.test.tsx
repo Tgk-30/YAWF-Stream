@@ -14,11 +14,9 @@ describe("Spinner", () => {
     expect(screen.getByText("Loading")).toHaveClass("sr-only");
   });
 
-  it("shows the provided label both visibly and as the sr-only text", () => {
+  it("shows the provided label once, so a screen reader says it once", () => {
     render(<Spinner label="Fetching streams" />);
-    // Appears twice: visible label + sr-only.
-    const matches = screen.getAllByText("Fetching streams");
-    expect(matches).toHaveLength(2);
+    expect(screen.getByText("Fetching streams")).toHaveClass("spinner-label");
   });
 
   it("applies the overlay variant class", () => {

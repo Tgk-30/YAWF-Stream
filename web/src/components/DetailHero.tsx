@@ -23,12 +23,18 @@ interface DetailHeroProps {
    * are missing so phone users get an actionable control instead of a no-op. */
   playLabel?: string;
   onToggleWatchlist: () => void;
+  /** Saved to Library. null while unknown, which hides the action. */
+  inLibrary?: boolean | null;
+  libraryPending?: boolean;
+  /** Saves the title to Library, or removes it. */
+  onToggleLibrary?: () => void;
   /** Server Mode only - file a title request for this item. Omitted (and the
    *  button hidden) in Local Mode. */
   onRequest?: () => void;
   /** Drives the Request button label/disabled state: idle → "Request",
-   *  requesting → busy, requested → "Requested", already → "Already requested". */
-  requestState?: "idle" | "requesting" | "requested" | "already" | "failed";
+   *  requesting → busy, requested → "Requested", already → "Already requested",
+   *  approved → "Approved" (an admin already approved it for the household). */
+  requestState?: "idle" | "requesting" | "requested" | "already" | "approved" | "failed";
   /** Current like/dislike signal for this title (null = no signal yet). */
   tasteSignal?: TasteSignal;
   /** Record (or toggle off) a like/dislike taste signal for this title. */
@@ -56,6 +62,9 @@ export function DetailHero({
   onPlay,
   playLabel = "Play",
   onToggleWatchlist,
+  inLibrary = null,
+  libraryPending = false,
+  onToggleLibrary,
   onRequest,
   requestState = "idle",
   tasteSignal = null,
@@ -69,6 +78,13 @@ export function DetailHero({
   completionLabel = null,
 }: DetailHeroProps) {
   const itemKey = `${item.type}:${item.id}`;
+  const requestDone =
+    requestState === "requested" || requestState === "already" || requestState === "approved";
+  const requestBlocked = requestState === "requesting" || requestDone;
+  // A request sent from the button keeps it focusable until focus moves on:
+  // disabling the focused button drops a TV remote's focus to the page.
+  const [requestHeldFor, setRequestHeldFor] = useState<string | null>(null);
+  const requestHeld = requestHeldFor === itemKey;
   const backdrop = MediaItemNS.backdropURL(item);
   const [backdropFailedFor, setBackdropFailedFor] = useState<string | null>(null);
   const backdropFailed = backdropFailedFor === itemKey;
@@ -212,47 +228,59 @@ export function DetailHero({
               <Icon name="watchlist" size={16} filled={inWatchlist} />
               {inWatchlist ? "In watchlist" : "Watchlist"}
             </button>
+            {onToggleLibrary && inLibrary != null && (
+              <button
+                type="button"
+                className={`btn detail-library${inLibrary ? " is-on" : ""}`}
+                onClick={() => {
+                  if (!libraryPending) onToggleLibrary();
+                }}
+                // Stays focusable while saving: a disabled button drops the
+                // TV remote's focus to the page.
+                aria-disabled={libraryPending || undefined}
+                aria-pressed={inLibrary}
+                title={inLibrary ? "Saved in Library. Remove from Library" : "Save to Library"}
+              >
+                <Icon name="folder" size={16} filled={inLibrary} />
+                {inLibrary ? "In Library" : "Library"}
+              </button>
+            )}
             {onRequest && (
               <button
                 type="button"
-                className={`btn detail-request${
-                  requestState === "requested" || requestState === "already"
-                    ? " is-on"
-                    : ""
-                }`}
-                onClick={onRequest}
-                disabled={
-                  requestState === "requesting" ||
-                  requestState === "requested" ||
-                  requestState === "already"
-                }
+                className={`btn detail-request${requestDone ? " is-on" : ""}`}
+                onClick={() => {
+                  if (requestBlocked) return;
+                  setRequestHeldFor(itemKey);
+                  onRequest();
+                }}
+                onBlur={() => setRequestHeldFor(null)}
+                disabled={requestBlocked && !requestHeld}
+                aria-disabled={requestBlocked && requestHeld ? true : undefined}
                 title={
-                  requestState === "already"
-                    ? "Already requested"
-                    : requestState === "requested"
-                      ? "Request sent"
-                      : requestState === "failed"
-                        ? "Request failed - tap to try again"
-                        : "Ask an admin to add this title"
+                  requestState === "approved"
+                    ? "Approved for your household"
+                    : requestState === "already"
+                      ? "Already requested"
+                      : requestState === "requested"
+                        ? "Request sent"
+                        : requestState === "failed"
+                          ? "Request failed - tap to try again"
+                          : "Ask an admin to add this title"
                 }
               >
-                <Icon
-                  name={
-                    requestState === "requested" || requestState === "already"
-                      ? "check"
-                      : "library"
-                  }
-                  size={16}
-                />
+                <Icon name={requestDone ? "check" : "library"} size={16} />
                 {requestState === "requesting"
                   ? "Requesting…"
                   : requestState === "requested"
                     ? "Requested"
                     : requestState === "already"
                       ? "Already requested"
-                      : requestState === "failed"
-                        ? "Request failed - retry"
-                        : "Request"}
+                      : requestState === "approved"
+                        ? "Approved"
+                        : requestState === "failed"
+                          ? "Request failed - retry"
+                          : "Request"}
               </button>
             )}
 

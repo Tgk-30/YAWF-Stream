@@ -11,6 +11,11 @@ import { useServerSession } from "../lib/ServerSessionContext";
 import "./TVRemote.css";
 
 const STORAGE_KEY = "yawf_phone_remote";
+const MAX_RETRY_MS = 8_000;
+
+/** Only the server saying so ends a pairing. A dropped connection doesn't. */
+const isUnpaired = (reason: unknown): boolean =>
+  [401, 403, 404].includes((reason as { status?: number } | null)?.status ?? 0);
 
 function loadSession(): PhoneRemoteSession | null {
   try {
@@ -57,6 +62,16 @@ export function PhoneRemote() {
     () => remote?.state ?? null,
   );
   const [status, setStatus] = useState<string | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
+
+  const unpaired = useCallback(() => {
+    setRemote(null);
+    setState(null);
+    saveSession(null);
+    // The old code has been used, so don't leave it to be tried again.
+    setCode("");
+    setStatus("The TV has disconnected this phone. Enter the code it shows now.");
+  }, []);
 
   const pair = async () => {
     setStatus("Pairing…");
@@ -83,29 +98,35 @@ export function PhoneRemote() {
     if (remote == null) return;
     let stopped = false;
     let timer: number | undefined;
+    let failures = 0;
     const poll = async () => {
       try {
         const next = await fetchPhoneRemoteState(remote);
-        if (!stopped) {
-          setState(next);
-          setStatus("Connected");
-        }
+        if (stopped) return;
+        failures = 0;
+        setReconnecting(false);
+        setState(next);
+        setStatus("Connected");
       } catch (reason) {
-        if (!stopped) {
-          setStatus(reason instanceof Error ? reason.message : String(reason));
-          setRemote(null);
-          saveSession(null);
+        if (stopped) return;
+        if (isUnpaired(reason)) {
+          unpaired();
+          return;
         }
-        return;
+        // Phones lose Wi-Fi for a moment, or sleep, all the time.
+        failures += 1;
+        setReconnecting(true);
+        setStatus("Reconnecting to the TV…");
       }
-      if (!stopped) timer = window.setTimeout(poll, 1_000);
+      timer = window.setTimeout(poll, Math.min(MAX_RETRY_MS, 1_000 * 2 ** Math.max(0, failures - 1)));
     };
     void poll();
     return () => {
       stopped = true;
       window.clearTimeout(timer);
+      setReconnecting(false);
     };
-  }, [remote]);
+  }, [remote, unpaired]);
 
   const send = useCallback(
     async (type: RemoteCommandType, value?: number | boolean) => {
@@ -116,10 +137,11 @@ export function PhoneRemote() {
           ...(value === undefined ? {} : { value }),
         });
       } catch (reason) {
-        setStatus(reason instanceof Error ? reason.message : String(reason));
+        if (isUnpaired(reason)) unpaired();
+        else setStatus("That didn't reach the TV. Try again.");
       }
     },
-    [remote],
+    [remote, unpaired],
   );
 
   const progress = useMemo(() => {
@@ -134,7 +156,7 @@ export function PhoneRemote() {
       <header>
         <span className="tv-pairing-eyebrow">YAWF Stream</span>
         <h1>Phone remote</h1>
-        <p>Control a TV browser without sending its stream through this phone.</p>
+        <p>Control what's playing on your TV.</p>
       </header>
 
       {remote == null ? (
@@ -182,7 +204,13 @@ export function PhoneRemote() {
             <span>{formatClock(state?.positionSeconds ?? 0)}</span>
             <span>{formatClock(state?.durationSeconds ?? 0)}</span>
           </div>
-          <div className="phone-remote-controls">
+          {/* With nothing playing, or no connection, a press would do nothing now
+              and could act on the next film instead. */}
+          <fieldset
+            className="phone-remote-controls"
+            aria-label="Playback"
+            disabled={reconnecting || state?.title == null}
+          >
             <button type="button" onClick={() => void send("seek-relative", -10)}>
               −10s
             </button>
@@ -223,7 +251,7 @@ export function PhoneRemote() {
             <button type="button" onClick={() => void send("close")}>
               Close player
             </button>
-          </div>
+          </fieldset>
           <button
             type="button"
             className="btn phone-remote-disconnect"

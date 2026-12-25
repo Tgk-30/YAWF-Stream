@@ -440,6 +440,48 @@ describe("DetailHero request button", () => {
     expect(btn.className).toContain("is-on");
     expect(btn.title).toBe("Already requested");
   });
+
+  it("shows the 'Approved' state with is-on and disabled", () => {
+    render(
+      <DetailHero
+        item={makeItem()}
+        inWatchlist={false}
+        onPlay={noop}
+        onToggleWatchlist={noop}
+        onRequest={noop}
+        requestState="approved"
+      />,
+    );
+    const btn = screen.getByRole("button", { name: "Approved" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.className).toContain("is-on");
+    expect(btn.title).toBe("Approved for your household");
+  });
+
+  it("keeps a sent request focusable until focus moves on", () => {
+    // Disabling the focused button dropped a TV remote's focus to the page.
+    const onRequest = vi.fn();
+    const props = { item: makeItem(), inWatchlist: false, onPlay: noop, onToggleWatchlist: noop, onRequest };
+    const { rerender } = render(<DetailHero {...props} requestState="idle" />);
+    const btn = screen.getByRole("button", { name: "Request" }) as HTMLButtonElement;
+    btn.focus();
+    fireEvent.click(btn);
+    expect(onRequest).toHaveBeenCalledTimes(1);
+    rerender(<DetailHero {...props} requestState="requesting" />);
+    expect(btn.disabled).toBe(false);
+    expect(btn).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(btn);
+    rerender(<DetailHero {...props} requestState="requested" />);
+    expect(btn.disabled).toBe(false);
+    expect(btn).toHaveAttribute("aria-disabled", "true");
+    expect(btn.textContent).toContain("Requested");
+    fireEvent.click(btn);
+    expect(onRequest).toHaveBeenCalledTimes(1);
+    // Once focus leaves, the finished request is skipped like before.
+    fireEvent.blur(btn);
+    expect(btn.disabled).toBe(true);
+    expect(btn).not.toHaveAttribute("aria-disabled");
+  });
 });
 
 describe("DetailHero taste signal", () => {
@@ -533,5 +575,46 @@ describe("DetailHero taste signal", () => {
     const dislike = screen.getByRole("button", { name: "Not for me" });
     expect(dislike).toHaveAttribute("aria-pressed", "true");
     expect(dislike.className).toContain("is-disliked");
+  });
+});
+
+describe("DetailHero Library action", () => {
+  it("is hidden until the saved state is known", () => {
+    render(
+      <DetailHero item={makeItem()} inWatchlist={false} onPlay={noop} onToggleWatchlist={noop} onToggleLibrary={noop} />,
+    );
+    expect(screen.queryByRole("button", { name: /Library/ })).toBeNull();
+  });
+
+  it("saves and shows a saved title", () => {
+    const onToggleLibrary = vi.fn();
+    const { rerender } = render(
+      <DetailHero item={makeItem()} inWatchlist={false} onPlay={noop} onToggleWatchlist={noop}
+        inLibrary={false} onToggleLibrary={onToggleLibrary} />,
+    );
+    const save = screen.getByRole("button", { name: "Library" });
+    expect(save).toHaveAttribute("aria-pressed", "false");
+    expect(save).toHaveAttribute("title", "Save to Library");
+    fireEvent.click(save);
+    expect(onToggleLibrary).toHaveBeenCalledTimes(1);
+    rerender(
+      <DetailHero item={makeItem()} inWatchlist={false} onPlay={noop} onToggleWatchlist={noop}
+        inLibrary libraryPending onToggleLibrary={onToggleLibrary} />,
+    );
+    const saved = screen.getByRole("button", { name: "In Library" });
+    expect(saved).toHaveAttribute("aria-pressed", "true");
+    expect(saved).toHaveClass("is-on");
+    // Busy, but still focusable so a TV remote keeps its place, and a second
+    // press waits for the first.
+    expect(saved).not.toBeDisabled();
+    expect(saved).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(saved);
+    expect(onToggleLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it("sizes like the Watchlist button, including on phones", () => {
+    const css = readFileSync("src/components/DetailHero.css", "utf8");
+    expect(css).toMatch(/\.detail-watch,\s*\.detail-library,\s*\.detail-request,\s*\.detail-download,\s*\.detail-watched\s*\{\s*padding/);
+    expect(css).toMatch(/\.detail-library,\s*\.detail-request,\s*\.detail-download,\s*\.detail-watched\s*\{\s*flex: 1 1 130px/);
   });
 });

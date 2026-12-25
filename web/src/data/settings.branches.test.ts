@@ -653,4 +653,21 @@ describe("applyDesignRefresh", () => {
     const input = settingsWith({ appearanceRadius: "sharp" });
     expect(applyDesignRefresh(input)).toBe(input);
   });
+
+  it("leaves a shared Server Mode profile's look alone on a new device", () => {
+    const store = stubLocalStorage();
+    isServerModeMock.mockReturnValue(true);
+    const chosen = settingsWith({
+      theme: "light",
+      appearanceAccent: "theme",
+      appearanceTextSize: "l",
+      appearanceRadius: "round",
+      appearanceChrome: "balanced",
+      appearancePosterSize: "large",
+    });
+    // This device has never run the refresh, which is exactly the state of a
+    // phone or browser signing in to an existing server profile.
+    expect(store.size).toBe(0);
+    expect(applyDesignRefresh(chosen)).toBe(chosen);
+  });
 });

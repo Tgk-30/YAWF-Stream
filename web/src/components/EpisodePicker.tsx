@@ -17,6 +17,7 @@ import { Icon } from "./Icon";
 import { ImgWithFallback } from "./ImgWithFallback";
 import { isNetworkAllowed } from "../lib/networkPolicy";
 import { episodeAirDateLabel } from "../lib/episodeAirDate";
+import { localISODate } from "../lib/metadata";
 import "./EpisodePicker.css";
 
 const TMDB_STILL_BASE = "https://image.tmdb.org/t/p/w300";
@@ -63,8 +64,17 @@ interface EpisodePickerProps {
   seriesWatched?: boolean;
 }
 
-function metaLabel(ep: Episode): string {
-  const bits = [episodeAirDateLabel(ep.airDate), ep.runtime != null ? `${ep.runtime} min` : null];
+/** True for an episode with a valid air date after today (the viewer's day). */
+function isUpcoming(ep: Episode, today: string): boolean {
+  return episodeAirDateLabel(ep.airDate) != null && ep.airDate! > today;
+}
+
+function metaLabel(ep: Episode, upcoming: boolean): string {
+  const date = episodeAirDateLabel(ep.airDate);
+  const bits = [
+    date != null && upcoming ? `Airs ${date}` : date,
+    ep.runtime != null ? `${ep.runtime} min` : null,
+  ];
   return bits.filter(Boolean).join(" · ");
 }
 
@@ -104,6 +114,7 @@ export function EpisodePicker({
     browseSeason,
     season?.episodeCount ?? 0,
   );
+  const today = localISODate(Date.now());
   const seasonEpisodes = episodes.episodes.map((episode) => ({
     season: episode.seasonNumber,
     episode: episode.episodeNumber,
@@ -279,16 +290,21 @@ export function EpisodePicker({
         {!episodes.loading &&
           episodes.episodes.map((ep) => {
             const id = episodeIdFor(ep.seasonNumber, ep.episodeNumber);
+            const upcoming = isUpcoming(ep, today);
             const isSelected =
               ep.seasonNumber === selected.season &&
               ep.episodeNumber === selected.episode;
             const progress = progressByEpisodeId[id];
             const watched = watchedEpisodeIds?.has(id) ?? false;
-            const meta = metaLabel(ep);
+            const meta = metaLabel(ep, upcoming);
             return (
               <li
                 key={id}
-                className={"episode-row-item" + (watched ? " is-watched" : "")}
+                className={
+                  "episode-row-item" +
+                  (watched ? " is-watched" : "") +
+                  (upcoming ? " is-upcoming" : "")
+                }
               >
                 <button
                   type="button"
@@ -333,7 +349,8 @@ export function EpisodePicker({
                     )}
                   </span>
                 </button>
-                {onToggleWatched != null && (
+                {/* An episode that hasn't aired can't have been watched. */}
+                {onToggleWatched != null && (!upcoming || watched) && (
                   <button
                     type="button"
                     className={

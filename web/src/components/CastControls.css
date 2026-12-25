@@ -13,6 +13,22 @@
   backdrop-filter: blur(14px);
 }
 
+/* Dark in every theme, like the player it opens over. It sits outside the
+   player's element, so it needs the dark text and button colours itself. */
+:root[data-theme="light"] :is(.cast-picker, .casting-bar) {
+  --text-primary: rgba(235, 238, 245, 0.95);
+  --text-secondary: rgba(235, 238, 245, 0.68);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-highlight: rgba(255, 255, 255, 0.16);
+  --glass-tint-control: rgba(255, 255, 255, 0.05);
+  --glass-tint-control-hover: rgba(255, 255, 255, 0.09);
+  --accent: rgb(140, 133, 250);
+  --accent-rgb: 140, 133, 250;
+}
+
+.cast-picker:focus {
+  outline: none;
+}
 .cast-picker {
   width: min(440px, calc(100vw - 32px));
   max-height: min(620px, calc(100vh - 48px));
@@ -44,6 +60,9 @@
   font-size: 0.625rem;
   font-weight: 800;
   letter-spacing: 0.14em;
+}
+.casting-device strong {
+  text-transform: uppercase;
 }
 
 .cast-icon-button {
@@ -148,6 +167,42 @@
   color: #fff;
 }
 
+/* In the app frame: centred on the page beside the side rail, and above the
+   bottom bar when that is where the menu is. */
+.casting-bar.is-docked {
+  left: calc(50% + var(--nav-safe-left, 0px) / 2);
+  width: min(920px, calc(100vw - var(--nav-safe-left, 0px) - 32px));
+}
+.app[data-cast-dock] :is(.app-content, .detail, .browse) {
+  padding-bottom: calc(132px * var(--density-scale));
+  scroll-padding-bottom: calc(132px * var(--density-scale));
+}
+@media (min-width: 700px) and (max-width: 760px) {
+  /* Two rows here, so taller. */
+  .app[data-cast-dock] :is(.app-content, .detail, .browse) {
+    padding-bottom: calc(180px * var(--density-scale));
+    scroll-padding-bottom: calc(180px * var(--density-scale));
+  }
+}
+@media (min-width: 700px) {
+  :root[data-nav-position="bottom"] .casting-bar.is-docked {
+    bottom: calc(58px * var(--density-scale) + var(--nav-gap) + 12px);
+  }
+  :root[data-nav-position="bottom"] .app[data-cast-dock] :is(.app-content, .detail, .browse) {
+    padding-bottom: calc(196px * var(--density-scale) + var(--nav-gap));
+    scroll-padding-bottom: calc(196px * var(--density-scale) + var(--nav-gap));
+  }
+}
+@media (max-width: 699px), (max-width: 950px) and (max-height: 500px) {
+  .casting-bar.is-docked {
+    bottom: calc(var(--mobile-nav-reserve) - 12px);
+  }
+  .app[data-cast-dock] :is(.app-content, .detail, .browse) {
+    padding-bottom: calc(var(--mobile-nav-reserve) + 136px * var(--density-scale));
+    scroll-padding-bottom: calc(var(--mobile-nav-reserve) + 136px * var(--density-scale));
+  }
+}
+
 .casting-device,
 .casting-device > span:last-child,
 .casting-transport,
@@ -175,6 +230,17 @@
   white-space: nowrap;
   font-size: 0.8125rem;
   font-weight: 700;
+}
+
+.casting-device > span:last-child > .casting-title {
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 0.6875rem;
+  font-weight: 500;
+}
+
+.cast-icon-button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .casting-transport {
@@ -228,9 +294,10 @@
 }
 
 @media (max-width: 760px) {
-  .casting-bar {
+  .casting-bar,
+  .casting-bar.is-docked {
     right: max(16px, var(--safe-area-right));
-    left: max(16px, var(--safe-area-left));
+    left: max(calc(var(--nav-safe-left, 0px) + 16px), var(--safe-area-left));
     width: auto;
     grid-template-columns: 1fr auto;
     gap: calc(10px * var(--density-scale));

@@ -1476,14 +1476,26 @@ describe("InstallPrompt branch", () => {
 });
 
 describe("Downloads runtime lifecycle", () => {
-  it("starts the local downloads runtime when running in Tauri local mode", () => {
+  it("starts the local downloads runtime when running in Tauri local mode", async () => {
     isTauriValue = true;
     serverModeValue = false;
     startDownloadsRuntimeMock.mockReturnValue(startManager);
     const { unmount } = render(<App />);
-    expect(startDownloadsRuntimeMock).toHaveBeenCalledWith(getStoreResult, store.services.debrid);
+    await vi.waitFor(() =>
+      expect(startDownloadsRuntimeMock).toHaveBeenCalledWith(getStoreResult, store.services.debrid),
+    );
     unmount();
     expect(stopDownloadsRuntimeMock).toHaveBeenCalledWith(startManager);
+  });
+
+  it("starts nothing when the app closes before the downloads code has loaded", async () => {
+    isTauriValue = true;
+    serverModeValue = false;
+    const { unmount } = render(<App />);
+    unmount();
+    await import("./services/downloads");
+    await Promise.resolve();
+    expect(startDownloadsRuntimeMock).not.toHaveBeenCalled();
   });
 
   it("does not start the local downloads runtime in server mode", () => {

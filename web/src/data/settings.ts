@@ -65,6 +65,7 @@ import {
   normalizeMetadataLanguage,
   normalizeMetadataRegion,
 } from "../lib/localization";
+import { readStoredItem, SETTINGS_STORAGE_KEY, writeStoredItem } from "../lib/storageKeys";
 import {
   type IndexerConfigRecord,
   makeIndexerConfigRecord,
@@ -72,7 +73,6 @@ import {
   type StoredProviderSubtype,
 } from "../storage/models";
 
-const STORAGE_KEY = "debridstreamer.settings.v1";
 
 /** Settings keys persisted in the Store's key-value table (mirror the Swift
  * SettingsKeys). Secret-valued keys are persisted via `SecretStore`, with a
@@ -610,7 +610,7 @@ export function defaultSettings(): AppSettings {
 export function loadSettings(): AppSettings {
   const base = defaultSettings();
   try {
-    const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
+    const raw = readStoredItem(SETTINGS_STORAGE_KEY);
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     return {
@@ -739,7 +739,11 @@ export function markDesignRefreshApplied(): void {
  * changes, so callers can skip a redundant persist with an identity check.
  */
 export function applyDesignRefresh(loaded: AppSettings): AppSettings {
-  if (!isDesignRefreshPending()) return loaded;
+  // The completion marker is per device, but a Server Mode profile is shared by
+  // every device that signs in to it. Applying the refresh there reset the
+  // profile's chosen look each time a new phone, tablet or browser signed in,
+  // so it only runs for Local Mode data, which this device owns.
+  if (isServerMode() || !isDesignRefreshPending()) return loaded;
   const d = defaultSettings();
   return {
     ...loaded,
@@ -764,7 +768,7 @@ export function applyDesignRefresh(loaded: AppSettings): AppSettings {
  * fooled by build-time VITE_* default keys. Returns null when absent/unparseable. */
 function readRawLegacyBlob(): Partial<AppSettings> | null {
   try {
-    const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
+    const raw = readStoredItem(SETTINGS_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     return parsed != null && typeof parsed === "object" ? parsed : null;
@@ -791,7 +795,7 @@ async function storeHasAnyData(all: Record<string, string>): Promise<boolean> {
 /** Persist settings. No-ops without localStorage. */
 export function saveSettings(settings: AppSettings): void {
   try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(settings));
+    writeStoredItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
   } catch {
     // Ignore (private mode / no storage).
   }
@@ -1019,8 +1023,8 @@ async function deleteSecretBestEffort(
 
 /** Load settings from the Store (KV + SecretStore + the debrid/indexer config
  * tables), merged over the env-derived defaults. Falls back to the legacy
- * localStorage blob on first run (one-time migration) so an existing user's
- * config is not lost. */
+ * localStorage blob on first run (one-time Local Mode migration) so an existing
+ * user's config is not lost. */
 export async function loadSettingsFromStore(): Promise<AppSettings> {
   const base = defaultSettings();
 
@@ -1037,7 +1041,11 @@ export async function loadSettingsFromStore(): Promise<AppSettings> {
   // plaintext, so the scrub at the end must NOT run this load (it would destroy
   // it); the next steady-state load redacts it.
   let skippedMigration = false;
-  if (existingFlag == null) {
+  if (existingFlag == null && isServerMode()) {
+    // A new account on a browser someone else used. The cache here is theirs, so
+    // replaying it would save their choices, and their name, to this account.
+    await store.setSetting("storage_port_initialized", "true");
+  } else if (existingFlag == null) {
     const rawLegacy = readRawLegacyBlob();
     const storeHasData = await storeHasAnyData(all);
 

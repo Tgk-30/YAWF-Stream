@@ -1,4 +1,4 @@
-// Cached-on-debrid stream picker (mirrors the native StreamListView).
+// Provider-cache stream picker (mirrors the native StreamListView).
 //
 // Given resolved stream rows (torrent + cache state from data/streams.ts), this
 // renders each as a row with: a quality chip (1080p · H.265 · BluRay · Atmos),
@@ -35,9 +35,13 @@ import {
   type RankedSource,
   type SourceAssessment,
 } from "../data/sourceIntelligence";
+import { getNetworkMode } from "../lib/networkPolicy";
+import { isServerMode } from "../lib/serverMode";
 import { isDesktopTauri } from "../lib/tauri";
+import type { SettingsSection } from "../lib/settingsNavigation";
 import { Icon } from "./Icon";
 import { ErrorNote } from "./ErrorNote";
+import { useConfirm } from "./useConfirm";
 import "./StreamPicker.css";
 
 /** A cached debrid source should return quickly. Bound the UI wait so a stalled
@@ -53,7 +57,7 @@ function cacheStatusFor(row: StreamRow): NonNullable<StreamRow["cacheStatus"]> {
   return row.cacheStatus ?? "not_cached";
 }
 
-function resolveWithinTimeout<T>(operation: () => Promise<T>): Promise<T> {
+export function resolveWithinTimeout<T>(operation: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = globalThis.setTimeout(() => {
       reject(new Error("This stream took too long to resolve. Try again or pick another source."));
@@ -67,7 +71,7 @@ function resolveWithinTimeout<T>(operation: () => Promise<T>): Promise<T> {
   });
 }
 
-function assertPackEpisodeMatch(
+export function assertPackEpisodeMatch(
   row: StreamRow,
   stream: StreamInfo,
   episodeContext: { season: number; episode: number } | null,
@@ -92,7 +96,10 @@ interface StreamPickerProps {
   ) => Promise<StreamInfo>;
   /** Called with the resolved stream + the torrent (for codec/container info). */
   onPlay: (stream: StreamInfo, source: TorrentResult) => void;
-  onOpenSettings?: () => void;
+  /** Why a source the app opened by itself (the next episode) did not start. */
+  openError?: string | null;
+  /** Opens Settings on the section that fixes the panel the user is looking at. */
+  onOpenSettings?: (section: SettingsSection) => void;
   onCheckProvider?: () => void;
   /** "S2 E5" when a series episode is selected - shown in the header so the
    *  user can see WHY the list is episode-scoped. Null for movies. */
@@ -113,6 +120,7 @@ export function StreamPicker({
   state,
   resolveStream,
   onPlay,
+  openError = null,
   onOpenSettings,
   onCheckProvider,
   episodeLabel = null,
@@ -131,8 +139,7 @@ export function StreamPicker({
   const [visibleCount, setVisibleCount] = useState(10);
   const [resolutionStates, setResolutionStates] = useState<Record<string, ResolutionStatus>>({});
   const [resolveError, setResolveError] = useState<string | null>(null);
-  const [pendingDirectRow, setPendingDirectRow] = useState<StreamRow | null>(null);
-  const [directAcknowledged, setDirectAcknowledged] = useState(false);
+  const [ask, question] = useConfirm();
   const playbackProfile = isDesktopTauri()
     ? "native" as const
     : transcodeAvailable
@@ -285,7 +292,8 @@ export function StreamPicker({
   return (
     <section className="streams">
       <div className="streams-head">
-        <h2 className="streams-title">
+        {/* Focusable so Detail can move focus here when it reveals the list. */}
+        <h2 className="streams-title" tabIndex={-1}>
           Available streams
           {episodeLabel != null && (
             <span className="streams-episode-label t-secondary"> · {episodeLabel}</span>
@@ -348,49 +356,13 @@ export function StreamPicker({
         </div>
       )}
 
-      {resolveError && (
+      {(resolveError ?? openError) && (
         <ErrorNote as="div" className="streams-error">
-          {resolveError}
+          {resolveError ?? openError}
         </ErrorNote>
       )}
 
-      {pendingDirectRow != null && (
-        <div className="streams-direct-confirm glass-rest" role="dialog" aria-modal="true" aria-label="Confirm Direct P2P playback">
-          <h3>Confirm Direct P2P playback</h3>
-          <p>
-            Swarm peers can see your server's public IP. Your network or ISP can identify, block, or throttle BitTorrent traffic. Playback depends on seeders and can upload data, use disk space, and use download and upload bandwidth. Continue only if you have the rights to this content.
-          </p>
-          <label className="streams-direct-ack">
-            <input
-              type="checkbox"
-              checked={directAcknowledged}
-              onChange={(event) => setDirectAcknowledged(event.target.checked)}
-            />
-            I understand these network, disk, and rights considerations for this play.
-          </label>
-          <div className="streams-direct-actions">
-            <button type="button" className="btn" onClick={() => {
-              setPendingDirectRow(null);
-              setDirectAcknowledged(false);
-            }}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn btn-prominent"
-              disabled={!directAcknowledged}
-              onClick={() => {
-                const row = pendingDirectRow;
-                setPendingDirectRow(null);
-                setDirectAcknowledged(false);
-                void select(row, "direct_torrent");
-              }}
-            >
-              Play with Direct P2P
-            </button>
-          </div>
-        </div>
-      )}
+      {question}
 
       {cacheCheckUnavailable && (
         <div className="streams-cache-warning" role="status">
@@ -417,8 +389,14 @@ export function StreamPicker({
         resolutionStates={resolutionStates}
         onSelect={select}
         onSelectDirect={directTorrentAvailable ? (row) => {
-          setPendingDirectRow(row);
-          setDirectAcknowledged(false);
+          void ask({
+            title: "Play with Direct P2P?",
+            body: "Other people sharing this file can see your server's public IP address. Your internet provider can spot, block, or slow down BitTorrent. Playing depends on others sharing the file, uses disk space, and may upload parts of it. Only continue if you have the rights to this content.",
+            acknowledge: "I understand, and I want to play this one with Direct P2P.",
+            action: "Play with Direct P2P",
+          }).then((answer) => {
+            if (answer != null) void select(row, "direct_torrent");
+          });
         } : undefined}
         directTorrentAvailable={directTorrentAvailable}
         onShowAll={() => setCachedOnly(false)}
@@ -466,7 +444,8 @@ function StreamBody({
   onShowAll: () => void;
   onClearChips: () => void;
   onShowMore: () => void;
-  onOpenSettings?: () => void;
+  /** Opens Settings on the section that fixes the panel the user is looking at. */
+  onOpenSettings?: (section: SettingsSection) => void;
   episodeLabel?: string | null;
   episodeContext?: { season: number; episode: number } | null;
 }) {
@@ -489,6 +468,26 @@ function StreamBody({
     );
   }
 
+  if (getNetworkMode() === "offline" && !isServerMode() && rows.length === 0) {
+    // Nothing was searched, so don't blame the sources.
+    return (
+      <div className="streams-empty glass-rest">
+        <p className="streams-empty-title">Streaming is off in Offline mode</p>
+        <p className="t-secondary streams-empty-sub">
+          Titles you've downloaded still play from Downloads.
+        </p>
+        {onOpenSettings && (
+          <div className="streams-empty-actions">
+            <button type="button" className="btn" onClick={() => onOpenSettings("privacy")}>
+              <Icon name="settings" size={15} />
+              Privacy settings
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (!state.hasIndexers) {
     return (
       <div className="streams-empty glass-rest">
@@ -506,7 +505,7 @@ function StreamBody({
             <button
               type="button"
               className="btn btn-prominent"
-              onClick={onOpenSettings}
+              onClick={() => onOpenSettings("sources")}
             >
               <Icon name="settings" size={15} />
               Open settings
@@ -536,12 +535,13 @@ function StreamBody({
         <p className="streams-empty-title">Can't search for this title yet</p>
         <p className="t-secondary streams-empty-sub">
           Sources are searched by IMDb id, and this title doesn't have one yet - 
-          usually because the catalog lookup is incomplete or the TMDB key is
-          missing. Check Settings → Sources, then reopen this title.
+          usually because the TMDB key is missing or the catalog lookup is
+          incomplete. Check the TMDB key in Settings → API keys, then reopen
+          this title.
         </p>
         {onOpenSettings && (
           <div className="streams-empty-actions">
-            <button type="button" className="btn" onClick={onOpenSettings}>
+            <button type="button" className="btn" onClick={() => onOpenSettings("keys")}>
               <Icon name="settings" size={15} />
               Open settings
             </button>
@@ -558,6 +558,8 @@ function StreamBody({
     const cachedOnlyEmpty = !chipsEmpty && cachedOnly && filteredCount > 0;
     const filtersEmpty = !chipsEmpty && state.rows.length > 0 && filteredCount === 0;
     const noPlaybackBackend = !state.hasDebrid && !directTorrentAvailable;
+    // The same site can be asked twice (built in, and added by hand).
+    const failedSources = [...new Set(state.sourceErrors.map((e) => e.indexer))];
 
     return (
       <div className="streams-empty glass-rest">
@@ -589,10 +591,8 @@ function StreamBody({
             knows this result may be incomplete (network/mirror issues). */}
         {!noPlaybackBackend && state.sourceErrors.length > 0 && (
           <p className="t-secondary streams-empty-sub streams-source-errors">
-            {state.sourceErrors.length === 1 ? "One source" : `${state.sourceErrors.length} sources`}{" "}
-            couldn't be reached:{" "}
-            {state.sourceErrors.map((e) => e.indexer).join(", ")} - results may
-            be incomplete.
+            {failedSources.length === 1 ? "One source" : `${failedSources.length} sources`}{" "}
+            couldn't be reached: {failedSources.join(", ")}. Results may be incomplete.
           </p>
         )}
         <div className="streams-empty-actions">
@@ -620,7 +620,7 @@ function StreamBody({
             <button
               type="button"
               className={cachedOnlyEmpty || noPlaybackBackend ? "btn" : "btn btn-prominent"}
-              onClick={onOpenSettings}
+              onClick={() => onOpenSettings(noPlaybackBackend ? "debrid" : "sources")}
             >
               <Icon name="settings" size={15} />
               Open settings

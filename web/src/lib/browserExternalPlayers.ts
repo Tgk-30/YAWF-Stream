@@ -72,7 +72,7 @@ export function browserExternalPlayerLinks(
       ...(originalHint === "video-file" ? [{
         id: "infuse" as const,
         label: "Open in Infuse",
-        description: "Requires Infuse; filename compatibility hint only",
+        description: "Requires Infuse for iPhone or iPad",
         href: `infuse://x-callback-url/play?url=${encodedTarget}&filename=${encodedTitle}`,
       }] : []),
     ];
@@ -101,7 +101,7 @@ export function browserExternalPlayerLinks(
       ...(originalHint === "video-file" ? [{
         id: "infuse" as const,
         label: "Open in Infuse",
-        description: "Requires Infuse for Mac; filename compatibility hint only",
+        description: "Requires Infuse for Mac",
         href: `infuse://x-callback-url/play?url=${encodedTarget}&filename=${encodedTitle}`,
       }] : []),
     ];
@@ -115,12 +115,12 @@ export function browserExternalGuidance(
   _standalone: boolean,
 ): string {
   const protectedServerNote =
-    " Browser-login-protected servers also require the operator to allow the external-stream capability route; no login cookie is placed in this link.";
+    " If your server has a separate sign-in page in front of it, its owner has to let these links through.";
   if (device === "windows") {
-    return "Windows web apps cannot reliably launch a specific desktop player. Download the playlist or copy the link into an installed player." + protectedServerNote;
+    return "A browser on Windows cannot reliably open a player for you. Download the playlist, or copy the link into a player you have." + protectedServerNote;
   }
   if (device === "mac") {
-    return "Choose an installed player above. IINA 1.4.4 or newer supports the direct handoff; Infuse is shown only when the original filename looks like a video file; playback compatibility is not verified. Downloading a playlist and copying the link remain separate fallbacks." + protectedServerNote;
+    return "Use a player you have installed: IINA 1.4.4 or newer, or Infuse, which may not play every file. You can also download the playlist, or copy the link into another player." + protectedServerNote;
   }
   return "Download a playlist for an installed player, or copy the stream link and paste it into one." + protectedServerNote;
 }

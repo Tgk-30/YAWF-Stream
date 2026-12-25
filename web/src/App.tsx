@@ -75,10 +75,6 @@ import { isTauri } from "./lib/tauri";
 import { getStore } from "./storage";
 import { getAutoEnterProfileId } from "./storage/ProfileRegistry";
 import {
-  startDownloadsRuntime,
-  stopDownloadsRuntime,
-} from "./services/downloads";
-import {
   devBypassesOnboarding,
   hasQuickSetupAcknowledgement,
   isFirstRun,
@@ -608,8 +604,20 @@ export function App() {
   // before the user opens the Downloads screen.
   useEffect(() => {
     if (!isTauri() || isServerMode()) return;
-    const manager = startDownloadsRuntime(getStore(), services.debrid);
-    return () => stopDownloadsRuntime(manager);
+    const store = getStore();
+    let stop: (() => void) | null = null;
+    let left = false;
+    // Loaded here because only the desktop app downloads: every browser would
+    // otherwise fetch this code at startup.
+    void import("./services/downloads").then((downloads) => {
+      if (left) return;
+      const manager = downloads.startDownloadsRuntime(store, services.debrid);
+      stop = () => downloads.stopDownloadsRuntime(manager);
+    });
+    return () => {
+      left = true;
+      stop?.();
+    };
     // activeProfile?.id is in the deps so a Local Mode profile switch rebinds
     // the runtime to the NEW profile's Store. Without it, two profiles sharing
     // one debrid token keep services.debrid referentially identical, the effect
