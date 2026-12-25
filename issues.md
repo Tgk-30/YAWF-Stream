@@ -5291,3 +5291,11 @@ says otherwise.
   Dark Knight" it almost disappeared. The shadow of the title ended in a visible hard edge.
 - **Fix:** the year is white with a dark outline, and the title's shadow is no longer cut off.
 - **Verified:** seen on flames, snow and skin tones, wide and on a phone.
+
+## 472. Small buttons that could not be pressed looked like ones that could (fixed)
+
+- **Where:** `web/src/theme/theme.css` and `web/src/screens/Settings.css`. Easiest to see in Settings >
+  Install & setup > "Host from this desktop".
+- **What happened:** before hosting starts, "Stop", "Open hosted app" and "Share" do nothing. They
+  looked ready and lit up under the mouse. They also sat lower than "Start hosting" beside them.
+- **Fix:** they fade like the large buttons, stay still under the mouse, and share one middle line.

@@ -137,4 +137,11 @@ describe("overlay material regressions", () => {
     expect(rule).toMatch(/padding-left:\s*calc\(\s*var\(--nav-safe-left\)/);
     expect(rule).toMatch(/max-width:\s*calc\([^;]*\+ var\(--nav-safe-left\)\);/);
   });
+
+  it("shows that a small button cannot be pressed", () => {
+    const css = readFileSync("src/theme/theme.css", "utf8");
+    expect(css.match(/^\.chip:disabled\s*\{([^}]*)\}/m)?.[1] ?? "").toMatch(/opacity:\s*0\.62;/);
+    // After the hover rule, so the mouse does not light it up.
+    expect(css.indexOf(".chip:disabled:not(.is-active):hover {")).toBeGreaterThan(css.indexOf("\n.chip:hover {"));
+  });
 });

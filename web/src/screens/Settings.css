@@ -1126,6 +1126,13 @@
   min-height: 44px;
 }
 
+/* A row that starts with a large button holds only buttons: one middle line. */
+@media (min-width: 561px) {
+  .settings-source-row > .btn:first-child ~ .chip {
+    align-self: center;
+  }
+}
+
 .settings-source-row > input,
 .settings-source-row > select {
   flex: 1 1 190px;
