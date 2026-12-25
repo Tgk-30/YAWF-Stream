@@ -404,7 +404,7 @@ function chosenTrack(tracks: readonly Track[], id: string): string {
   if (index >= 0) {
     return tracks[index]!.type === "sub" ? subtitleLabel(tracks, index) : trackName(tracks[index]!, index);
   }
-  return id === "no" ? "off" : id === "auto" ? "automatic" : id;
+  return id === "no" ? "off" : id === "auto" ? "automatic" : id || "not known yet";
 }
 
 function parseChapters(raw: unknown): Chapter[] {
@@ -1686,6 +1686,20 @@ export function EmbeddedPlayer({
           setSubPosition(restoredSubPosition);
           lineRef.current.wanted = restoredSubPosition;
         }
+        // Before the first picture, or a line of the subtitles that were switched
+        // off would flash up.
+        const chosenSubtitle = sourceSwitchStateRef.current?.subtitlePreference ??
+          (configuredPreferences?.rememberPerTitleTrackChoices === false
+            ? null
+            : savedPrefs?.preferredSubId);
+        if (
+          chosenSubtitle
+            ? chosenSubtitle === "no"
+            : configuredPreferences?.defaultSubtitleBehavior === "off" ||
+              configuredPreferences?.defaultSubtitleLanguage === ""
+        ) {
+          await setProperty("sid", "no");
+        }
         await placeLine(true);
         // A backend switch overrides saved defaults only after the native source
         // has loaded. This preserves the viewer's in-session controls rather
@@ -1944,7 +1958,8 @@ export function EmbeddedPlayer({
       }
     }
 
-    if (!restoredSubtitleRef.current) {
+    // The native player drops a choice sent before it exists.
+    if (!restoredSubtitleRef.current && nativeReadyUrl === url) {
       // A choice made in the player before this one outranks the saved one.
       const rememberedSubtitle = sourceSwitchStateRef.current?.subtitlePreference ??
         perTitlePrefs?.preferredSubId;
@@ -1986,6 +2001,8 @@ export function EmbeddedPlayer({
     playerPreferences,
     audioTracks,
     subTracks,
+    nativeReadyUrl,
+    url,
     selectAudio,
     selectSub,
   ]);
@@ -2302,6 +2319,8 @@ export function EmbeddedPlayer({
           toggleMute();
           break;
         case "f":
+        case "F11":
+          e.preventDefault();
           toggleFullscreen();
           break;
         case "c":

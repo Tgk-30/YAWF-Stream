@@ -93,11 +93,10 @@ import { useTheme } from "./theme/useTheme";
 import { useRouteScrollReset } from "./lib/useRouteScrollReset";
 import "./App.css";
 
-// First-paint screens stay eager. Discover is the landing screen; Watchlist and
-// History are small structural lists that read already-loaded store state.
+// First-paint screens stay eager. Discover is the landing screen; Watchlist is a
+// small structural list that reads already-loaded store state.
 import { Discover } from "./screens/Discover";
 import { Watchlist } from "./screens/Watchlist";
-import { History } from "./screens/History";
 
 // Heavy / not-on-first-paint screens + overlays are code-split into their own
 // chunks (React.lazy), so the initial bundle doesn't carry them. The Detail
@@ -106,6 +105,9 @@ import { History } from "./screens/History";
 // inside a <Suspense> with a glass Spinner fallback while its chunk downloads.
 const Calendar = lazy(() =>
   import("./screens/Calendar").then((m) => ({ default: m.Calendar })),
+);
+const History = lazy(() =>
+  import("./screens/History").then((m) => ({ default: m.History })),
 );
 const Search = lazy(() =>
   import("./screens/Search").then((m) => ({ default: m.Search })),
@@ -599,6 +601,7 @@ export function App() {
     whenIdle(() => {
       void import("./screens/Detail");
       void import("./screens/Browse");
+      void import("./screens/History");
     });
   }, []);
 

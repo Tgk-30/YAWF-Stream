@@ -105,6 +105,11 @@ import {
 import { hashPassword } from "../lib/passwordHash";
 import type { StoredIndexerType } from "../storage/models";
 import { StickyNotice } from "./settings/StickyNotice";
+import {
+  keepUnsavedSettings,
+  unsavedSettingsOf,
+  type UnsavedSettings,
+} from "./settings/unsavedSettings";
 import { Icon } from "../components/Icon";
 import { AvatarPicker } from "../components/AvatarPicker";
 import {
@@ -635,6 +640,7 @@ export function Settings() {
   const [tab, setTab] = useState<Tab>(() =>
     (pendingSettingsSection == null ? null : tabForSection(pendingSettingsSection)) ??
     peekReloadNotice()?.tab ??
+    (unsavedSettingsOf(settingsProfileId)?.tab as Tab | undefined) ??
     (serverMode || settings.debridTokens.some((t) => t.apiToken.trim().length > 0)
       ? "appearance"
       : "install"),
@@ -649,7 +655,10 @@ export function Settings() {
   const [revealedTab, setRevealedTab] = useState<Tab | null>(null);
   const revealedTabRef = useRef<Tab | null>(null);
   // Edit a local draft; "Save" commits it through the store.
-  const [draft, setDraft] = useState<AppSettings>(settings);
+  const [draft, setDraft] = useState<AppSettings>(() => {
+    const kept = unsavedSettingsOf(settingsProfileId);
+    return kept == null ? settings : rebaseDraft(kept.draft, kept.base, settings);
+  });
   const [saved, setSaved] = useState(false);
   /** The last save did not reach the store, so saving again has to stay possible
    * although the draft and the screen agree. */
@@ -659,6 +668,23 @@ export function Settings() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const settingsScreenRef = useRef<HTMLDivElement>(null);
+  const saveBarRef = useRef<HTMLDivElement>(null);
+  /** What was changed last. After saving with the keyboard or a remote the
+   *  highlight goes back there, not to whatever is next to the bar. */
+  const lastEdited = useRef<Element | null>(null);
+  /** What the Tab key or the remote reaches must not lie behind the bar. The
+   *  browser scrolls just far enough to show it, and that is behind the bar. */
+  const keepClearOfSaveBar = useCallback((target: Element | null) => {
+    const bar = saveBarRef.current;
+    if (bar == null || target == null || bar.contains(target)) return;
+    if (settingsScreenRef.current?.contains(target) !== true) return;
+    requestAnimationFrame(() => {
+      const [shown, covering] = [target.getBoundingClientRect(), bar.getBoundingClientRect()];
+      if (shown.bottom > covering.top && shown.top < covering.bottom) {
+        target.scrollIntoView({ block: "center" });
+      }
+    });
+  }, []);
   const categorySelectRef = useRef<HTMLSelectElement>(null);
 
   useEffect(() => {
@@ -926,11 +952,16 @@ export function Settings() {
   }, [saveFailed]);
 
   function patch(next: Partial<AppSettings>) {
+    lastEdited.current = document.activeElement;
     setDraft((d) => ({ ...d, ...next }));
     setSaved(false);
   }
 
-  async function save() {
+  function returnToEdited() {
+    if (lastEdited.current instanceof HTMLElement) lastEdited.current.focus();
+  }
+
+  async function save(byKey = false) {
     const saveGeneration = draftProfileGeneration.current;
     setSaveError(null);
     try {
@@ -941,6 +972,7 @@ export function Settings() {
       // A -> B -> A switch accepting the first A's late result.
       if (draftProfileGeneration.current !== saveGeneration) return;
       if (result.ok) {
+        if (byKey) returnToEdited();
         setSaved(true);
         setSaveFailed(false);
         setProviderStatusRevision((revision) => revision + 1);
@@ -1047,22 +1079,28 @@ export function Settings() {
     [draft, settings],
   );
   const canSave = hasUnsavedChanges || saveFailed;
-  const saveLabel = hasUnsavedChanges
-    ? "Save changes"
-    : saveFailed
-      ? "Save again"
-      : saved
-        ? "Saved"
-        : "Up to date";
-  // A failed durable write must not read as "Profile saved".
-  const saveNote = saveError
-    ? saveError
-    : hasUnsavedChanges
-      ? "Unsaved changes are local until you save this profile."
-      : "Profile saved · credentials protected";
+  useEffect(() => {
+    if (canSave) keepClearOfSaveBar(document.activeElement);
+  }, [canSave, keepClearOfSaveBar]);
+  // Leaving Settings used to throw away what was not saved, without a word.
+  const leaving = useRef<UnsavedSettings | null>(null);
+  const changedOn = useRef({ draft, tab: unsavedSettingsOf(settingsProfileId)?.tab ?? tab });
+  useLayoutEffect(() => {
+    if (changedOn.current.draft !== draft) changedOn.current = { draft, tab };
+    leaving.current = hasUnsavedChanges
+      ? { profileId: settingsProfileId, base: settings, draft, tab: changedOn.current.tab }
+      : null;
+  });
+  useEffect(() => {
+    keepUnsavedSettings(null);
+    return () => keepUnsavedSettings(leaving.current);
+  }, []);
+  // The header keeps its place and only says how things are. The buttons are in
+  // the bar below, which stays in sight.
+  const status = canSave ? "Not saved yet" : saved ? "Saved" : "Up to date";
 
   return (
-    <div className="settings-screen" ref={settingsScreenRef}>
+    <div className="settings-screen" ref={settingsScreenRef} onFocus={(event) => keepClearOfSaveBar(event.target)}>
       <header className="settings-header settings-hero glass-raised glass-lit">
         <div className="settings-title-block">
           <h1 className="settings-h1">Settings</h1>
@@ -1072,24 +1110,23 @@ export function Settings() {
         </div>
 
         {tab !== "install" && (
-          <div className={`settings-footer${canSave ? " is-dirty" : " is-clean"}${saveError != null ? " has-error" : ""}`}>
+          <div className="settings-footer is-clean">
             <span className="settings-note t-secondary" aria-live="polite">
-              {saveNote}
+              {canSave ? "Save your changes with the bar below." : "Profile saved · credentials protected"}
             </span>
             <button
               type="button"
               className="btn btn-prominent"
-              onClick={save}
-              disabled={!canSave}
-              aria-label={saveLabel}
-              title={saveLabel}
+              disabled
+              aria-label={status}
+              title={status}
             >
               <Icon
                 name={canSave ? "save" : "check"}
                 size={16}
                 className="settings-save-icon"
               />
-              <span className="settings-save-label">{saveLabel}</span>
+              <span className="settings-save-label">{status}</span>
             </button>
           </div>
         )}
@@ -1176,6 +1213,32 @@ export function Settings() {
           />
         )}
       </div>
+
+      {(canSave || saveError != null) && (
+        <div ref={saveBarRef} className={`settings-save-bar${saveError != null ? " has-error" : ""}`}>
+          <span className="settings-note" aria-live="polite">
+            {saveError ?? "You have changes that aren't saved."}
+          </span>
+          {hasUnsavedChanges && (
+            <button
+              type="button"
+              className="btn"
+              onClick={(event) => {
+                if (event.detail === 0) returnToEdited();
+                setDraft(settings);
+              }}
+            >
+              Discard
+            </button>
+          )}
+          {canSave && (
+            <button type="button" className="btn btn-prominent" onClick={(event) => void save(event.detail === 0)}>
+              <Icon name="save" size={16} className="settings-save-icon" />
+              {hasUnsavedChanges ? "Save changes" : "Save again"}
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="settings-experience">
         <SegmentedControl
@@ -2580,8 +2643,8 @@ function PlaybackTab({ draft, patch }: TabProps) {
             <strong>Built-in player</strong>
             <InfoTip label="About the built-in player">
               Play MKV and HEVC right inside the window. Turn it off to open your
-              chosen external player instead. It works on released macOS and Linux
-              builds. Windows remains held until its signing gate passes.
+              chosen external player instead. It works in the Mac and Linux
+              apps. There is no Windows version yet.
             </InfoTip>
           </span>
         </label>
@@ -3048,7 +3111,7 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
     {
       id: "downloads",
       label: "Desktop downloads",
-      summary: "Get released macOS and Linux builds. Windows is still held.",
+      summary: "Get released macOS and Linux builds. There is no Windows version yet.",
     },
     {
       id: "deploy",
@@ -3152,7 +3215,7 @@ function InstallTab({ onOpenUpdates }: { onOpenUpdates: () => void }) {
               <strong>Desktop downloads</strong>
               <span className="t-secondary">
                 Released macOS and Linux assets with signed update support.
-                Windows remains held until Authenticode verification passes.
+                There is no Windows version yet.
               </span>
             </a>
           </div>
@@ -5802,7 +5865,7 @@ function DebridTab({ draft, patch, providerStatusRevision, profileId }: TabProps
             <span className="settings-provider-result is-error">
               {serverMode
                 ? "This new token could not be verified. The saved credential was not tested or changed."
-                : "Connection failed. Refresh the token or try again."}
+                : "The token could not be checked. It may be mistyped, or this device can't reach the provider."}
             </span>
           )}
         </div>
@@ -5945,8 +6008,9 @@ function SourcesTab({ draft, patch }: TabProps) {
 
       {draft.sources.length === 0 ? (
         <p className="settings-hint t-secondary">
-          No external sources. Add a source or explicitly enable the public
-          built-in scrapers.
+          {draft.builtInIndexersEnabled
+            ? "No external sources. The built-in scrapers above are on."
+            : "No external sources. Add one, or turn on the built-in scrapers above."}
         </p>
       ) : (
         draft.sources.map((s, i) => {

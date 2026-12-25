@@ -460,8 +460,10 @@ check(
     /--app-content-safe-top-consumed:\s*var\(--native-safe-area-top\);/.test(phoneAppContentRule) &&
     /margin-top:\s*var\(--app-content-safe-top-consumed\);/.test(phoneAppContentRule) &&
     /padding-top:\s*calc\(var\(--safe-area-top\)\s*-\s*var\(--app-content-safe-top-consumed\)\);/.test(phoneAppContentRule) &&
-    /scroll-padding-top:\s*calc\(var\(--safe-area-top\)\s*-\s*var\(--app-content-safe-top-consumed\)\);/.test(phoneAppContentRule),
-  "GlobalSearch.css must preserve the local phone sticky gap inside the already-inset app scrollport, while absolute fine-pointer tablet search keeps its consumed-inset correction.",
+    /scroll-padding-top:\s*calc\(var\(--safe-area-top\)\s*-\s*var\(--app-content-safe-top-consumed\)\);/.test(phoneAppContentRule) &&
+    // A plain block lets that margin move the page down and slide it under the clock.
+    /display:\s*flow-root;/.test(ruleBlock(phoneAppCss, ".app")),
+  "GlobalSearch.css must preserve the local phone sticky gap inside the already-inset app scrollport, while absolute fine-pointer tablet search keeps its consumed-inset correction. App.css must keep the phone .app a flow-root.",
 );
 
 check(

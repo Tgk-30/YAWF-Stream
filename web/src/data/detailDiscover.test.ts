@@ -11,6 +11,7 @@ import { Suspense, createElement, startTransition, useState } from "react";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { CastMember, MediaItem, MediaPreview } from "../models/media";
 import type { TMDBService } from "../services/metadata/TMDBService";
+import { TMDBError } from "../services/metadata/types";
 import { NetworkBlockedError, setNetworkMode } from "../lib/networkPolicy";
 
 const mediaCache = new Map<string, MediaItem>();
@@ -590,6 +591,46 @@ describe("useDetail", () => {
     expect(result.current.data.item?.overview).toBeNull();
     expect(result.current.data.item?.genres).toEqual([]);
     expect(result.current.data.imdbId).toBeNull();
+  });
+
+  it("keeps the IMDb id that arrived before the details failed", async () => {
+    // It was thrown away, and the streams could not be searched.
+    const service = fakeTMDB({
+      getExternalIds: vi.fn(async () => ({ imdbId: "tt0000700", tvdbId: null })),
+      getDetail: vi.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        throw TMDBError.httpError(503);
+      }),
+    });
+    const shown = preview({ id: "tmdb-700", tmdbId: 700 });
+    const { result } = renderHook(() => useDetail(shown, service));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.data.imdbId).toBe("tt0000700");
+    expect(result.current.error).toMatch(/having a problem/);
+    expect(result.current.keyRefused).toBe(false);
+  });
+
+  it("still says the details failed when the IMDb id arrives after that", async () => {
+    const service = fakeTMDB({
+      getExternalIds: vi.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { imdbId: "tt0000700", tvdbId: null };
+      }),
+      getDetail: vi.fn(async () => { throw TMDBError.httpError(503); }),
+    });
+    const shown = preview({ id: "tmdb-700", tmdbId: 700 });
+    const { result } = renderHook(() => useDetail(shown, service));
+    await waitFor(() => expect(result.current.data.imdbId).toBe("tt0000700"));
+    expect(result.current.source).toBe("fixtures");
+    expect(result.current.error).toMatch(/having a problem/);
+  });
+
+  it("knows a refused key from other failures", async () => {
+    const service = fakeTMDB({ getDetail: vi.fn(async () => { throw TMDBError.unauthorized(); }) });
+    const shown = preview({ id: "tmdb-700", tmdbId: 700 });
+    const { result } = renderHook(() => useDetail(shown, service));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.keyRefused).toBe(true);
   });
 
   it("stringifies a non-Error rejection into the error message", async () => {

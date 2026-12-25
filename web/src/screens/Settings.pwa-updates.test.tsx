@@ -110,6 +110,7 @@ vi.mock("qrcode", () => ({
 }));
 
 import { Settings } from "./Settings";
+import { keepUnsavedSettings } from "./settings/unsavedSettings";
 import { registerPlayerMount } from "../lib/attention";
 
 function renderUpdates() {
@@ -131,6 +132,7 @@ function reloadButton(): HTMLButtonElement {
 }
 
 beforeEach(() => {
+  keepUnsavedSettings(null);
   mockSettings = {
     ...defaultSettings(),
     debridTokens: [{ service: "real_debrid", apiToken: "configured" }],
@@ -216,6 +218,7 @@ describe("Settings browser app refresh", () => {
 
     view.unmount();
     cleanup();
+    keepUnsavedSettings(null);
     mockPlayerMounted = true;
     renderUpdates();
     expect(reloadButton()).toBeDisabled();
@@ -239,6 +242,7 @@ describe("Settings browser app refresh", () => {
 
     view.unmount();
     cleanup();
+    keepUnsavedSettings(null);
     prepareBrowserAppRefresh.mockResolvedValueOnce(undefined);
     const policyView = renderUpdates();
     refreshAllowed = false;

@@ -110,7 +110,7 @@ export function loadFixtureDiscover(): DiscoverData {
 }
 
 const OFFLINE_DISCOVER_MSG =
-  "You are offline. Connect to browse new titles. Your downloaded titles still play from Downloads.";
+  "Offline mode is on, so there are no new titles. You can turn it off in Settings, under Privacy.";
 
 /** True when a Discover fetch failed BECAUSE the privacy gate blocked it (or the
  *  app is simply in Offline mode) - as opposed to a bad key or a real outage. */

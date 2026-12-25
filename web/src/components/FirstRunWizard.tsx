@@ -550,20 +550,20 @@ function QuickSetupStep({
         <p className="first-run-eyebrow">Quick setup is not recommended</p>
         <h1 className="first-run-title">Continue without adding credentials</h1>
         <p className="first-run-sub">
-          This route makes no signup, key acquisition, or key-validation request. It turns on the existing built-in public sources and keeps the simple profile experience. You can add your own credentials later in Settings.
+          You need no account and no key for this. The app uses its built-in public sources and shows the simple settings. You can add your own keys later in Settings.
         </p>
         <div className="first-run-hint">
-          Public source services can see your device or server IP and the title identifiers being requested. They may be blocked, unavailable, incomplete, or wrong. A source result is not a safety check or a guarantee that playback will work.
+          The public sources can see your internet address and which title you look for. They can be blocked, incomplete or wrong. A result is not a safety check or a guarantee that it plays.
         </div>
         <div className="first-run-hint">
           {liveMetadataAvailable
-            ? "A catalog credential is already available, so live metadata, search, artwork, and episode details can work."
-            : "No build-supplied catalog credential is available. Only the bundled sample catalog is available, and live search, current artwork, and episode details are limited."}
+            ? "A catalog key is already set up, so search, posters and episode lists work."
+            : "Without a catalog key you only see a small sample catalog. Search, new posters and episode lists don't work yet."}
         </div>
         <p className="first-run-hint">
-          OMDb is optional ratings enrichment. {directTorrentAvailable
-            ? "The connected server explicitly enables Direct P2P, which still requires confirmation for each play."
-            : "Direct P2P works only when a connected Server Mode server explicitly enables it. Otherwise playback still needs a debrid service."}
+          {directTorrentAvailable
+            ? "Your server allows Direct P2P: it can play without a debrid service, and asks you each time."
+            : "To play something you still need a debrid service, or a server that allows Direct P2P."}
         </p>
         <label className="first-run-field first-run-quick-ack">
           <span>
@@ -1318,7 +1318,7 @@ function HostStep({
                   ? "First add this computer's own keys. Settings then opens at Install & setup, where you start hosting and get a link + QR code to share."
                   : "Open Settings → Install & setup to start hosting and get a link + QR code to share."
               }`
-            : "Hosting runs in the released macOS and Linux desktop apps or via Docker on a server. Windows remains held until its signing gate passes."}
+            : "Hosting works in the Mac and Linux apps, or with Docker on a server. There is no Windows version yet."}
         </p>
         <div className="first-run-actions">
           <button type="button" className="first-run-secondary" onClick={onBack}>

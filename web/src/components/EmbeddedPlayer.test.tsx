@@ -929,7 +929,47 @@ describe("EmbeddedPlayer playback controls", () => {
     await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
     emitProperty("track-list/count", 2);
     await waitFor(() => expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("sid", id));
-    expect(renderPlayerMock.setProperty.mock.calls.filter(([name]) => name === "sid")).toHaveLength(1);
+    // Only ever this one, so no other subtitle flashes up on the way.
+    const sent = renderPlayerMock.setProperty.mock.calls.filter(([name]) => name === "sid");
+    expect(new Set(sent.map(([, value]) => value))).toEqual(new Set([id]));
+  });
+
+  it.each([
+    ["a film remembered with subtitles off", { preferredSubId: "no" }, {}],
+    ["subtitles off by default", undefined, { defaultSubtitleBehavior: "off" as const }],
+  ])("starts without subtitles, before the first picture: %s", async (_name, savedPrefs, playerPreferences) => {
+    // The native player ignores a property sent before it has been created.
+    const created = deferred<void>();
+    renderPlayerMock.init.mockReturnValueOnce(created.promise);
+    renderPlayerMock.getProperty.mockResolvedValue([
+      { id: 1, type: "audio", lang: "eng", title: "English", selected: true },
+      { id: 1, type: "sub", lang: "eng", title: "English subtitles", selected: true },
+    ]);
+    render(
+      <EmbeddedPlayer
+        url="https://example.test/off.mkv"
+        title="Movie"
+        savedPrefs={savedPrefs}
+        playerPreferences={playerPreferences}
+        onClose={() => {}}
+      />,
+    );
+    await waitFor(() => expect(renderPlayerMock.init).toHaveBeenCalled());
+    expect(renderPlayerMock.setProperty).not.toHaveBeenCalledWith("sid", "no");
+    created.resolve();
+    await waitFor(() =>
+      expect(renderPlayerMock.setProperty).toHaveBeenCalledWith("pause", false),
+    );
+    const calls = renderPlayerMock.setProperty.mock.calls.map((call) => call.join(" "));
+    expect(calls).toContain("sid no");
+    expect(calls.indexOf("sid no")).toBeLessThan(calls.indexOf("pause false"));
+  });
+
+  it("switches full screen with F11 too", async () => {
+    render(<EmbeddedPlayer url="https://example.test/movie.mkv" title="Movie" onClose={() => {}} />);
+    await waitFor(() => expect(renderPlayerMock.callback).not.toBeNull());
+    fireEvent.keyDown(window, { key: "F11" });
+    await waitFor(() => expect(tauriWindowMock.setFullscreen).toHaveBeenCalledWith(true));
   });
 
   it("sets native default volume before unpausing", async () => {

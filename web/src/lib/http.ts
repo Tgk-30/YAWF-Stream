@@ -70,6 +70,31 @@ async function loadTauriFetch(): Promise<TauriFetch> {
   return cachedTauriFetch;
 }
 
+/** A service that gave no answer at all, in words for the person watching. The
+ * system's own are "Failed to fetch" in a browser, and in the apps the whole
+ * address, with any key in it. */
+async function reach(url: string, init: RequestInit | undefined, transport: TauriFetch): Promise<Response> {
+  try {
+    return await transport(url, init);
+  } catch (error) {
+    const said = error instanceof Error ? error.message : String(error);
+    const stopped = init?.signal?.aborted === true || /abort|cancel|timed? ?out/i.test(`${(error as Error | null)?.name} ${said}`);
+    if (stopped) throw error;
+    let host = "The address";
+    try {
+      host = new URL(url).host;
+    } catch {
+      // A source typed by hand can be no address at all.
+    }
+    throw new TypeError(
+      /not allowed/i.test(said)
+        ? `This app is not allowed to open ${host}.`
+        : `${host} could not be reached. Check your connection.`,
+      { cause: error },
+    );
+  }
+}
+
 /** A CORS-free fetch for the ported services.
  *
  * Under Tauri it dynamically imports the plugin's `fetch` (which proxies through
@@ -96,12 +121,12 @@ export const appFetch: FetchImpl = async (url, init) => {
     } catch {
       // Plugin unavailable - degrade to the global fetch (which may CORS-fail,
       // but that's the same behavior as a non-Tauri browser).
-      return fetch(url, requestInit);
+      return reach(url, requestInit, fetch);
     }
     // Once the native transport is available, its request result is
     // authoritative. Replaying a rejected write through browser fetch can
     // duplicate a request whose remote outcome is unknown.
-    return tauriFetch(url, requestInit);
+    return reach(url, requestInit, tauriFetch);
   }
-  return fetch(url, requestInit);
+  return reach(url, requestInit, fetch);
 };

@@ -116,7 +116,9 @@
 @media (max-width: 699px), (max-width: 950px) and (max-height: 500px) {
   .app {
     --nav-rail-width: 0px;
-    display: block;
+    /* Not `block`: the top margin of .app-content would move the whole page
+       down, make it taller than the screen and let it slide under the clock. */
+    display: flow-root;
   }
 
   .app-content {

@@ -6,7 +6,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("../data/episodes", async (importOriginal) => {
@@ -367,25 +367,30 @@ describe("EpisodePicker - degraded stepper", () => {
     mockUseEpisodes.mockReturnValue({ episodes: [], loading: false, source: "none" });
   }
 
-  it("explains the degraded mode and steps season/episode", async () => {
+  it("steps season and episode without opening streams until they are asked for", async () => {
     const user = userEvent.setup();
     mockNoGuide();
-    const { onSelect } = renderPicker({ selected: { season: 2, episode: 5 } });
+    const onStep = vi.fn();
+    const { onSelect } = renderPicker({ selected: { season: 2, episode: 5 }, onStep });
 
     expect(
       screen.getByText(
-        "Episode guide unavailable - pick the season and episode to search.",
+        "Episode guide unavailable - pick the season and episode, then find streams.",
       ),
     ).toBeInTheDocument();
 
     expect(screen.queryByRole("combobox", { name: "Season" })).toBeNull();
     expect(document.querySelector(".episode-season-select-label")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Next episode" }));
-    expect(onSelect).toHaveBeenCalledWith({ season: 2, episode: 6 });
-
-    await user.click(screen.getByRole("button", { name: "Next season" }));
     // Changing season resets the episode to 1.
-    expect(onSelect).toHaveBeenCalledWith({ season: 3, episode: 1 });
+    await user.click(screen.getByRole("button", { name: "Next season" }));
+    await user.click(screen.getByRole("button", { name: "Next episode" }));
+    await user.click(screen.getByRole("button", { name: "Next episode" }));
+    expect(onSelect).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Find streams" }));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith({ season: 3, episode: 3 });
+    // The page is told once, for the numbers it ended on.
+    await waitFor(() => expect(onStep).toHaveBeenCalledExactlyOnceWith({ season: 3, episode: 3 }));
   });
 
   it("clamps both fields at 1", async () => {
@@ -393,9 +398,9 @@ describe("EpisodePicker - degraded stepper", () => {
     mockNoGuide();
     const { onSelect } = renderPicker({ selected: { season: 1, episode: 1 } });
     await user.click(screen.getByRole("button", { name: "Previous season" }));
-    expect(onSelect).toHaveBeenCalledWith({ season: 1, episode: 1 });
     await user.click(screen.getByRole("button", { name: "Previous episode" }));
-    expect(onSelect).toHaveBeenCalledWith({ season: 1, episode: 1 });
+    await user.click(screen.getByRole("button", { name: "Find streams" }));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith({ season: 1, episode: 1 });
   });
 });
 

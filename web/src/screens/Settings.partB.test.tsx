@@ -16,6 +16,7 @@ import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { Settings } from "./Settings";
+import { keepUnsavedSettings } from "./settings/unsavedSettings";
 import { defaultSettings } from "../data/settings";
 import type { AppSettings } from "../data/settings";
 import {
@@ -272,6 +273,7 @@ async function gotoProvidersTab() {
 }
 
 beforeEach(() => {
+  keepUnsavedSettings(null);
   mockServerMode = true;
   mockSimpleMode = false;
   mockPendingSettingsSection = null;

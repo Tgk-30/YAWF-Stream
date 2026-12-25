@@ -116,6 +116,7 @@ vi.mock("qrcode", () => ({
 }));
 
 import { Settings } from "./Settings";
+import { keepUnsavedSettings } from "./settings/unsavedSettings";
 
 // --- helpers ----------------------------------------------------------------
 
@@ -145,6 +146,7 @@ const statusBase = {
 };
 
 beforeEach(() => {
+  keepUnsavedSettings(null);
   mockSettings = defaultSettings();
   mockSimpleMode = false;
   mockDeviceKind = "mac";

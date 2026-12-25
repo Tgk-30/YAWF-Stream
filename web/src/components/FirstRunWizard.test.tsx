@@ -224,10 +224,10 @@ describe("FirstRunWizard", () => {
     const onDone = vi.fn();
     render(<FirstRunWizard forced onDone={onDone} />);
     await user.click(screen.getByText("Quick setup"));
-    expect(screen.getByText(/Only the bundled sample catalog is available/)).toBeInTheDocument();
-    expect(screen.getByText(/Public source services can see your device or server IP/)).toBeInTheDocument();
+    expect(screen.getByText(/you only see a small sample catalog/)).toBeInTheDocument();
+    expect(screen.getByText(/public sources can see your internet address/)).toBeInTheDocument();
     expect(screen.getByText(/not a safety check or a guarantee/)).toBeInTheDocument();
-    expect(screen.getByText(/playback still needs a debrid service/i)).toBeInTheDocument();
+    expect(screen.getByText(/you still need a debrid service/)).toBeInTheDocument();
     const continueButton = screen.getByRole("button", { name: "Continue with Quick setup" });
     expect(continueButton).toBeDisabled();
     await user.click(screen.getByRole("checkbox"));
@@ -280,8 +280,8 @@ describe("FirstRunWizard", () => {
     const user = userEvent.setup();
     render(<FirstRunWizard onDone={() => {}} />);
     await user.click(screen.getByText("Quick setup"));
-    expect(screen.getByText(/A catalog credential is already available/)).toBeInTheDocument();
-    expect(screen.queryByText(/Only the bundled sample catalog is available/)).toBeNull();
+    expect(screen.getByText(/A catalog key is already set up/)).toBeInTheDocument();
+    expect(screen.queryByText(/you only see a small sample catalog/)).toBeNull();
   });
 
   it("Skip requires a confirm step; Go back returns, Skip anyway completes", async () => {

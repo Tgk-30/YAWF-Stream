@@ -163,6 +163,7 @@ vi.mock("../components/TraktConnectDialog", () => ({
 vi.mock("qrcode", () => ({ default: { toDataURL: vi.fn(async () => "data:,") } }));
 
 import { Settings, visibleTabs } from "./Settings";
+import { keepUnsavedSettings, unsavedSettingsOf } from "./settings/unsavedSettings";
 
 // --- helpers ----------------------------------------------------------------
 
@@ -261,6 +262,7 @@ function installOrientationFrame({
 }
 
 beforeEach(() => {
+  keepUnsavedSettings(null);
   mockSettings = defaultSettings();
   mockSimpleMode = false;
   mockPendingSettingsSection = null;
@@ -327,6 +329,44 @@ describe("Settings shell", () => {
 
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(screen.getByRole("button", { name: "Up to date" })).toBeDisabled();
+  });
+
+  it("keeps what was typed when Settings is left before saving", async () => {
+    const user = userEvent.setup();
+    const marked = () => document.documentElement.hasAttribute("data-unsaved-settings");
+    const first = renderAt("keys", { userName: "Ada" });
+    await user.type(screen.getByLabelText("v3 API key"), "typed-key");
+    expect(marked()).toBe(false);
+    first.unmount();
+    // The menu marks Settings by this.
+    expect(marked()).toBe(true);
+    expect(unsavedSettingsOf("local:someone-else")).toBeNull();
+
+    // Something else was stored in the meantime.
+    mockSettings = { ...mockSettings, userName: "Grace" };
+    // It opens where the change is, not on Appearance.
+    const second = renderAt();
+    expect(marked()).toBe(false);
+    expect(screen.getByLabelText("v3 API key")).toHaveValue("typed-key");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByLabelText("v3 API key")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    second.unmount();
+    expect(marked()).toBe(false);
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("goes back to the changed field after saving with the keyboard", async () => {
+    const user = userEvent.setup();
+    renderAt("keys", { userName: "Ada" });
+    const field = screen.getByLabelText("v3 API key");
+    await user.type(field, "typed-key");
+    screen.getByRole("button", { name: "Save changes" }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(updateSettings).toHaveBeenCalledTimes(1);
   });
 
   it("saves an edited key without undoing a name that was stored meanwhile", async () => {
@@ -1335,7 +1375,7 @@ describe("Settings · Providers (debrid)", () => {
       apiToken: "tb-token",
     });
     expect(
-      await screen.findByText("Connection failed. Refresh the token or try again."),
+      await screen.findByText("The token could not be checked. It may be mistyped, or this device can't reach the provider."),
     ).toBeInTheDocument();
   });
 });
@@ -1357,12 +1397,15 @@ describe("Settings · Sources", () => {
     expect(builtIn.checked).toBe(true);
   });
 
-  it("shows the empty-state hint when there are no external indexers", () => {
+  it("says what to do without external sources, and doesn't ask for what is already on", async () => {
+    const user = userEvent.setup();
     renderAt("sources");
     expect(
-      screen.getByText(
-        /No external sources. Add a source or explicitly enable the public built-in scrapers\./,
-      ),
+      screen.getByText("No external sources. Add one, or turn on the built-in scrapers above."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /Built-in scrapers/ }));
+    expect(
+      screen.getByText("No external sources. The built-in scrapers above are on."),
     ).toBeInTheDocument();
   });
 

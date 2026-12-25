@@ -19,25 +19,20 @@ function block(css, selector) {
   assert.fail(`Unclosed ${selector}`);
 }
 
-test("mobile cache warning reserves readable text width and a separate touch action row", () => {
-  const mobile = block(source, "@media (max-width: 620px)");
-  const warning = block(mobile, ".streams-cache-warning");
-  assert.match(warning, /display:\s*grid\s*;/);
-  assert.match(warning, /grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s*;/);
-  assert.match(warning, /align-items:\s*start\s*;/);
-  assert.match(block(mobile, ".streams-cache-warning > span"), /min-width:\s*0\s*;/);
-  const action = block(mobile, ".streams-cache-warning .btn");
+// "Check provider" stood in a warning about the cache status. It now stands in
+// the message about a release that could not be started.
+test("a failed start keeps readable text and a touch-sized action on narrow screens", () => {
+  const message = block(source, ".streams-error");
+  assert.match(message, /display:\s*flex\s*;/);
+  assert.match(message, /flex-wrap:\s*wrap\s*;/);
+  const text = block(source, ".streams-error > span");
+  assert.match(text, /flex:\s*1\s+1\s+200px\s*;/);
+  assert.match(text, /min-width:\s*0\s*;/);
+  const action = block(source, ".streams-error .btn");
   for (const declaration of [
-    /grid-column:\s*2\s*;/,
-    /grid-row:\s*2\s*;/,
-    /justify-self:\s*start\s*;/,
+    /flex:\s*0\s+0\s+auto\s*;/,
     /min-height:\s*44px\s*;/,
     /max-width:\s*100%\s*;/,
-    /margin-left:\s*0\s*;/,
     /white-space:\s*normal\s*;/,
   ]) assert.match(action, declaration);
-  // The desktop row keeps its original inline action and flexible notice.
-  assert.match(block(source, ".streams-cache-warning"), /display:\s*flex\s*;/);
-  assert.match(block(source, ".streams-cache-warning > span"), /flex:\s*1\s*;/);
-  assert.match(block(source, ".streams-cache-warning .btn"), /flex:\s*0\s+0\s+auto\s*;/);
 });

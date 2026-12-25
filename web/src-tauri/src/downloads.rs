@@ -777,9 +777,44 @@ pub async fn downloads_available_space(path: String) -> Result<u64, String> {
 #[tauri::command]
 pub async fn download_delete_file(path: String) -> Result<(), String> {
     validate_confined_path(&path, "path")?;
-    remove_partial_file(Path::new(&path))
+    let path = Path::new(&path);
+    remove_partial_file(path)
         .await
-        .map_err(|error| format!("Failed to delete downloaded file: {error}"))
+        .map_err(|error| format!("Failed to delete downloaded file: {error}"))?;
+    remove_empty_title_folders(path);
+    Ok(())
+}
+
+/// A film gets a folder of its own, a series one with a folder for each season.
+/// They are of no use once their last file is gone. Only folders with the names
+/// this app gives are removed, never the one the person chose, and `remove_dir`
+/// refuses a folder that still holds something.
+fn remove_empty_title_folders(file: &Path) {
+    let name = |path: &Path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+    };
+    let Some(title) = file.file_stem().and_then(|stem| stem.to_str()) else {
+        return;
+    };
+    let is_title = |folder: &Path| name(folder).is_some_and(|name| title.starts_with(&name));
+    let Some(mut folder) = file.parent() else {
+        return;
+    };
+    let is_season = name(folder).is_some_and(|name| {
+        name.strip_prefix("Season ")
+            .is_some_and(|number| number.len() >= 2 && number.bytes().all(|b| b.is_ascii_digit()))
+    });
+    if is_season {
+        match folder.parent() {
+            Some(series) if is_title(series) && fs::remove_dir(folder).is_ok() => folder = series,
+            _ => return,
+        }
+    }
+    if is_title(folder) {
+        let _ = fs::remove_dir(folder);
+    }
 }
 
 #[derive(Deserialize)]
@@ -1303,6 +1338,40 @@ mod tests {
     use super::*;
     use std::future::Future;
     use std::task::{Context, Poll};
+
+    #[test]
+    fn deleting_the_last_file_removes_the_folders_made_for_it() {
+        let root = std::env::temp_dir().join(format!("yawf-folders-{}", std::process::id()));
+        let films = root.join("Dune");
+        let film = films.join("Dune (2021)/Dune (2021).mkv");
+        let second = films.join("Dune (2021)/Dune (2021) (2).mkv");
+        let episode = films.join("Orbit/Season 01/Orbit S01E02.mkv");
+        let own = films.join("Family/Dune (1984).mkv");
+        for file in [&film, &second, &episode, &own] {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "").unwrap();
+        }
+        let delete = |file: &Path| {
+            fs::remove_file(file).unwrap();
+            remove_empty_title_folders(file);
+        };
+
+        // The other copy keeps its folder.
+        delete(&film);
+        assert!(second.exists());
+        delete(&second);
+        assert!(!films.join("Dune (2021)").exists());
+        delete(&episode);
+        assert!(!films.join("Orbit").exists());
+        // A folder with another name is not this app's to remove, and neither is
+        // the one the person chose, also when it is called like the film.
+        delete(&own);
+        assert!(films.join("Family").exists());
+        fs::remove_dir(films.join("Family")).unwrap();
+        remove_empty_title_folders(&film);
+        assert!(films.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     fn probe_with_bit_rate(rate: &str) -> ProbeOutput {
         serde_json::from_value(serde_json::json!({ "format": { "bit_rate": rate } })).unwrap()

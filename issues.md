@@ -4573,3 +4573,244 @@ Design observations rather than defects; each works as built.
   Watchlist or Library to see its episodes here." The other texts use the same words.
 - **Verified:** a test, and in the browser with a new household: the line is there, and is
   gone once a series is saved and its episodes appear.
+
+## 383. The desktop player showed subtitles that were switched off (fixed)
+
+- **Found by:** the separate Windows test of 2026-12-24 (its D7). The Mac app uses the same
+  player; on Linux films play in the page, where "off" was kept.
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** "Subtitles off", chosen for a film or as the default in Settings, was
+  sent before the player existed. The player ignored it, and nothing sent it again. The
+  film's own subtitles showed, and closing the film stored them as the new choice.
+- **Fix:** "off" is sent after the film is loaded and before its first picture, so no line
+  flashes up, and once more when the player is ready.
+- **Verified:** new tests, which fail without the change, and in the Mac app.
+
+## 384. "Reveal in folder" did nothing when the file was gone (fixed)
+
+- **Found by:** the Windows test.
+- **Where:** `web/src/screens/Downloads.tsx`, `web/src-tauri/src/lib.rs`.
+- **What happened:** a downloaded film that was moved or deleted outside the app stayed in the
+  list. The button did nothing and said nothing.
+- **Fix:** the app looks for the file first. The row says "Could not show the file. The file is
+  no longer in that folder."
+- **Verified:** a new test, and in the Mac app.
+
+## 385. A web page could start any program as the "player" (security, fixed)
+
+- **Found by:** the review of the Windows fixes, by reading the code.
+- **Where:** `web/src-tauri/src/lib.rs`, `open_in_external_player`.
+- **What happened:** the page gives the name of the player and the address of the film. On
+  Linux the name was started as a program, on a Mac it was given to `open -a`, and the
+  address was not checked. The pages of a server the app is connected to may use this
+  command as well, so a hostile server could have started a program on the computer.
+- **Fix:** only the nine players the app offers are accepted, and only a web address or an
+  existing film on this computer. A Mac without any player hands on web addresses only.
+- **Verified:** new tests with other program names, options and addresses. Not tried as an
+  attack.
+
+## 386. Leaving Settings threw away what was not saved (fixed)
+
+- **Found by:** the Windows test noted it. Seen again in Chrome.
+- **Where:** `web/src/screens/Settings.tsx`, `Settings.css`, `settings/unsavedSettings.ts`.
+- **What happened:** "Save changes" is at the top of the page. Further down it was out of
+  sight, so a key could be typed, Settings left, and the key was gone without a word.
+- **Fix:** as long as something is not saved, a bar with "Discard" and "Save changes" stays
+  in sight at the bottom. Leaving Settings keeps what was typed until the app is closed, and a
+  dot on Settings in the menu says so. On a phone the page no longer jumps at the first
+  change. After saving with the remote the highlight goes back to the setting that was
+  changed.
+- **Verified:** new tests, and in Chrome at six sizes, with the "server can't be reached"
+  message on screen, with the Tab key, and with the remote's arrow keys only.
+- **Also:** coming back to Settings opens the page with the unsaved change, not Appearance.
+
+## 387. A failed film catalog was explained in the browser's words (fixed)
+
+- **Found by:** the Windows test.
+- **Where:** `web/src/services/metadata/TMDBService.ts`, `web/src/screens/Discover.tsx`.
+- **What happened:** without internet, Discover said "Failed to fetch Showing bundled sample
+  titles instead."
+- **Fix:** "TMDB could not be reached. Check your internet connection. Showing bundled sample
+  titles instead."
+- **Verified:** new tests.
+
+## 388. No way to ask again after a source had failed (fixed)
+
+- **Found by:** the Windows test.
+- **Where:** `web/src/components/StreamPicker.tsx`.
+- **What happened:** the stream list named the source that couldn't be reached, but the only
+  way to search again was to leave the title and open it once more.
+- **Fix:** a "Try again" button next to that message.
+- **Verified:** a new test.
+
+## 389. A deleted download left its empty folder behind (fixed)
+
+- **Found by:** the Windows test.
+- **Where:** `web/src-tauri/src/downloads.rs`.
+- **Fix:** with the last file, the folders the app made for the film or the series go too. The
+  folder the person chose, and folders with anything left in them, are never removed.
+- **Verified:** a new test with films, a second copy, an episode and folders of the person's
+  own.
+
+## 390. Three small flaws (fixed)
+
+- **Found by:** the Windows test, and while looking at 386.
+- F11 did nothing in a film in the desktop apps. It switches full screen now, like F.
+- Until a track was chosen, a screen reader read "Audio . Subtitles ." It says "not known
+  yet" now.
+- In the "More" list on phones the number on Calendar was cut off.
+- **Noted, not changed:** the desktop app does not remember the size of its window.
+
+## 391. Sources on this computer or the home network are refused in the apps (open, needs a decision)
+
+- **Found by:** the Windows test (its D1), in the real app.
+- **Where:** `web/src-tauri/capabilities/default.json` and `mobile.json`.
+- **What happens:** without a server, the Mac, Windows, Linux and phone apps may only open
+  addresses on the usual web ports, 80 and 443. Jackett (9117), Prowlarr (9696), Ollama
+  (11434) and any own address with a port are always refused. The browser version with a
+  server is not affected, because the server asks them.
+- **Why it is open:** this rule limits what the app's pages may reach, and loosening it is the
+  owner's decision. Suggested: allow every port for the app's own pages only, not for
+  the pages of a server. They may already reach every address on the usual ports.
+
+## 392. A connected server may write and delete files on the computer (open, needs a decision)
+
+- **Found while:** looking at 385, by reading the code.
+- **Where:** `web/src-tauri/permissions/remote-desktop-commands.toml`.
+- **What happens:** when the desktop app is connected to a server, that server's pages may
+  use the app's download commands, which write and delete files at any place the person may.
+  The pages hide Downloads in that mode, so they don't need them. With one's own server
+  this is no danger, with somebody else's it is.
+- **Why it is open:** it changes what pages may do in the app. Suggested: take the download
+  and conversion commands away from server pages.
+
+## 393. Opening a saved film in Offline mode crashed the app (fixed)
+
+- **Found by:** using the phone app without a server: a film was saved to the Watchlist, then
+  Settings > Privacy > Offline, then the film was opened. The original has it too.
+- **Where:** `web/src/screens/Detail.tsx`.
+- **What happened:** "Something went wrong" with a technical text, for every title that was
+  not opened before while online. The page for that case returned before its last hook, and
+  it had no way back either.
+- **Fix:** the page says "... isn't saved on this device" and why, with "Go back".
+- **Verified:** a new test, which fails with the old order, and seen at phone and desktop size.
+
+## 394. Without an episode guide, every "+" opened the streams page (fixed)
+
+- **Found by:** the same walk.
+- **Where:** `web/src/components/EpisodePicker.tsx`, `Detail.tsx`.
+- **What happened:** the plain chooser for season and episode left the page at each press, so
+  season 3 episode 7 took eight round trips, and season 1 episode 1 could only be opened by
+  pressing "-". An IMDb id that had already been found was also thrown away when the
+  rest of the details failed, so there was nothing to search with.
+- **Fix:** the numbers are stepped in place, and a "Find streams" button opens the streams.
+  The buttons are 44 pixels on phones. The found id is kept.
+- **Verified:** new tests; seen going from S1 E1 to the streams of S2 E3 with TMDB failing.
+
+## 395. A title page blamed the key when the internet was away (fixed)
+
+- **Where:** `web/src/screens/Detail.tsx`, `web/src/data/detail.ts`.
+- **What happened:** without a server, a title that could not be loaded said "add a free TMDB
+  key" and "Check the TMDB key in Settings", although a key was saved.
+- **Fix:** it gives the reason and "Try again" in both places. A key that TMDB refuses is
+  named as such, with the way to Settings. "Add a key" shows only when there is none.
+- **Verified:** new tests; seen with the connection gone, with a refused key, and "Try again"
+  bringing the film and its streams back.
+
+## 396. Offline mode did not say it was a setting (fixed)
+
+- **Where:** `web/src/data/discover.ts`, `Discover.tsx`, `StreamPicker.tsx`, `Detail.tsx`.
+- **What happened:** Discover said "You are offline. Connect to browse new titles", and phones
+  and browsers were pointed to downloaded films they cannot keep.
+- **Fix:** it says Offline mode is on and offers "Privacy settings". Downloads are mentioned
+  only in the desktop app.
+- **Verified:** a new test; seen after a restart in Offline mode.
+
+## 397. "Failed to fetch" and whole addresses in messages (fixed)
+
+- **Where:** `web/src/lib/http.ts`, `web/src/services/metadata/types.ts`, `Settings.tsx`.
+- **What happened:** starting a stream without internet said "Failed to fetch". The desktop
+  and phone apps use the system's words instead, which contain the whole address of the
+  request and with some services the key in it. TMDB errors showed the raw answer. A
+  failed account test always blamed the token.
+- **Fix:** one place turns this into "api.real-debrid.com could not be reached. Check your
+  connection." An address the app may not open (see 391) is named as that.
+- **Verified:** new tests, and seen.
+
+## 398. Small flaws around failures (fixed)
+
+- The calendar's failure card had its reason dressed as a button and its two buttons off
+  centre. Notes in such cards are plain text now.
+- "Try again" in a list that failed stood in the middle of the sentence.
+- While typing in Settings on Android, the save bar floated above the keyboard with a strip
+  of the page below it. It sits on the keyboard now.
+- The page of History loads when it is needed, which makes the first start 1.5 KB lighter.
+
+## 399. Real-Debrid users saw a warning on every title (fixed)
+
+- **Found by:** using the app with a Real-Debrid account in the test household.
+- **Where:** `web/src/components/StreamPicker.tsx`.
+- **What happened:** Real-Debrid stopped telling which releases are ready at once, for
+  everybody. The app showed a yellow box on every film and episode for it: "Your
+  provider did not return cache status", with "Check provider", although nothing was wrong.
+- **Fix:** one quiet line. "Check provider" now stands next to the message when a release could
+  not be started.
+- **Verified:** changed tests; seen on the phone.
+
+## 400. On phones a page could slide under the clock (fixed)
+
+- **Found by:** using the final phone app: opening Settings from a film page.
+- **Where:** `web/src/App.css` (`.app` on phones).
+- **What happened:** the gap that keeps the page below the status bar also pushed the whole page
+  down by the same 24 points, because the frame around it was a plain block. The page became
+  taller than the screen, and anything that scrolls to a place could slide it under the clock
+  and leave it there.
+- **Fix:** the frame keeps the gap inside itself, so the page is as tall as the screen.
+- **Verified:** measured on the phone (854 points before, 830 of 830 after); the layout check
+  refuses the old way.
+
+## 401. After Back, a film opened again with old choices (fixed)
+
+- **Found by:** using the final phone app: subtitles off, Back, the same film again.
+- **Where:** `web/src/screens/Detail.tsx`.
+- **What happened:** the film came back a few seconds earlier, and with the subtitles that had
+  just been switched off. The app reads its list of started films when a film is closed. That
+  read ran on a timer. With the phone's Back button on a slow phone it came before the player had
+  handed in its last place and choices. The server had the right ones; the page used the old.
+- **Fix:** the list is read after the player is gone.
+- **Verified:** a new test, which fails with the timer; the same steps on the phone, where the
+  film opened at 25 seconds with subtitles off (before: at 20 to 22 seconds, with subtitles).
+
+## 402. With Real-Debrid the next episode never started by itself (fixed)
+
+- **Found by:** playing an episode to its end on the phone.
+- **Where:** `web/src/screens/Detail.tsx`, `web/src/components/StreamPicker.tsx`.
+- **What happened:** "Auto-play next episode" only starts a release that is known to be ready.
+  Real-Debrid no longer tells that (399), so after the countdown the list of releases opened, on
+  every episode, without a reason. "Show cached streams only", which is on by default, hid
+  every release from the automatic start as well; the list already ignored it in this case.
+- **Fix:** if the next episode is in the release that was just playing (a season pack), that one
+  starts, because it is in the account already. The check that the file is the right episode
+  stays. Otherwise the list opens and says why.
+- **Verified:** two new tests; seen on the phone.
+
+## 403. The notice before Quick setup could not be read by a new user (fixed)
+
+- **Found by:** going through the first start of the final Mac app.
+- **Where:** `web/src/components/FirstRunWizard.tsx`, `FirstRunWizard.css`, `Settings.tsx`.
+- **What happened:** the first page a new user has to agree with spoke of "build-supplied catalog
+  credentials", "key-validation requests" and "ratings enrichment". The three notes and the tick
+  stood against each other without a gap. Four other places said that Windows is "held until its
+  signing gate passes".
+- **Fix:** the same facts in plain words, with room between the notes and the tick. About
+  Windows the app now says that there is no version yet.
+- **Verified:** the tests of the notice; looked at in the Mac, Linux and phone apps.
+
+## 404. Sources asked to turn on what was already on (fixed)
+
+- **Found by:** the same walk, on Settings > Sources after Quick setup.
+- **Where:** `web/src/screens/Settings.tsx`.
+- **What happened:** with the built-in scrapers ticked, the page still said "Add a source or
+  explicitly enable the public built-in scrapers".
+- **Fix:** it says that they are on; the advice only shows while they are off.
+- **Verified:** a test for both cases; looked at in the Mac app.

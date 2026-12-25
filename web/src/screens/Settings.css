@@ -1444,6 +1444,52 @@
 
 /* The result of an action on a long page. Stays in view while the page
    scrolls, and takes no height, so nothing below it moves. */
+/* Changes wait here until they are saved. The bar stays in sight however long
+   the page is. The page keeps room at its end for the navigation, a message, the
+   install card and the bar that controls a TV, and a bar that sticks counts it. */
+.settings-save-bar {
+  position: sticky;
+  bottom: var(--sp-md);
+  z-index: 5;
+  order: 1;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--sp-sm);
+  padding: var(--sp-sm) var(--sp-sm) var(--sp-sm) var(--sp-md);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-md);
+  background: var(--bg-2);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+}
+
+.settings-save-bar .settings-note {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.settings-save-bar.has-error .settings-note {
+  display: block;
+}
+
+/* The menu says where they wait after Settings was left. */
+:root[data-unsaved-settings] :is(.nav-rail-btn, .nav-rail-more-action)[data-screen="settings"] > span:first-child::after,
+:root[data-unsaved-settings] .nav-rail-more > .nav-rail-icon::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--bg-1);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 .settings-notice {
   position: sticky;
   top: var(--sp-md);
@@ -1824,19 +1870,6 @@
     width: 100%;
     min-width: 0;
     justify-content: flex-end;
-    padding: var(--sp-sm);
-    border: 1px solid var(--glass-border);
-    border-radius: var(--r-md);
-    background: var(--glass-tint-control);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  }
-
-  .settings-hero .settings-footer.is-clean {
-    justify-content: flex-end;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
   }
 
   .settings-note {
@@ -1848,10 +1881,6 @@
   .settings-footer.is-clean .settings-note {
     flex: 0 1 auto;
     text-align: right;
-  }
-
-  .settings-footer .btn {
-    min-height: 44px;
   }
 
   .settings-footer.is-clean .btn {
@@ -1896,19 +1925,6 @@
     width: 100%;
     min-width: 0;
     justify-content: flex-end;
-    padding: var(--sp-sm);
-    border: 1px solid var(--glass-border);
-    border-radius: var(--r-md);
-    background: var(--glass-tint-control);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  }
-
-  .settings-hero .settings-footer.is-clean {
-    justify-content: flex-end;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
   }
 
   .settings-note {
@@ -1934,6 +1950,15 @@
     padding-right: max(var(--sp-xl), var(--safe-area-right));
   }
 
+  .settings-save-bar {
+    padding-left: var(--sp-sm);
+  }
+  .settings-save-bar .btn {
+    flex: 1 0 auto;
+    justify-content: center;
+    min-height: 44px;
+  }
+
   .settings-hero {
     padding: var(--sp-md);
   }
@@ -1942,19 +1967,6 @@
     width: 100%;
     min-width: 0;
     justify-content: flex-end;
-    padding: var(--sp-sm);
-    border: 1px solid var(--glass-border);
-    border-radius: var(--r-md);
-    background: var(--glass-tint-control);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  }
-
-  .settings-footer.is-clean {
-    justify-content: flex-end;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
   }
 
   .settings-hero .settings-footer {
@@ -1966,14 +1978,6 @@
     display: none;
     flex: 1 1 220px;
     text-align: left;
-  }
-  .settings-footer.has-error .settings-note {
-    display: block;
-  }
-
-  .settings-footer .btn {
-    flex: 0 0 auto;
-    min-height: 44px;
   }
 
   .settings-footer.is-clean .btn {
@@ -2057,50 +2061,13 @@
   }
 
   .settings-footer {
-    flex: 0 0 auto;
-    min-width: 0;
-    align-items: stretch;
-    flex-direction: column;
-    gap: calc(8px * var(--density-scale));
-    padding: var(--sp-sm);
-  }
-
-  .settings-footer.is-clean {
     display: none;
-  }
-
-  .settings-footer .btn {
-    flex: 0 0 auto;
-    justify-content: center;
-    width: 100%;
-    min-height: 44px;
-    padding: 0 var(--sp-md);
-    box-shadow: var(--shadow-lg);
-  }
-
-  .settings-footer.is-clean .btn {
-    width: auto;
-    min-height: 44px;
-    padding: 0 calc(15px * var(--density-scale));
-    box-shadow: none;
-  }
-
-  .settings-save-label {
-    display: inline;
   }
 
   .settings-note {
     display: none;
     flex: 0 1 auto;
     text-align: left;
-  }
-  /* Why a save failed has to be readable on a phone too. */
-  .settings-footer.has-error {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .settings-footer.has-error .settings-note {
-    display: block;
   }
 
   .appearance-profile-head {
@@ -3015,4 +2982,15 @@
   outline: 2px solid var(--accent);
   outline-offset: 4px;
   border-radius: var(--r-sm);
+}
+
+/* The page's room for the navigation is a little generous for the save bar. */
+@media (max-width: 699px), (max-width: 950px) and (max-height: 500px) {
+  .settings-save-bar {
+    bottom: calc(-1 * var(--sp-lg));
+  }
+  /* While typing in the Android app the menu steps aside: use its room. */
+  :root[data-soft-keyboard="open"] .settings-save-bar {
+    bottom: calc(var(--sp-xs) + var(--safe-area-bottom) - var(--mobile-nav-reserve));
+  }
 }

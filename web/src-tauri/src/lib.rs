@@ -594,6 +594,42 @@ fn player_start_seconds(raw: Option<f64>) -> Option<u32> {
         .map(|seconds| seconds as u32)
 }
 
+/// Every player this app can offer. The name comes from the page and is started
+/// as a program, so no other one is accepted.
+#[cfg(desktop)]
+const KNOWN_PLAYERS: [&str; 9] = [
+    "IINA",
+    "VLC",
+    "mpv",
+    "QuickTime Player",
+    "Infuse",
+    "vlc",
+    "mpc-hc64",
+    "mpc-hc",
+    "PotPlayerMini64",
+];
+
+#[cfg(desktop)]
+fn known_player(preferred: Option<String>) -> Option<String> {
+    preferred.filter(|name| KNOWN_PLAYERS.contains(&name.as_str()))
+}
+
+#[cfg(desktop)]
+fn is_web_address(url: &str) -> bool {
+    tauri::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+}
+
+/// A web address, or a film on this computer. A player takes text that starts
+/// with a dash as an option, and some other kinds of address as a command.
+#[cfg(desktop)]
+fn check_player_address(url: &str) -> Result<(), String> {
+    let file = Path::new(url);
+    if is_web_address(url) || (file.is_absolute() && file.is_file()) {
+        return Ok(());
+    }
+    Err("This film can't be opened in another player.".into())
+}
+
 #[cfg(desktop)]
 /// Hand `url` to an external player. `preferred` (a value from
 /// `list_external_players`) is tried first; otherwise the default order is used.
@@ -633,6 +669,10 @@ fn open_in_external_player_blocking(
             if opened {
                 return Ok(format!("Opened in {app}"));
             }
+        }
+        // The system would start a file that is a program, so this is for the web.
+        if !is_web_address(&url) {
+            return Err("No external player found".into());
         }
         Command::new("open")
             .arg(&url)
@@ -683,6 +723,8 @@ async fn open_in_external_player(
     stream_authorization: Option<String>,
     start_seconds: Option<f64>,
 ) -> Result<String, String> {
+    check_player_address(&url)?;
+    let preferred = known_player(preferred);
     let lease = playback_auth::authenticated_playback_for_window(
         &window,
         &url,
@@ -762,6 +804,10 @@ fn reveal_in_file_manager_blocking(path: String) -> Result<(), String> {
 #[cfg(desktop)]
 #[tauri::command]
 async fn reveal_in_file_manager(path: String) -> Result<(), String> {
+    let file = Path::new(&path);
+    if !file.is_absolute() || !file.exists() {
+        return Err("The file is no longer in that folder.".into());
+    }
     tokio::task::spawn_blocking(move || reveal_in_file_manager_blocking(path))
         .await
         .map_err(|error| error.to_string())?
@@ -1063,8 +1109,9 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_install_format, detect_app_install_info, flatpak_player_in, macos_open_args,
-        nearest_app_bundle_ancestor, player_args, player_start_seconds,
+        check_player_address, classify_install_format, detect_app_install_info, flatpak_player_in,
+        known_player, macos_open_args, nearest_app_bundle_ancestor, player_args,
+        player_start_seconds, KNOWN_PLAYERS,
     };
     use std::path::Path;
 
@@ -1153,6 +1200,42 @@ mod tests {
         assert_eq!(flatpak_player_in(&roots, "mpc-hc"), None);
         assert_eq!(flatpak_player_in(&[user], "mpv"), None);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_page_can_only_start_a_player_this_app_offers() {
+        for name in KNOWN_PLAYERS {
+            assert_eq!(known_player(Some(name.into())), Some(name.into()));
+        }
+        for name in ["sh", "Terminal", "/tmp/film", "../mpv", "mpv ", ""] {
+            assert_eq!(known_player(Some(name.into())), None, "{name}");
+        }
+        assert_eq!(known_player(None), None);
+    }
+
+    #[test]
+    fn a_player_gets_a_web_address_or_a_film_on_this_computer() {
+        let film = std::env::temp_dir().join(format!("yawf-film-{}.mkv", std::process::id()));
+        std::fs::write(&film, "").unwrap();
+        for url in [
+            "https://example.test/film.mkv",
+            "http://127.0.0.1:1/api/external-stream/code",
+            film.to_str().unwrap(),
+        ] {
+            assert_eq!(check_player_address(url), Ok(()), "{url}");
+        }
+        std::fs::remove_file(&film).unwrap();
+        for url in [
+            "--script=/tmp/film.lua",
+            "-",
+            "",
+            "film.mkv",
+            "file:///tmp/film.command",
+            "javascript:alert(1)",
+            film.to_str().unwrap(),
+        ] {
+            assert!(check_player_address(url).is_err(), "{url}");
+        }
     }
 
     #[test]

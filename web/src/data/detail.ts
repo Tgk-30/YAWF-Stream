@@ -28,6 +28,8 @@ export interface DetailState {
   error: string | null;
   /** The server will not show this title on this profile (its age limit). */
   refused?: boolean;
+  /** Local Mode: TMDB does not accept the key saved in Settings. */
+  keyRefused?: boolean;
   /** "live" when TMDB produced it, "fixtures" for the no-key fallback. */
   source: "live" | "fixtures";
 }
@@ -294,7 +296,8 @@ export function useDetail(
           commitState((current) => ({
             ...current,
             data: { ...current.data, imdbId },
-            source: "live",
+            // The id alone is not the title's details when those failed.
+            source: current.error == null ? "live" : current.source,
           }));
         });
         if (!cancelled && data != null) {
@@ -310,17 +313,20 @@ export function useDetail(
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         if (!cancelled) {
-          commitState({
+          commitState((current) => ({
             data: {
               item: previewToItem(currentPreview),
               cast: [],
               related: [],
-              imdbId: currentPreview.id.startsWith("tt") ? currentPreview.id : null,
+              // It can have arrived before the details failed, and streams are
+              // searched with it.
+              imdbId: current.data.imdbId,
             },
             loading: false,
             error: message,
+            keyRefused: (err as { kind?: string } | null)?.kind === "unauthorized",
             source: "fixtures",
-          });
+          }));
         }
       }
     }

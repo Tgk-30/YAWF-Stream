@@ -156,7 +156,8 @@ vi.mock("../data/streams", async (importOriginal) => ({
     streamsAttempt = args[9];
     return mockStreams;
   },
-  filterStreamRows: (rows: unknown[]) => rows,
+  filterStreamRows: (rows: Array<{ cachedOn: unknown }>, settings: { streamCachedOnly?: boolean }) =>
+    settings.streamCachedOnly ? rows.filter((row) => row.cachedOn != null) : rows,
 }));
 
 vi.mock("../data/library", () => ({
@@ -342,6 +343,8 @@ vi.mock("../components/OmdbRatings", () => ({
   ),
 }));
 
+let mockPlaySource: { title: string; infoHash?: string } = { title: "Src" };
+
 vi.mock("../components/StreamPicker", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../components/StreamPicker")>();
   const ActualStreamPicker = actual.StreamPicker;
@@ -349,7 +352,7 @@ vi.mock("../components/StreamPicker", async (importOriginal) => {
   ...actual,
   StreamPicker: (props: any) => {
     if (streamPickerMode.real) return <ActualStreamPicker {...props} />;
-    const { onOpenSettings, onPlay, resolveStream, episodeContext, openError } = props;
+    const { onOpenSettings, onPlay, resolveStream, episodeContext, openError, openNote } = props;
     return (
     <div
       data-testid="streampicker"
@@ -357,13 +360,14 @@ vi.mock("../components/StreamPicker", async (importOriginal) => {
       data-episode={episodeContext?.episode ?? ""}
     >
       {openError}
+      {openNote}
       <button onClick={() => onOpenSettings("sources")}>open-settings</button>
       <button
         data-testid="play-stream"
         onClick={() =>
           onPlay(
             { streamURL: "https://cdn.example/x.mp4", fileName: "x.mp4", codec: "H.264" },
-            { title: "Src" },
+            mockPlaySource,
           )
         }
       >
@@ -626,6 +630,7 @@ vi.mock("../components/VideoPlayer", () => ({
   },
 }));
 
+import { setNetworkMode } from "../lib/networkPolicy";
 import { Detail } from "./Detail";
 
 // --- fixtures ---------------------------------------------------------------
@@ -753,6 +758,7 @@ function downloadRow(
 }
 
 beforeEach(() => {
+  mockPlaySource = { title: "Src" };
   mockDetailItem = preview("m1", { type: "movie", title: "Selected" });
   mockDetail = detailState();
   mockStreams = streamsState();
@@ -861,6 +867,56 @@ describe("Detail while the server is away", () => {
     expect(streamsAttempt).toBe(0);
     act(() => void window.dispatchEvent(new Event("yawf:server-returned")));
     expect(streamsAttempt).toBe(1);
+  });
+});
+
+describe("Detail without a server when TMDB is no help", () => {
+  const failedAs = (over: Partial<DetailState>) => {
+    serverModeOn = false;
+    mockDetailItem = preview("m9", { type: "movie", title: "Glass Mountain" });
+    mockDetail = { ...detailState({ imdbId: null }), source: "fixtures", ...over };
+    mockStreams = { ...streamsState(), missingImdbId: true };
+    render(<Detail />);
+  };
+
+  it("offers another try when TMDB could not be reached, not a new key", async () => {
+    failedAs({ error: "TMDB could not be reached. Check your internet connection." });
+    expect(
+      screen.getByText(/the full details could not be loaded: TMDB could not be reached\. Check your internet connection\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/free TMDB key/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(streamsAttempt).toBe(1);
+  });
+
+  it("says when TMDB does not accept the key", () => {
+    failedAs({ error: "Invalid TMDB API key", keyRefused: true });
+    expect(screen.getByText(/TMDB does not accept the saved key/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check the key in Settings" })).toBeInTheDocument();
+  });
+
+  it("asks for a key when there is none", () => {
+    failedAs({});
+    expect(screen.getByText(/add a free TMDB key/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a key in Settings" })).toBeInTheDocument();
+  });
+
+  it("survives a title that was never saved for Offline mode, and has a way back", async () => {
+    // The page returned before its last hook, which crashed the app.
+    serverModeOn = false;
+    setNetworkMode("offline");
+    try {
+      mockDetailItem = preview("m9", { type: "movie", title: "Glass Mountain" });
+      mockDetail = { ...detailState(), loading: true };
+      const { rerender } = render(<Detail />);
+      mockDetail = { ...detailState({ item: null }), error: "Not available offline (not cached yet)." };
+      rerender(<Detail />);
+      expect(screen.getByText("Glass Mountain isn't saved on this device")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Go back" }));
+      expect(closeDetail).toHaveBeenCalledTimes(1);
+    } finally {
+      setNetworkMode("standard");
+    }
   });
 });
 
@@ -1773,6 +1829,23 @@ describe("Detail base render", () => {
     expect(screen.queryByTestId("player")).not.toBeInTheDocument();
   });
 
+  it("reads Continue Watching when the player is gone, not when a timer says so", async () => {
+    render(<Detail />);
+    await userEvent.click(screen.getByTestId("play-stream"));
+    expect(await screen.findByTestId("player")).toBeInTheDocument();
+    let playerWasGone = false;
+    refreshContinueWatching.mockImplementationOnce(async () => {
+      playerWasGone = screen.queryByTestId("player") == null;
+    });
+
+    // The player hands in its last place and tracks while it unmounts. A slow
+    // phone can run a timer before that.
+    fireEvent.click(screen.getByText("close-player"));
+
+    expect(refreshContinueWatching).toHaveBeenCalledTimes(1);
+    expect(playerWasGone).toBe(true);
+  });
+
   it("omits the hero when the detail item is null (no metadata yet)", () => {
     mockDetail = detailState({ item: null });
     render(<Detail />);
@@ -2591,7 +2664,11 @@ describe("Detail play", () => {
   });
 
   describe("opening the next episode by itself", () => {
-    async function playNext(resolveStream: ReturnType<typeof vi.fn>, title = "Queue.show.S01E02.1080p.mkv") {
+    async function playNext(
+      resolveStream: ReturnType<typeof vi.fn>,
+      title = "Queue.show.S01E02.1080p.mkv",
+      cache: Partial<StreamsState["rows"][number]> = { cachedOn: "real_debrid" },
+    ) {
       mockServices.debrid = { hasServices: true, resolveStream };
       const getSeasons = vi.fn(async () => [{ seasonNumber: 1, episodeCount: 3 }]);
       const getEpisodes = vi.fn(async () => [
@@ -2601,8 +2678,10 @@ describe("Detail play", () => {
       await playSeriesEpisode({ season: 1, episode: 1 }, getSeasons, getEpisodes);
       mockStreams = {
         ...streamsState(),
-        rows: [{ ...downloadRow(title, 1_000), cachedOn: "real_debrid" }],
+        rows: [{ ...downloadRow(title, 1_000), ...cache }],
       } as StreamsState;
+      // The default: with an unknown state it must not hide every release.
+      mockSettings = { ...mockSettings, streamCachedOnly: true };
       await userEvent.click(screen.getByRole("button", { name: "play-next" }));
     }
     const nextStream = {
@@ -2651,6 +2730,25 @@ describe("Detail play", () => {
       expect(await screen.findByText(/S1 E2 did not start by itself\./)).toBeInTheDocument();
       expect(openDetailSources).toHaveBeenCalled();
       expect(screen.queryByRole("dialog", { name: "Opening S1 E2" })).not.toBeInTheDocument();
+    });
+
+    // Real-Debrid no longer tells which releases are ready.
+    it("goes on in the season pack that was playing when the provider doesn't say what is ready", async () => {
+      const pack = "Queue.show.S01.COMPLETE.1080p.mkv";
+      mockPlaySource = { title: pack, infoHash: pack };
+      const resolveStream = vi.fn(async () => nextStream);
+      await playNext(resolveStream, pack, { cacheStatus: "unavailable" });
+      await waitFor(() => expect(resolveStream).toHaveBeenCalledTimes(1));
+      expect(await screen.findByTestId("player")).toHaveAttribute("data-url", nextStream.streamURL);
+    });
+
+    it("says why it did not start when that release is not in the pack", async () => {
+      mockPlaySource = { title: "Queue.show.S01E01.1080p.mkv", infoHash: "FIRST" };
+      const resolveStream = vi.fn(async () => nextStream);
+      await playNext(resolveStream, undefined, { cacheStatus: "unavailable" });
+      expect(await screen.findByText(/S1 E2 did not start by itself: your provider doesn't say/)).toBeInTheDocument();
+      expect(openDetailSources).toHaveBeenCalled();
+      expect(resolveStream).not.toHaveBeenCalled();
     });
 
     it("refuses another episode's file from a season pack", async () => {

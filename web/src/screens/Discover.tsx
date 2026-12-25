@@ -18,6 +18,7 @@ import { EmptyState } from "../components/EmptyState";
 import { useAttentionParked } from "../lib/attention";
 import { useIsKidProfile } from "../lib/ServerSessionContext";
 import { isServerMode } from "../lib/serverMode";
+import { isDesktopTauri } from "../lib/tauri";
 import { useRetryWhenServerReturns } from "../lib/useRetryWhenServerReturns";
 import "./Discover.css";
 
@@ -134,7 +135,7 @@ export function Discover({ onSelect }: DiscoverProps) {
             <strong>Sample catalog</strong>
             <p>
               {error
-                ? `The live catalog could not be loaded: ${error} Showing bundled sample titles instead.`
+                ? `The live catalog could not be loaded: ${error.replace(/[.\s]*$/, "")}. Showing bundled sample titles instead.`
                 : "No catalog key is configured. These are bundled sample titles, not live trending results."}
             </p>
           </div>
@@ -158,11 +159,19 @@ export function Discover({ onSelect }: DiscoverProps) {
         <section className="discover-catalog-notice glass-rest" role="status">
           <div>
             <strong>Offline catalog</strong>
-            <p>{error ?? "Live discovery is unavailable while Offline mode is active."}</p>
+            <p>{error}</p>
           </div>
-          <button type="button" className="btn" onClick={() => navigate("downloads")}>
-            Open Downloads
-          </button>
+          <div className="discover-catalog-actions">
+            {/* Only the desktop app keeps films. */}
+            {isDesktopTauri() && (
+              <button type="button" className="btn" onClick={() => navigate("downloads")}>
+                Open Downloads
+              </button>
+            )}
+            <button type="button" className="btn" onClick={() => openSettingsSection("privacy")}>
+              Privacy settings
+            </button>
+          </div>
         </section>
       )}
       {resumable.length > 0 && (

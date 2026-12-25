@@ -400,6 +400,12 @@
   outline: none;
   box-shadow: var(--focus-ring);
 }
+@media (pointer: coarse), (max-width: 520px) {
+  .episode-stepper-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
 .episode-stepper-value {
   min-width: 26px;
   text-align: center;

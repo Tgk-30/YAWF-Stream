@@ -8628,7 +8628,10 @@ function WebviewPlayer({
           }
           break;
         case "f":
-        case "F": {
+        case "F":
+        case "F11": {
+          // A browser switches its own window with this key.
+          if (e.key === "F11" && !underTauri) break;
           e.preventDefault();
           if (e.repeat) break;
           const container = playerFullscreenContainer(video);

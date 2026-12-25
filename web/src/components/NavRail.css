@@ -597,7 +597,7 @@
     height: 20px;
   }
 
-  .nav-rail-more-action span {
+  .nav-rail-more-action > span:last-child {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

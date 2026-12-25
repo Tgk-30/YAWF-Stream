@@ -11,6 +11,7 @@ import {
   useSetServerSession,
 } from "../lib/ServerSessionContext";
 import { Settings } from "./Settings";
+import { keepUnsavedSettings } from "./settings/unsavedSettings";
 
 let mockServerMode = true;
 let mockSettings: AppSettings = defaultSettings();
@@ -204,6 +205,7 @@ async function openServerSettings() {
 }
 
 beforeEach(() => {
+  keepUnsavedSettings(null);
   vi.clearAllMocks();
   mockServerMode = true;
   mockSettings = defaultSettings();

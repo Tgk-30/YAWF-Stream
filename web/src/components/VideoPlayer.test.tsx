@@ -11213,6 +11213,9 @@ describe("WebviewPlayer", () => {
       await waitFor(() => expect(video.src).toBe("https://x/test.mp4"));
       video.currentTime = 42;
       const open = screen.getByRole("button", { name: "Enter fullscreen" });
+      // In a browser F11 belongs to the browser.
+      expect(fireEvent.keyDown(window, { key: "F11" })).toBe(true);
+      expect(fullscreen.request).not.toHaveBeenCalled();
       fireEvent.click(open);
       fireEvent.keyDown(window, { key: "f" });
       fireEvent.click(open);

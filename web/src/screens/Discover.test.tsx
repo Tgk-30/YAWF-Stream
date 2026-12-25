@@ -30,6 +30,11 @@ let mockDiscover: {
 const openBrowse = vi.fn();
 const openDetail = vi.fn();
 const navigate = vi.fn();
+let desktopApp = false;
+vi.mock("../lib/tauri", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/tauri")>()),
+  isDesktopTauri: () => desktopApp,
+}));
 const openSettingsSection = vi.fn();
 let mockContinueWatching: WatchHistoryRecord[] = [];
 let mockServices: {
@@ -257,7 +262,7 @@ describe("Discover loaded", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("Sample catalog");
     expect(screen.getByRole("status")).toHaveTextContent(
-      "TMDB rejected the configured key.",
+      "TMDB rejected the configured key. Showing bundled sample titles instead.",
     );
     expect(screen.getByTestId("hero")).toBeInTheDocument();
     expect(screen.queryByText("Nothing to discover yet")).toBeNull();
@@ -320,18 +325,29 @@ describe("Discover loaded", () => {
     expect(screen.queryByText("Nothing to discover yet")).toBeNull();
   });
 
-  it("shows the honest Offline state with a Downloads recovery action", async () => {
+  it("says Offline mode is on, and offers Downloads only where films can be kept", async () => {
     mockDiscover = {
       data: fullData(),
       loading: false,
       source: "offline",
-      error: "Offline mode is active.",
+      error: "Offline mode is on.",
     };
-    render(<Discover />);
+    const { unmount } = render(<Discover />);
 
     expect(screen.getByRole("status")).toHaveTextContent("Offline catalog");
-    await userEvent.click(screen.getByRole("button", { name: "Open Downloads" }));
-    expect(navigate).toHaveBeenCalledWith("downloads");
+    expect(screen.queryByRole("button", { name: "Open Downloads" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Privacy settings" }));
+    expect(openSettingsSection).toHaveBeenCalledWith("privacy");
+    unmount();
+
+    desktopApp = true;
+    try {
+      render(<Discover />);
+      await userEvent.click(screen.getByRole("button", { name: "Open Downloads" }));
+      expect(navigate).toHaveBeenCalledWith("downloads");
+    } finally {
+      desktopApp = false;
+    }
   });
 
   it("renders hero and all rails when data is present", () => {

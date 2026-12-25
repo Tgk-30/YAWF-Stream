@@ -415,17 +415,16 @@ export function Calendar() {
         <EmptyState
           icon="calendar"
           title="Couldn't load the release calendar"
-          subtitle="The release dates could not be loaded. Check your connection and try again."
-          note={state.error}
+          subtitle={state.error}
           actions={(
-            <div className="cal-error-actions">
+            <>
               <button type="button" className="btn btn-prominent" onClick={retryCalendar}>
                 Try again
               </button>
               <button type="button" className="btn" onClick={openApiSettings}>
                 API settings
               </button>
-            </div>
+            </>
           )}
         />
       ) : state.entries.length === 0 && !state.hasSeries ? (

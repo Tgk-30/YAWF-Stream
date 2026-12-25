@@ -433,6 +433,16 @@ function DownloadSection({
   playLocalFile: (path: string, title: string) => void;
 }) {
   const [ask, question] = useConfirm();
+  /** What went wrong with "Reveal in folder", by download. */
+  const [revealError, setRevealError] = useState<Record<string, string | null>>({});
+  const reveal = async (record: DownloadRecord) => {
+    const failure = await revealInFileManager(record.destPath!).then(
+      () => null,
+      (error: unknown) =>
+        `Could not show the file. ${error instanceof Error ? error.message : String(error)}`,
+    );
+    setRevealError((shown) => ({ ...shown, [record.jobId]: failure }));
+  };
   return (
     <section className={`downloads-section${nested ? " is-nested" : ""}`}>
       {nested ? <h4 className="downloads-season-heading">{heading}</h4> : <h2 className="downloads-section-heading">{heading}</h2>}
@@ -480,6 +490,9 @@ function DownloadSection({
               <span className="downloads-title" title={record.title}>
                 <strong>{record.title}</strong>
                 {record.error != null && <small className="dl-error">{record.error}</small>}
+                {revealError[record.jobId] != null && (
+                  <small className="dl-error" role="alert">{revealError[record.jobId]}</small>
+                )}
               </span>
               <span className="downloads-mode">
                 {record.mode === "optimized"
@@ -512,7 +525,7 @@ function DownloadSection({
                   <button
                     type="button"
                     className="dl-icon-btn"
-                    onClick={() => void revealInFileManager(record.destPath!)}
+                    onClick={() => void reveal(record)}
                     aria-label={`Reveal ${record.title} in folder`}
                     title="Reveal in folder"
                   >

@@ -799,15 +799,16 @@ export class TMDBService implements MetadataProvider {
     }
     url.searchParams.append("api_key", this.apiKey);
 
-    const response = await this.fetchImpl(url.toString());
+    const response = await this.fetchImpl(url.toString()).catch((error: unknown) => {
+      throw error instanceof TypeError ? TMDBError.unreachable() : error;
+    });
     const status = response.status;
 
     if (!(status >= 200 && status <= 299)) {
       if (status === 401) throw TMDBError.unauthorized();
       if (status === 404) throw TMDBError.notFound(path);
       if (status === 429) throw TMDBError.rateLimited();
-      const body = await response.text().catch(() => "");
-      throw TMDBError.httpError(status, body);
+      throw TMDBError.httpError(status);
     }
 
     const text = await response.text();

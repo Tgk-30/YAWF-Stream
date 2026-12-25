@@ -203,9 +203,11 @@ function BrowseInner({
         </header>
 
         {state.error != null && (
-          <div className="browse-fixture-note t-secondary" role="status">
-            This list could not be loaded: {state.error}
-            {state.items.length > 0 && " Showing sample titles instead."}{" "}
+          <div className="browse-fixture-note is-failed t-secondary" role="status">
+            <p>
+              This list could not be loaded: {state.error}
+              {state.items.length > 0 && " Showing sample titles instead."}
+            </p>
             <button type="button" className="btn btn-sm" onClick={state.retry}>
               Try again
             </button>
