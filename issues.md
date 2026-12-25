@@ -3535,3 +3535,76 @@ Design observations rather than defects; each works as built.
   the settings search had a second, square frame.
 - **Fix:** both are gone.
 - **Verified:** by hand.
+
+## 287. A dead video decoder left the picture frozen for half a minute (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`, `web/src/lib/playbackStall.ts`.
+- **How it was found:** on the Android 11 test phone, whose video decoder sometimes
+  gives up right after a jump. Play ran for a quarter of a second and stopped. A second
+  press looked like playing, with a still picture and no message, until the player
+  helped itself after 30 seconds.
+- **Why:** the player waited for hls.js to report the fault. hls.js notices only when it
+  next loads something, and enough film was already loaded.
+- **Fix:** half a second after the fault the player fetches a fresh stream, at the same
+  place, and plays on without a second press.
+- **Verified:** six new tests. On the phone the film went on after about two seconds.
+
+## 288. The buttons of the broken player lay over "Retry playback" (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`, `web/src/components/VideoPlayer.css`.
+- **What happened:** on phones and tablets Back, Play and Forward covered "Retry
+  playback" and "Try next source". The space bar still reached the broken player.
+- **Fix:** the message covers the whole player, and nothing under it can be used.
+- **Verified:** a new test, and on the phone. Retry went on from the same place.
+
+## 289. The time bar jumped to 0:00 while a stream was replaced (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **Fix:** it stays at the film's place until the new stream runs.
+- **Verified:** a new test, and on the phone.
+
+## 290. Back had to be pressed several times after a film (fixed)
+
+- **Where:** `web/src/store/AppStore.tsx`.
+- **What happened:** every fresh stream, and every next episode, added one more step
+  for Back. After five episodes, four presses of Back seemed to do nothing.
+- **Fix:** they share the one step of the player.
+- **Verified:** two new tests, and on the phone: Close, then Back once.
+
+## 291. On the Mac, Replay often stood still at 0:00 (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`.
+- **What happened:** after the end of a film, Replay went to the start and stayed
+  paused in two of three tries.
+- **Why:** the Mac's player pauses at the end of a film. "Play" could arrive before the
+  jump to the start, and was then undone.
+- **Fix:** the player says "play" once more when the jump has arrived.
+- **Verified:** two new tests, and in the Mac app: four of four.
+
+## 292. On the TV, the tick on the keyboard did not connect (fixed)
+
+- **Where:** `android-tv/app/src/main/java/com/yawf/stream/tv/MainActivity.java`.
+- **What happened:** after typing the server's address, the keyboard's tick only moved
+  to Connect, and the keyboard stayed over the loading page.
+- **Fix:** the tick connects, and the keyboard closes.
+- **Verified:** a new test, and on the TV emulator with the remote.
+
+## 293. On the TV, a title opened with the remote nowhere (fixed)
+
+- **Where:** `web/src/lib/tvSpatialNavigation.ts`.
+- **What happened:** no button was marked. The first press went to the page's Back
+  button, so OK closed the title again. After signing in, the remote started on
+  whatever lay where the password field had been.
+- **Fix:** a title starts on Play or Resume, also when it loads slowly. After signing in
+  the remote starts on the menu.
+- **Verified:** five new tests, and on the TV emulator.
+
+## 294. On the TV, the next episode was never offered (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`, `MainActivity.java`.
+- **What happened:** an episode stopped on its last picture. "Autoplay next episode" is
+  among the TV's settings, but did nothing there.
+- **Fix:** the "Up next" card appears, with the countdown if autoplay is on. The remote
+  starts on "Play now"; Back closes the card. A paired phone now shows a finished film
+  as paused.
+- **Verified:** six new tests, and on the TV emulator with two episodes.

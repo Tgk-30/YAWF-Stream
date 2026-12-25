@@ -53,6 +53,22 @@ public final class MainActivityKeyboardContractTest {
             opener.indexOf("acceptsWebViewCallback(view, sessionId)") < select);
     }
 
+    @Test
+    public void theKeyboardTickConnectsAndTheKeyboardCloses() throws Exception {
+        String source = mainActivitySource();
+        int address = source.indexOf("EditText address = new EditText(this);");
+        assertTrue("missing the address field", address >= 0);
+        String setup = source.substring(address, source.indexOf("root.addView(panel, panelParams);", address));
+        assertTrue(setup.contains("setImeOptions(EditorInfo.IME_ACTION_GO)"));
+        assertTrue(setup.contains("address.setOnEditorActionListener("));
+        assertTrue(setup.contains("connect.performClick()"));
+        assertTrue("Enter arrives twice and must connect once",
+            setup.contains("event == null || event.getAction() == KeyEvent.ACTION_DOWN"));
+        int hide = setup.indexOf("hideSoftInputFromWindow(");
+        assertTrue("missing hideSoftInputFromWindow", hide >= 0);
+        assertTrue("close the keyboard before the page opens", hide < setup.indexOf("requestWebApp();"));
+    }
+
     private static String mainActivitySource() throws IOException {
         for (Path path : new Path[] {
             Path.of("src/main/java/com/yawf/stream/tv/MainActivity.java"),

@@ -253,6 +253,10 @@
   inset: 0;
   background: #000;
 }
+/* The error panel covers this player with all its controls. */
+.webview-player.is-covered {
+  z-index: 0;
+}
 .player-volume-control {
   display: inline-flex;
   align-items: center;

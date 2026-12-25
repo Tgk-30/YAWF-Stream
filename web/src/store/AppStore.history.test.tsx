@@ -405,6 +405,20 @@ describe("AppStore browser history", () => {
     expect(screen.getByTestId("detail-sources")).toHaveTextContent("closed");
   });
 
+  it.each([false, true])("needs one Back after a fresh stream or the next episode (from sources: %s)", async (fromSources) => {
+    render(<AppStoreProvider><HistoryHarness /></AppStoreProvider>);
+    fireEvent.click(screen.getByText("detail"));
+    if (fromSources) fireEvent.click(screen.getByText("sources"));
+    for (let stream = 0; stream < 3; stream += 1) fireEvent.click(screen.getByText("player"));
+    expect(screen.getByTestId("detail-player")).toHaveTextContent("open");
+    await browserBack();
+    expect(screen.getByTestId("detail-player")).toHaveTextContent("closed");
+    expect(screen.getByTestId("detail-sources")).toHaveTextContent(fromSources ? "open" : "closed");
+    if (fromSources) await browserBack();
+    await browserBack();
+    expect(screen.getByTestId("detail")).toHaveTextContent("none");
+  });
+
   describe("with a sheet open", () => {
     const renderWithSheet = () => render(
       <AppStoreProvider><HistoryHarness /><Sheet /></AppStoreProvider>,

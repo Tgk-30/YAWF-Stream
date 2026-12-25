@@ -290,6 +290,9 @@ function scrollInstead(current: HTMLElement, scope: HTMLElement | Document, dire
   window.scrollBy(vertical ? { top: sign * step, behavior: "smooth" } : { left: sign * step, behavior: "smooth" });
 }
 
+/** The main button of a title page: Play, Resume or Set up streaming. */
+const TITLE_PLAY = ".detail-play:not([disabled])";
+
 const inNavRail = (element: Element) => element.closest(".nav-rail") != null;
 
 /** Up and Down stay among controls in the same layer as the focused one
@@ -322,6 +325,21 @@ export function installTVSpatialNavigation(): () => void {
   // nav, and sometimes to nothing. Either way, start on the current nav item
   // until the remote has been used.
   let pressed = false;
+  let startTimer: ReturnType<typeof setTimeout> | undefined;
+  // A title page takes focus as a whole when it opens, which shows no ring
+  // anywhere, and the first press then landed on its Back button. Start on
+  // Play instead, unless the remote moved first. This watches for ten
+  // seconds, because loading a title brings Play later, or replaces it.
+  const startOnPlay = (page: HTMLElement, attempt = 0) => {
+    clearTimeout(startTimer);
+    startTimer = setTimeout(() => {
+      const active = document.activeElement;
+      const play = page.querySelector<HTMLElement>(TITLE_PLAY);
+      if (!page.isConnected || page.scrollTop > 0 || (active !== page && active !== document.body && active !== play)) return;
+      if (play != null && active !== play && navigationScope() === page && visible(play)) focusAgain(play);
+      if (attempt < 200) startOnPlay(page, attempt + 1);
+    }, 50);
+  };
   const currentNavItem = () => document.querySelector<HTMLElement>('nav [aria-current="page"]');
   // The last control focused outside any dialog. When a dialog closes, the
   // dialog itself returns focus to whatever opened it, but a title page that
@@ -342,6 +360,7 @@ export function installTVSpatialNavigation(): () => void {
       currentNavItem()?.focus({ preventScroll: true });
       return;
     }
+    if (target.matches(".detail")) startOnPlay(target);
     if (target.closest('[aria-modal="true"]') == null) {
       lastOutside = target;
       lastOutsideBox = target.getBoundingClientRect();
@@ -372,6 +391,13 @@ export function installTVSpatialNavigation(): () => void {
         const target = lastOutside;
         if (target != null && target.isConnected && target.closest("[inert]") == null && visible(target)) {
           focusAgain(target);
+          return;
+        }
+        // Signing in replaces the whole page. What now lies where the password
+        // field was is a matter of chance, so start on the menu.
+        const start = currentNavItem();
+        if (target != null && !target.isConnected && target.closest("form") != null && start != null && visible(start)) {
+          focusAgain(start);
           return;
         }
         if (target != null && !target.isConnected && lastOutsideBox != null) {
@@ -499,6 +525,7 @@ export function installTVSpatialNavigation(): () => void {
     document.removeEventListener("focusin", onFocusIn);
     document.removeEventListener("focusout", onFocusOut);
     clearTimeout(restoreTimer);
+    clearTimeout(startTimer);
     if (window.__yawfTVBack === handleTVBack) delete window.__yawfTVBack;
     if (window.__yawfTVEdit === handleTVEdit) delete window.__yawfTVEdit;
   };

@@ -653,6 +653,27 @@ describe("TV spatial navigation", () => {
     expect(document.activeElement).toBe(nextRemove);
   });
 
+  it("starts on the menu after signing in, not on what lies where the form was", async () => {
+    const form = document.createElement("form");
+    document.body.append(form);
+    const signIn = button("Sign in", 420, 300, form);
+    signIn.focus();
+    const { skip } = openDialog();
+    skip.focus();
+    form.remove();
+    const nav = document.createElement("nav");
+    document.body.append(nav);
+    const discover = button("Discover", 20, 60, nav);
+    discover.setAttribute("aria-current", "page");
+    button("Search field", 420, 300);
+    window.addEventListener("keydown", () => skip.closest('[aria-modal="true"]')?.remove(), { once: true });
+
+    press("Enter");
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(document.activeElement).toBe(discover);
+  });
+
   it("still restores focus when the control goes away a moment after Select", async () => {
     // The Watchlist removes the title after saving the change, so the
     // focused button is still there when Select is pressed.
@@ -690,5 +711,71 @@ describe("TV spatial navigation", () => {
     await new Promise((resolve) => setTimeout(resolve, 120));
 
     expect(document.activeElement).toBe(other);
+  });
+
+  /** A title page: it takes focus itself, and Play arrives with its data. */
+  function openTitlePage() {
+    const page = document.createElement("div");
+    page.className = "detail";
+    page.tabIndex = -1;
+    page.setAttribute("role", "dialog");
+    page.setAttribute("aria-modal", "true");
+    document.body.append(place(page, 0, 0, 960, 540));
+    const back = button("Back", 20, 20, page);
+    const loaded = () => {
+      const play = button("Play", 80, 300, page);
+      play.className = "btn detail-play";
+      return play;
+    };
+    return { page, back, loaded };
+  }
+
+  it("starts on Play when a title page opens, also when the title loads later", async () => {
+    const { page, loaded } = openTitlePage();
+    page.focus();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(document.activeElement).toBe(page);
+
+    const play = loaded();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(document.activeElement).toBe(play);
+  });
+
+  it("goes back to Play when loading the title replaces the button", async () => {
+    const { page, loaded } = openTitlePage();
+    const first = loaded();
+    page.focus();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(document.activeElement).toBe(first);
+
+    first.remove();
+    expect(document.activeElement).toBe(document.body);
+    const second = loaded();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(document.activeElement).toBe(second);
+  });
+
+  it("leaves the remote where it was moved before Play had loaded", async () => {
+    const { page, back, loaded } = openTitlePage();
+    page.focus();
+    press("ArrowDown");
+    expect(document.activeElement).toBe(back);
+
+    loaded();
+    await new Promise((resolve) => setTimeout(resolve, 160));
+
+    expect(document.activeElement).toBe(back);
+  });
+
+  it("does not scroll a title page back up to Play", async () => {
+    const { page, loaded } = openTitlePage();
+    loaded();
+    page.scrollTop = 600;
+    page.focus();
+    await new Promise((resolve) => setTimeout(resolve, 160));
+
+    expect(document.activeElement).toBe(page);
   });
 });

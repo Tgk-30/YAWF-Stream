@@ -1056,6 +1056,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const returnToSources = detailSourcesOpen;
     setDetailSourcesOpen(false);
     setDetailPlayerOpen(true);
+    // A fresh stream or the next episode takes the player's own Back step.
+    // One more for each would leave as many presses of Back that do nothing.
+    const current = browserHistoryAvailable()
+      ? readNavigationHistoryEntry(window.history.state)
+      : null;
+    if ((current?.layer === "detail-player" || current?.layer === "detail-player-sources") &&
+      current.detailVisitId === detailVisitId && !closingOwnLayer.current) return;
     pushNavigationHistory({
       route,
       browseContext,

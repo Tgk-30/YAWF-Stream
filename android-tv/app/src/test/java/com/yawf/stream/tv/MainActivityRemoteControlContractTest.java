@@ -45,7 +45,11 @@ public final class MainActivityRemoteControlContractTest {
         int progress = source.indexOf("private JSONObject playbackProgress()");
         assertTrue("missing playbackProgress", progress >= 0);
         String body = source.substring(progress, source.indexOf("\n    }\n", progress));
-        assertTrue(body.contains("detail.put(\"playing\", current != null && current.getPlayWhenReady())"));
+        assertTrue(body.contains("detail.put(\"playing\", current != null && current.getPlayWhenReady()"));
+        assertTrue("a film that has ended is not playing",
+            body.contains("&& current.getPlaybackState() != Player.STATE_ENDED)"));
+        assertTrue("the page hears of the end at once",
+            source.contains("if (state == Player.STATE_ENDED) reportProgress();"));
         assertTrue(body.contains("detail.put(\"volume\", (double) playerVolume)"));
         assertTrue(body.contains("detail.put(\"muted\", playerMuted)"));
 
