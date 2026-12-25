@@ -375,7 +375,7 @@ export function Calendar() {
         <div>
           <h1 className="lib-h1">Release calendar</h1>
           <p className="lib-sub t-secondary">
-            Followed episodes and TMDB movie releases on the dates they are scheduled.
+            Episodes of the series you saved, and TMDB movie releases, on the dates they are scheduled.
           </p>
         </div>
         <div className="cal-legend" aria-label="Calendar legend">
@@ -404,7 +404,7 @@ export function Calendar() {
           icon="calendar"
           title="Add a TMDB key to see release dates"
           subtitle="The calendar uses TMDB for episode air dates and movie release dates."
-          note="Add a key in Settings, then follow a TV show to track its episodes."
+          note="Add a key in Settings, then save a TV series to your Watchlist or Library to track its episodes."
           actions={(
             <button type="button" className="btn btn-prominent" onClick={openApiSettings}>
               API settings
@@ -431,8 +431,8 @@ export function Calendar() {
       ) : state.entries.length === 0 && !state.hasSeries ? (
         <EmptyState
           icon="calendar"
-          title="No followed shows yet"
-          subtitle="Follow a TV series from its detail page to add its episode schedule here."
+          title="No series saved yet"
+          subtitle="Save a TV series to your Watchlist or Library to see its episodes here."
           actions={(
             <button type="button" className="btn" onClick={() => navigate("discover")}>
               Browse shows
@@ -443,7 +443,7 @@ export function Calendar() {
         <EmptyState
           icon="calendar"
           title="Nothing scheduled right now"
-          subtitle="None of your followed shows have recent or upcoming episodes in TMDB's current release window."
+          subtitle="None of your saved series have recent or upcoming episodes in TMDB's current release window."
         />
       ) : (
         <>
@@ -487,6 +487,13 @@ export function Calendar() {
             <span><strong>{monthEntries.filter((entry) => entry.kind === "episode").length}</strong> episodes</span>
             <span><strong>{monthEntries.filter((entry) => entry.kind === "movie").length}</strong> movies</span>
           </div>
+          {/* Movies alone keep the grid from ever being empty, so say here why
+              no episode shows up in it. */}
+          {!state.hasSeries && filter !== "movie" && (
+            <p className="cal-series-hint">
+              Save a TV series to your Watchlist or Library to see its episodes here.
+            </p>
+          )}
 
           {view === "month" ? (
             <div className="cal-month-layout">

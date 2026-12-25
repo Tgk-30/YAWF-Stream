@@ -104,6 +104,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.cal-series-hint {
+  margin: var(--sp-xs) 0 0;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+
 .cal-month-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.75fr) minmax(280px, 0.75fr);

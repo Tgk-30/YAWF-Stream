@@ -119,13 +119,13 @@ describe("Calendar states", () => {
     expect(container.querySelectorAll(".cal-day--skel")).toHaveLength(42);
   });
 
-  it("renders the error, no-key, no-followed-show, and no-schedule states", () => {
+  it("renders the error, no-key, no-saved-series, and no-schedule states", () => {
     const { rerender } = render(<Calendar />);
     expect(screen.getByText("Nothing scheduled right now")).toBeInTheDocument();
 
     calendarState = baseState({ hasSeries: false });
     rerender(<Calendar />);
-    expect(screen.getByText("No followed shows yet")).toBeInTheDocument();
+    expect(screen.getByText("No series saved yet")).toBeInTheDocument();
 
     calendarState = baseState({ hasTMDB: false });
     rerender(<Calendar />);
@@ -135,6 +135,21 @@ describe("Calendar states", () => {
     rerender(<Calendar />);
     expect(screen.getByText("Couldn't load the release calendar")).toBeInTheDocument();
     expect(screen.getByText("TMDB down")).toBeInTheDocument();
+  });
+
+  it("says how to get episodes when only movies fill the calendar", async () => {
+    const movie = { ...entry(preview("film", "Glass Mountain"), localDate()), kind: "movie" as const };
+    const hint = "Save a TV series to your Watchlist or Library to see its episodes here.";
+    calendarState = baseState({ entries: [movie], hasSeries: false });
+    const { rerender } = render(<Calendar />);
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Movies" }));
+    expect(screen.queryByText(hint)).toBeNull();
+
+    calendarState = baseState({ entries: [movie] });
+    rerender(<Calendar />);
+    await userEvent.click(screen.getByRole("radio", { name: "Episodes" }));
+    expect(screen.queryByText(hint)).toBeNull();
   });
 
   it("opens the API key section from the missing TMDB key state", async () => {

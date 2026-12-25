@@ -4561,3 +4561,15 @@ Design observations rather than defects; each works as built.
   version of a film has one sound track there.
 - **Verified:** four tests, and on the TV emulator with the remote: before, no subtitles;
   after, the lines appear by themselves and the menu has "English" ticked.
+
+## 382. The calendar did not say how to get episodes into it (fixed)
+
+- **Where:** `web/src/screens/Calendar.tsx`, `Calendar.css`.
+- **What happened:** the calendar lists episodes only of series saved to the Watchlist or
+  Library. Without one, but with film releases, it showed "0 episodes" and an empty month,
+  even with a series half watched, and gave no reason. Its texts spoke of "followed"
+  shows, and no button in the app is called "Follow".
+- **Fix:** while no series is saved, a line above the month says "Save a TV series to your
+  Watchlist or Library to see its episodes here." The other texts use the same words.
+- **Verified:** a test, and in the browser with a new household: the line is there, and is
+  gone once a series is saved and its episodes appear.
