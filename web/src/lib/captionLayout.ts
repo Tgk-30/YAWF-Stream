@@ -20,7 +20,8 @@ export interface CaptionLayoutInput {
   text: string;
   /**
    * Chromium has no `lineAlign`. It puts the point `line` percent down the cue
-   * box at `line` percent of the video, so the box hangs below its anchor.
+   * box at `line` percent of the video, so the box hangs below its anchor. It
+   * does the same sideways, so a narrow box ends up left of its position.
    */
   ignoresLineAlign?: boolean;
 }
@@ -46,6 +47,19 @@ function intersection(a: CaptionRect, b: CaptionRect): CaptionRect {
     width: Math.min(a.left + a.width, b.left + b.width) - left,
     height: Math.min(a.top + a.height, b.top + b.height) - top,
   };
+}
+
+/** The position and size that make Chromium draw the box around `center`. */
+function chromiumBox(center: number, size: number, wholeVideoVisible: boolean) {
+  // Nothing moves sideways at full width, and the text itself is centred.
+  if (wholeVideoVisible && Math.abs(center - 50) < 0.5) return { position: 50, size: 100 };
+  // Its left edge `x` is drawn at `x * (1 - size)`. Wide boxes cannot make up
+  // for that, so take the widest one that can.
+  for (let width = Math.min(size, 50); width >= 20; width -= 5) {
+    const x = (center - width / 2) / (1 - width / 100);
+    if (x >= 0 && x <= 100 - width) return { position: x + width / 2, size: width };
+  }
+  return { position: center, size };
 }
 
 /**
@@ -84,8 +98,14 @@ export function captionLayout(input: CaptionLayoutInput): CaptionLayout | null {
     bottom = Math.min(bottom, controls.top - gap);
   }
   const top = visible.top + gap;
-  const width = visible.width - 2 * gap;
-  if (bottom <= top || width <= 0) return null;
+  const room = visible.width - 2 * gap;
+  if (bottom <= top || room <= 0) return null;
+  const center = clamp((visible.left + visible.width / 2 - video.left) / video.width * 100, 0, 100);
+  const roomSize = clamp(room / video.width * 100, 0, 100);
+  const across = input.ignoresLineAlign
+    ? chromiumBox(center, roomSize, video.width <= viewport.width + 1)
+    : { position: center, size: roomSize };
+  const width = across.size / 100 * video.width;
   const zoom = Number.isFinite(input.zoom) && input.zoom > 0 ? input.zoom : 1;
   const fontScale = Number.isFinite(input.fontScale) && input.fontScale > 0 ? input.fontScale : 1;
   const baseFont = clamp(visible.height * 0.055, 16, 32);
@@ -127,8 +147,7 @@ export function captionLayout(input: CaptionLayoutInput): CaptionLayout | null {
   return {
     line: clamp(offset / span * 100, 0, 100),
     lineAlign: end ? "end" : "start",
-    position: clamp((visible.left + visible.width / 2 - video.left) / video.width * 100, 0, 100),
-    size: clamp(width / video.width * 100, 0, 100),
+    ...across,
     fontSize: baseFont / zoom,
   };
 }

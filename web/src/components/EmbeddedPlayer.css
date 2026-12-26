@@ -273,26 +273,24 @@ html.mpv-active .embed-player.is-casting .embed-bottom * {
 }
 .embed-time {
   min-width: 58px;
-  padding: 0;
+  padding: calc(3px * var(--density-scale)) calc(9px * var(--density-scale));
   border: 0;
-  background: transparent;
+  border-radius: calc(999px * var(--radius-scale));
+  /* The same ground as the buttons: a shadow alone is not enough on snow. */
+  background: var(--embed-ground);
   font-size: 0.8125rem;
+  line-height: 1.45;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   color: rgba(255, 255, 255, 0.92);
-  /* The picture shows through here, and a bright one hid white numbers. */
-  text-shadow:
-    0 0 2px rgba(0, 0, 0, 0.95),
-    0 1px 5px rgba(0, 0, 0, 0.85);
   text-align: center;
 }
 .embed-time-toggle {
   cursor: pointer;
-  border-radius: calc(6px * var(--radius-scale));
 }
 .embed-time-toggle:hover {
   color: #fff;
-  background: rgba(255, 255, 255, 0.1);
+  background: linear-gradient(rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.16)), var(--embed-ground);
 }
 .embed-scrub {
   position: relative;
