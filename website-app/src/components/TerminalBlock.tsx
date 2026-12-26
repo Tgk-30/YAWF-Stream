@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useInView, useReducedMotion } from 'framer-motion';
 import { Check, Copy } from 'lucide-react';
+import { useCopy } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 
 export interface TerminalLine {
@@ -29,9 +30,9 @@ export default function TerminalBlock({ lines, className, title = 'terminal' }: 
 
   const [typedCount, setTypedCount] = useState(0); // chars typed across all command lines
   const [done, setDone] = useState(false);
-  const [copied, setCopied] = useState(false);
 
-  const fullText = lines.map((l) => l.text).join('\n');
+  /** what the copy button takes: the commands, not the example answers */
+  const commands = lines.filter((l) => !l.output).map((l) => l.text).join('\n');
   const totalCmdChars = lines.filter((l) => !l.output).reduce((n, l) => n + l.text.length, 0);
 
   useEffect(() => {
@@ -79,15 +80,7 @@ export default function TerminalBlock({ lines, className, title = 'terminal' }: 
     return { ...line, visible: take > 0, text: line.text.slice(0, take) };
   });
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(fullText);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      /* clipboard unavailable */
-    }
-  };
+  const { copy, copied, note } = useCopy(commands);
 
   return (
     <div
@@ -106,7 +99,7 @@ export default function TerminalBlock({ lines, className, title = 'terminal' }: 
         <button
           type="button"
           onClick={copy}
-          aria-label="Copy commands"
+          aria-label={note ?? 'Copy commands'}
           className={cn(
             'tap-area ml-auto inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-1 font-mono text-[0.75rem] text-ink-3',
             'transition-colors duration-150 hover:border-line-strong hover:text-brand',
@@ -114,7 +107,7 @@ export default function TerminalBlock({ lines, className, title = 'terminal' }: 
           )}
         >
           {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-          {copied ? 'Copied ✓' : 'Copy'}
+          {note ?? 'Copy'}
         </button>
       </div>
 

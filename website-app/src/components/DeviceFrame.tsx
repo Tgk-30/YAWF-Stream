@@ -11,6 +11,9 @@ interface DeviceFrameProps {
   reflect?: boolean;
 }
 
+/** Sizes of the screenshots, so the page keeps their place free while they load. */
+const SIZE = { desktop: [1440, 848], tablet: [768, 1196], phone: [390, 792] } as const;
+
 /**
  * DeviceFrame - screenshots staged in CSS device bezels.
  * desktop: restrained browser chrome · tablet/phone: rounded bezels.
@@ -24,6 +27,7 @@ export default function DeviceFrame({
   glow = true,
   reflect,
 }: DeviceFrameProps) {
+  const [width, height] = SIZE[variant];
   const showReflect = reflect ?? variant === 'desktop';
 
   return (
@@ -56,6 +60,8 @@ export default function DeviceFrame({
         <img
           src={src}
           alt={alt}
+          width={width}
+          height={height}
           loading="lazy"
           draggable={false}
           className={cn(

@@ -90,12 +90,12 @@ export function StreamBar({ value, delay = 0, className, inView = false }: Strea
   return (
     <div className={cn('relative h-0.5 rounded-full bg-line', className)}>
       <motion.div
-        className="absolute inset-y-0 left-0 w-full origin-left rounded-full"
+        className="absolute inset-y-0 left-0 rounded-full"
         style={{ backgroundImage: 'var(--grad-stream)' }}
-        initial={{ scaleX: 0 }}
+        initial={{ width: '0%' }}
         {...(inView
-          ? { whileInView: { scaleX: value }, viewport: { once: true, amount: 0.6 } }
-          : { animate: { scaleX: value } })}
+          ? { whileInView: { width: `${value * 100}%` }, viewport: { once: true, amount: 0.6 } }
+          : { animate: { width: `${value * 100}%` } })}
         transition={transition}
       >
         <span className="absolute -right-[3px] top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-brand shadow-glow-brand" />

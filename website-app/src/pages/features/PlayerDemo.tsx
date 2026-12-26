@@ -19,12 +19,13 @@ function fmt(sec: number): string {
 
 /**
  * Chapter 6 demo - "The seek test": mock player chrome over a blurred scene.
- * Hover the timeline for thumbnail previews; click to seek instantly (buffered
+ * Hover the timeline for thumbnail previews; click or drag to seek instantly (buffered
  * bar stream-fills, INSTANT badge flashes); VLC / IINA handoff toasts.
  */
 export default function PlayerDemo() {
   const reduced = useReducedMotion();
   const trackRef = useRef<HTMLDivElement>(null);
+  const dragFrom = useRef<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [playhead, setPlayhead] = useState(0.32);
   const [buffered, setBuffered] = useState(0.47);
@@ -89,7 +90,7 @@ export default function PlayerDemo() {
                 key={app}
                 type="button"
                 onClick={() => handoff(app)}
-                className="rounded-chip border border-line-strong bg-[var(--surface-glass)] px-2.5 py-1 font-mono text-[0.625rem] tracking-[0.06em] text-brand transition-colors duration-150 hover:bg-[var(--surface-glass-2)]"
+                className="whitespace-nowrap rounded-chip border border-line-strong bg-[var(--surface-glass)] px-2.5 py-1 font-mono text-[0.625rem] tracking-[0.06em] text-brand transition-colors duration-150 hover:bg-[var(--surface-glass-2)]"
               >
                 {app} ↗
               </button>
@@ -134,15 +135,33 @@ export default function PlayerDemo() {
             aria-valuenow={Math.round(playhead * 100)}
             aria-valuemin={0}
             aria-valuemax={100}
+            aria-valuetext={`${fmt(playhead * DURATION)} of ${fmt(DURATION)}`}
             tabIndex={0}
-            onPointerMove={(e) => setHover(fraction(e))}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              dragFrom.current = playhead;
+            }}
+            onPointerMove={(e) => {
+              setHover(fraction(e));
+              if (dragFrom.current !== null) setPlayhead(fraction(e));
+            }}
+            onPointerUp={(e) => {
+              if (dragFrom.current !== null) seek(e);
+              dragFrom.current = null;
+            }}
+            onPointerCancel={() => {
+              // The swipe became a page scroll, so it was not meant for the timeline.
+              if (dragFrom.current !== null) setPlayhead(dragFrom.current);
+              dragFrom.current = null;
+              setHover(null);
+            }}
             onPointerLeave={() => setHover(null)}
-            onClick={seek}
             onKeyDown={(e) => {
               if (e.key === 'ArrowRight') setPlayhead((p) => Math.min(1, p + 0.02));
               if (e.key === 'ArrowLeft') setPlayhead((p) => Math.max(0, p - 0.02));
             }}
-            className="group/tl relative flex h-10 cursor-pointer items-end"
+            className="group/tl relative flex h-10 cursor-pointer touch-pan-y select-none items-end"
           >
             {/* hover thumbnail tooltip */}
             <AnimatePresence>

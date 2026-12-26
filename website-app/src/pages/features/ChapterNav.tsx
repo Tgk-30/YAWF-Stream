@@ -26,37 +26,65 @@ export default function ChapterNav() {
     /* entrance - pills stagger 40ms */
     gsap.from('.chapter-pill', { y: -8, opacity: 0, duration: 0.5, stagger: 0.04, ease: 'expo.out', delay: 1 });
 
-    const triggers = CHAPTERS.map((c) =>
-      ScrollTrigger.create({
-        trigger: `#${c.id}`,
-        start: 'top 55%',
-        end: 'bottom 55%',
-        onToggle: (self) => {
-          if (!self.isActive) return;
-          setActive(c.id);
-          if (window.location.hash !== `#${c.id}`) {
-            window.history.replaceState(null, '', `#${c.id}`);
-          }
-          /* keep the active pill visible inside the horizontal strip */
-          const bar = barRef.current;
-          const pill = bar?.querySelector<HTMLElement>(`[data-chapter="${c.id}"]`);
-          if (bar && pill) {
-            bar.scrollTo({
-              left: pill.offsetLeft - bar.clientWidth / 2 + pill.clientWidth / 2,
-              behavior: 'smooth',
-            });
-          }
-        },
-      }),
-    );
-    return () => triggers.forEach((t) => t.kill());
+    /* while GSAP creates and measures, the scroll position is not the visitor's */
+    let measuring = true;
+    let shown = '';
+    const triggers = CHAPTERS.map((c) => ScrollTrigger.create({ trigger: `#${c.id}`, start: 'top 55%' }));
+    /* every scroll counts: a fast one can jump over a whole chapter */
+    const page = ScrollTrigger.create({
+      start: 0,
+      end: 'max',
+      onUpdate: () => {
+        if (!measuring) follow(true);
+      },
+    });
+
+    /* The last chapter whose start has passed; above all of them, the first. */
+    function follow(writeHash: boolean) {
+      const passed = triggers.filter((t) => window.scrollY >= t.start).length;
+      const { id } = CHAPTERS[Math.max(0, passed - 1)];
+      if (writeHash) {
+        const { pathname, search, hash } = window.location;
+        const next = passed ? `#${id}` : '';
+        if (hash !== next) window.history.replaceState(window.history.state, '', pathname + search + next);
+      }
+      if (id === shown) return;
+      shown = id;
+      setActive(id);
+      /* keep the active pill visible inside the horizontal strip */
+      const bar = barRef.current;
+      const pill = bar?.querySelector<HTMLElement>(`[data-chapter="${id}"]`);
+      if (bar && pill) {
+        bar.scrollTo({
+          left: pill.offsetLeft - bar.clientWidth / 2 + pill.clientWidth / 2,
+          behavior: 'smooth',
+        });
+      }
+    }
+    /* positions can change while pictures load, or after "Back" */
+    const onMeasure = () => {
+      measuring = true;
+    };
+    const onRefresh = () => {
+      measuring = false;
+      follow(false);
+    };
+    onRefresh();
+    ScrollTrigger.addEventListener('refreshInit', onMeasure);
+    ScrollTrigger.addEventListener('refresh', onRefresh);
+    return () => {
+      ScrollTrigger.removeEventListener('refreshInit', onMeasure);
+      ScrollTrigger.removeEventListener('refresh', onRefresh);
+      page.kill();
+      triggers.forEach((t) => t.kill());
+    };
   }, { dependencies: [] });
 
   return (
     <div className="sticky top-[80px] z-30 flex justify-center px-4">
       <div
         ref={barRef}
-        className="flex max-w-full items-center gap-1 overflow-x-auto rounded-chip border border-line bg-[var(--surface-glass-2)] px-2 py-2 shadow-card backdrop-blur-[18px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex max-w-full items-center gap-1 overflow-x-auto rounded-chip border border-line bg-bg-2/95 px-2 py-2 shadow-card backdrop-blur-[18px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         role="navigation"
         aria-label="Feature chapters"
       >

@@ -436,7 +436,7 @@ export default function ThemePlayground({ highlight, onHighlight }: PlaygroundPr
                     ))}
                   </span>
                   <span
-                    className="rounded-chip px-2.5 py-1 font-display text-[0.6rem] font-semibold text-[var(--ink-on-brand)]"
+                    className="shrink-0 whitespace-nowrap rounded-chip px-2.5 py-1 font-display text-[0.6rem] font-semibold text-[var(--ink-on-brand)]"
                     style={{ backgroundImage: 'var(--grad-stream)' }}
                   >
                     Get the app
@@ -460,10 +460,10 @@ export default function ThemePlayground({ highlight, onHighlight }: PlaygroundPr
                       Let&rsquo;s get you <span className="text-gradient">streaming</span>.
                     </p>
                     <div className="mt-4 flex items-center justify-center gap-2.5">
-                      <PrimaryButton magnetic={false} className="px-3.5 py-2 text-[0.68rem]">
+                      <PrimaryButton magnetic={false} className="whitespace-nowrap px-3.5 py-2 text-[0.68rem]">
                         Get the app
                       </PrimaryButton>
-                      <GhostButton playIcon={false} className="px-3.5 py-2 text-[0.68rem]">
+                      <GhostButton playIcon={false} className="whitespace-nowrap px-3.5 py-2 text-[0.68rem]">
                         Self-host
                       </GhostButton>
                     </div>

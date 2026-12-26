@@ -1,5 +1,6 @@
 import { Fragment, useEffect } from 'react';
 import type { ComponentType } from 'react';
+import { useLocation, useNavigationType } from 'react-router';
 import FeaturesHero from '@/pages/features/Hero';
 import ChapterNav, { scrollToChapter } from '@/pages/features/ChapterNav';
 import { CHAPTERS, Chapter } from '@/pages/features/shared';
@@ -29,13 +30,19 @@ const DEMOS: Record<string, ComponentType> = {
  * interactive demos + the Provider Constellation 3D scene (Playback).
  */
 export default function Features() {
-  /* honor deep links (/features#player) once the page has laid out */
+  /* honor deep links (/features#player) once the page has laid out. The router's
+     hash is the one the visitor came with; ChapterNav keeps changing the window's. */
+  const { hash } = useLocation();
+  const type = useNavigationType();
   useEffect(() => {
-    const id = window.location.hash.replace('#', '');
+    const id = hash.replace('#', '');
     if (!id || !CHAPTERS.some((c) => c.id === id)) return;
-    const t = window.setTimeout(() => scrollToChapter(id), 450);
+    const t = window.setTimeout(() => {
+      /* "Back" already returned to the exact place */
+      if (type !== 'POP' || window.scrollY === 0) scrollToChapter(id);
+    }, 450);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [hash, type]);
 
   return (
     <>

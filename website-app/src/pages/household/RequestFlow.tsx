@@ -129,7 +129,7 @@ export default function RequestFlow() {
                     {WANTED.genre} · {ratingLabel(WANTED.rating)}
                   </p>
                 </div>
-                <Chip variant="outline" className="px-2 py-0.5 text-[0.625rem]">
+                <Chip variant="outline" className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[0.625rem]">
                   {phase === 'approved' ? 'in library' : 'not in library'}
                 </Chip>
               </div>

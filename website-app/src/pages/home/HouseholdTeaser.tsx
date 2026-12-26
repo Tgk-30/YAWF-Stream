@@ -43,7 +43,7 @@ export default function HouseholdTeaser() {
             />
           </div>
 
-          <div className="relative z-10 max-w-[560px] p-8 md:p-14">
+          <div className="relative z-10 max-w-[560px] p-8 md:max-w-[54%] md:p-10 xl:max-w-[560px] xl:p-14">
             <SectionHeading
               eyebrow="// HOUSEHOLD"
               title="Profiles for the whole house."

@@ -118,7 +118,7 @@ export default function Showcase() {
           .to(railRef.current, { scaleY: 1, ease: 'none', duration: 1 }, 0)
           .to(stageRef.current, { y: -40, ease: 'none', duration: 0.2 }, 0.8)
           .from(tabletRef.current, { x: 120, opacity: 0, ease: 'none', duration: 0.2 }, 0.8)
-          .from(phoneRef.current, { x: -120, opacity: 0, ease: 'none', duration: 0.2 }, 0.8);
+          .from(phoneRef.current, { y: 120, opacity: 0, ease: 'none', duration: 0.2 }, 0.8);
 
         return () => {
           tiltRef.current = null;
@@ -233,11 +233,14 @@ export default function Showcase() {
                 />
               </div>
 
-              {/* foreshadowing frames */}
-              <div ref={tabletRef} className="absolute -right-16 bottom-[-10%] w-[230px] rotate-[4deg]">
+              {/* foreshadowing frames: they grow with the stage and stay clear of the text */}
+              <div
+                ref={tabletRef}
+                className="absolute -right-4 bottom-[-10%] w-[clamp(130px,36%,230px)] rotate-[4deg] min-[1700px]:-right-16"
+              >
                 <DeviceFrame variant="tablet" src={asset('discover-tablet.png')} alt="" glow={false} reflect={false} />
               </div>
-              <div ref={phoneRef} className="absolute -left-14 bottom-[-6%] w-[140px] -rotate-6">
+              <div ref={phoneRef} className="absolute -left-6 bottom-[-6%] w-[clamp(88px,22%,140px)] -rotate-6">
                 <DeviceFrame variant="phone" src={asset('settings-mobile.png')} alt="" glow={false} reflect={false} />
               </div>
             </div>

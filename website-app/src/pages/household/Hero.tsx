@@ -127,7 +127,7 @@ export default function Hero() {
       {/* right - living-room art bleeding to edge, wiped in from the right */}
       <motion.div
         aria-hidden="true"
-        className="absolute inset-y-0 right-0 hidden w-[58%] md:block"
+        className="absolute inset-y-0 right-0 hidden w-[44%] md:block lg:w-[58%]"
         initial={reduced ? { opacity: 0 } : { clipPath: 'inset(0 0 0 100%)', scale: 1.06 }}
         animate={reduced ? { opacity: 1 } : { clipPath: 'inset(0 0 0 0%)', scale: 1 }}
         transition={{ duration: 1.1, ease: EASE_EXPO, delay: 0.2 }}
@@ -135,7 +135,8 @@ export default function Hero() {
         <img
           src={asset('living-room-glow.jpg')}
           alt=""
-          className="h-full w-full object-cover"
+          // Left of the middle, so that the TV in the picture stands beside the headline.
+          className="h-full w-full object-cover object-[28%_50%]"
           style={{
             maskImage:
               'linear-gradient(90deg, transparent 0%, #000 34%), linear-gradient(180deg, #000 62%, transparent 100%)',
@@ -181,7 +182,7 @@ export default function Hero() {
             </span>
           </h1>
 
-          <p className="hero-lede lede mt-7 max-w-[560px]">
+          <p className="hero-lede lede mt-7 max-w-[560px] md:max-lg:max-w-[480px]">
             One server, every person. Personal watchlists, histories, and resume points - plus the controls that make
             a shared screen safe for the smallest viewers.
           </p>

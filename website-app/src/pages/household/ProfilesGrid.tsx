@@ -26,8 +26,8 @@ function ResumeBar({ title, pct, delay }: { title: string; pct: number; delay: n
       </div>
       <div className="stream-fill mt-1.5">
         <motion.span
-          initial={{ scaleX: 0 }}
-          whileInView={{ scaleX: pct }}
+          initial={{ width: '0%' }}
+          whileInView={{ width: `${pct * 100}%` }}
           viewport={{ once: true, amount: 0.8 }}
           transition={{ duration: reduced ? 0.2 : 0.9, ease: EASE_EXPO, delay }}
         />
@@ -276,7 +276,7 @@ export default function ProfilesGrid() {
               <div className="mt-6 flex items-center gap-2 border-t border-line pt-4 font-mono text-[0.6875rem] tracking-[0.04em] text-ink-3">
                 <Inbox className="h-3.5 w-3.5 text-warm" />
                 everything + requests inbox
-                <span className="ml-auto inline-flex items-center gap-1 rounded-chip border border-[rgba(var(--warm-rgb),0.4)] px-2 py-0.5 text-warm">
+                <span className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-chip border border-[rgba(var(--warm-rgb),0.4)] px-2 py-0.5 text-warm">
                   1 waiting
                 </span>
               </div>

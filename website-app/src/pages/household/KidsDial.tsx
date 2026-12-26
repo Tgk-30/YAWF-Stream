@@ -269,7 +269,7 @@ export default function KidsDial() {
                     />
                     <span
                       className={cn(
-                        'absolute left-1 top-1 rounded border px-1 py-px font-mono text-[0.5625rem] tracking-[0.06em]',
+                        'absolute bottom-1 right-1 rounded border px-1 py-px font-mono text-[0.5625rem] tracking-[0.06em]',
                         hidden ? 'border-line bg-bg-0/80 text-ink-3' : 'border-line-strong bg-bg-0/80 text-brand',
                       )}
                     >

@@ -5122,6 +5122,48 @@ says otherwise.
 - **Fix:** it tries again for up to a second and a half.
 - **Test:** none of its own; the existing ones for closing a stream pass.
 
+## 438. On phones, the row of episodes on the website's Features page never appeared (fixed)
+
+- **Where:** `website-app/src/pages/features/SeriesDemo.tsx`.
+- **What happened:** the row waited until a third of it was in view. It is much wider than a phone,
+  so only a fifth ever was, and an empty box stayed.
+- **Fix:** it appears as soon as a small part is in view. All pages were scrolled from top to bottom
+  at 320, 390 and 1440 pixels afterwards; nothing else stayed hidden except hints for the mouse.
+
+## 439. On the website, 17 dark backgrounds were missing (fixed)
+
+- **Where:** `website-app/tailwind.config.js`; seen on the Features, Household, Self-host and Brand
+  pages.
+- **What happened:** colours such as `bg-bg-1/95` ask for a slightly see-through background. The
+  build left them out without a word. The panel for the parents' passcode let the pictures behind
+  it show through, and small labels on pictures were hard to read.
+- **Fix:** the colours can now be made see-through. All 17 places were looked at on a computer and
+  a phone size.
+
+## 440. "S01 E03 ends" on the website's Features page seemed to do nothing (fixed)
+
+- **Where:** `website-app/src/pages/features/SeriesDemo.tsx`.
+- **What happened:** the countdown ran on the fourth episode, which is outside the visible part of
+  the row at every window size. With reduced motion the row could not be dragged either, so the
+  last two episodes were out of reach.
+- **Fix:** the row moves to the next episode by itself, and it can always be dragged.
+
+## 441. "Copy commands" on the website also copied the example answers (fixed)
+
+- **Where:** `website-app/src/components/TerminalBlock.tsx`, on the start and Self-host pages.
+- **What happened:** lines such as "[+] Running 1/1 ✓ Container … Started" were copied too. Pasted
+  into a terminal they only cause errors.
+- **Fix:** only the commands are copied.
+
+## 442. The website's copy buttons said nothing when copying was not allowed (fixed)
+
+- **Where:** `website-app/src/lib/clipboard.ts` (new), used on the start, Self-host, Download,
+  Devices and Brand pages.
+- **What happened:** some browsers, for example inside other apps, refuse the usual way to copy.
+  The buttons then did nothing. Only the Brand page tried a second way, and it said "Copied" even
+  when that failed.
+- **Fix:** all of them try the second way, and say "Couldn't copy" if that fails too.
+
 ## 443. In the desktop player, the list of speeds hid 2× and 3× (fixed)
 
 - **Where:** `web/src/components/EmbeddedPlayer.css`.
@@ -5130,6 +5172,91 @@ says otherwise.
   more follow. The settings ended in the same way.
 - **Fix:** the lists use the free height up to the buttons at the top. All nine speeds fit even
   into the smallest window. A longer list has a light lower edge while more follows.
+
+## 444. The website's sliders had no name for screen readers (fixed)
+
+- **Where:** `website-app/src/components/ui/slider.tsx`: subtitle size on the Features page; colour,
+  corners and glow on the Brand page.
+- **What happened:** the name sat on the frame around the slider, not on the handle that gets the
+  focus. A screen reader only said "slider, 1". The strip that reacts to a finger was 16 pixels
+  high.
+- **Fix:** the handle has the name, and the subtitle size is read as S, M, L or XL. The strip is 44
+  pixels high.
+
+## 445. The timeline on the website's Features page could not be dragged (fixed)
+
+- **Where:** `website-app/src/pages/features/PlayerDemo.tsx`.
+- **What happened:** a tap or click worked, but dragging the dot did nothing, with the mouse or a
+  finger. People expect to drag the timeline of a player.
+- **Fix:** it follows the mouse and the finger and shows the small preview while dragging. If the
+  swipe turns out to scroll the page, the dot goes back to where it was.
+
+## 446. On phones, some labels and symbols on the website were squeezed (fixed)
+
+- **Where:** Features, Household, Help, Download and Brand pages, at 320, 390 and 768 pixels.
+- **What happened:** "S01 E03 ends", "1 waiting", "VLC" and "IINA" broke into two lines inside their
+  round labels. Seven symbols next to long texts were pressed narrower, one to less than half. The
+  dot at the end of the progress bars was squashed as well, at every window size.
+- **Fix:** the labels stay on one line, symbols keep their shape, and the dots are round.
+
+## 447. The website's Features page opened in the middle (fixed)
+
+- **Where:** `website-app/src/App.tsx`, `src/pages/Features.tsx`, `src/pages/features/ChapterNav.tsx`.
+  In the website since version 0.9.15.
+- **What happened:** scroll down on the start page, then press "Features" in the menu. The page opened
+  at the top and jumped to the middle about a second later. While the new page was being built, the
+  old position was still there. The bar with the eight sections took it for a section, wrote that into
+  the address, and the page followed the address. After "Back", the bar could name the wrong section.
+- **Fix:** a page opened by a link starts at the top before it measures itself. "Back" and "Forward"
+  leave the place to the browser. Only the address the visitor came with moves the page to a section.
+
+## 448. On the website, "Back" could land in the wrong place, and pages jumped while loading (fixed)
+
+- **Where:** `website-app/src/components/DeviceFrame.tsx` and the two pictures with the phone code.
+- **What happened:** the page did not know the size of the app pictures until they were loaded. It
+  grew by up to 1,730 pixels while someone was already reading. With reduced motion, "Back" to the
+  start page ended 1,730 pixels too low.
+- **Fix:** the pictures have their size from the start.
+
+## 449. On phones, the first of the "Four ways in" on the website could not be reached (fixed)
+
+- **Where:** `website-app/src/pages/self-host/DeployTabs.tsx`, `src/components/ui/tabs.tsx`.
+- **What happened:** the row of tabs is wider than a phone and was centred. Its left end, "Docker
+  (Ubuntu)", lay outside the screen, and a row cannot be scrolled further left than its start.
+- **Fix:** the row starts at the left. "Full Local" on the Features page also stays on one line.
+
+## 450. The website on tablets: too wide, text on text (fixed)
+
+- **Where:** Self-host, start and Household pages, from 768 to 1,180 pixels wide.
+- **What happened:** an invisible hint made the Self-host page 43 pixels too wide, and the hint would
+  have been cut off. In the drawing of the security model, the labels ran into the boxes. On the start
+  page, the text about profiles ran across the TV in the picture, and two cards had a gap beside them.
+- **Fix:** the hint lines up with its box, the drawing is upright on tablets, the text keeps to its
+  half, and the cards close the gaps. All pages were measured at nine widths from 320 to 1,920.
+
+## 451. Without graphics acceleration, text showed through the website's menu (fixed)
+
+- **Where:** `website-app/src/components/Navbar.tsx`, `src/pages/features/ChapterNav.tsx`.
+- **What happened:** the menu relied on the browser blurring what is behind it. A browser without
+  graphics acceleration (seen in Firefox) does not blur, so two texts lay on top of each other.
+- **Fix:** the menu and the bar with the sections are almost solid.
+
+## 452. On the website, the bar with the sections missed a section after a quick scroll (fixed)
+
+- **Where:** `website-app/src/pages/features/ChapterNav.tsx`.
+- **What happened:** the bar only noticed when a section began or ended. On a tablet, a quick scroll
+  jumps over both. "Profiles" stayed marked, and in the address, while Playback, Player and Series
+  were on the screen.
+- **Fix:** the bar looks at the position after every scroll.
+
+## 453. On tablets, app pictures on the website slid over the text (fixed)
+
+- **Where:** `website-app/src/pages/home/Showcase.tsx`.
+- **What happened:** in the third step on the start page, "Play", the phone picture came in from the
+  left, over the text. On a tablet it stayed on the end of it, and the phone and the tablet picture
+  hid most of the app behind them. Up to 1,440 pixels, the tablet picture was cut off on the right.
+- **Fix:** the phone picture comes from below, both are smaller on small windows, and nothing is cut
+  off. Measured at seven widths from 768 to 1,920.
 
 ## 454. Small text was too pale in many places (fixed)
 

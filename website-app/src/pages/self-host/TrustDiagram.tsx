@@ -8,9 +8,9 @@ import RingMark from '@/components/RingMark';
 const EASE_EXPO = [0.16, 1, 0.3, 1] as [number, number, number, number];
 
 function useIsDesktop(): boolean {
-  const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 768px)').matches);
+  const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useLayoutEffect(() => {
-    const mq = window.matchMedia('(min-width: 768px)');
+    const mq = window.matchMedia('(min-width: 1024px)');
     const onChange = () => setDesktop(mq.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
@@ -148,14 +148,16 @@ interface ZoneProps {
   tooltip: string;
   delay: number;
   glow?: boolean;
+  /** Side by side, the outer boxes line their hint up with their own edge, so it stays on the page. */
+  hint?: 'left' | 'center' | 'right';
   children: ReactNode;
 }
 
-function Zone({ label, caption, tooltip, delay, glow = false, children }: ZoneProps) {
+function Zone({ label, caption, tooltip, delay, glow = false, hint = 'center', children }: ZoneProps) {
   const reduced = useReducedMotion();
   return (
     <motion.div
-      className="group/zone relative flex-1"
+      className="group/zone relative flex-1 hover:z-20 focus-visible:z-20"
       tabIndex={0}
       initial={reduced ? { opacity: 0 } : { opacity: 0, y: 40, filter: 'blur(8px)' }}
       whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
@@ -173,7 +175,13 @@ function Zone({ label, caption, tooltip, delay, glow = false, children }: ZonePr
         <div className="flex items-center justify-center gap-3">{children}</div>
         {caption && <p className="font-mono text-[0.6875rem] leading-[1.6] tracking-[0.04em] text-ink-3">{caption}</p>}
       </div>
-      <span className="pointer-events-none absolute -top-3 left-1/2 z-10 -translate-x-1/2 -translate-y-full max-w-[calc(100vw-2rem)] whitespace-normal rounded-row sm:whitespace-nowrap border border-line bg-bg-1 px-3 py-1.5 font-mono text-[0.75rem] tracking-[0.04em] text-ink-2 opacity-0 shadow-card transition-opacity duration-200 group-hover/zone:opacity-100 group-focus-visible/zone:opacity-100">
+      <span
+        className={cn(
+          'pointer-events-none absolute -top-3 left-1/2 z-10 -translate-x-1/2 -translate-y-full max-w-[calc(100vw-2rem)] whitespace-normal rounded-row sm:whitespace-nowrap border border-line bg-bg-1 px-3 py-1.5 font-mono text-[0.75rem] tracking-[0.04em] text-ink-2 opacity-0 shadow-card transition-opacity duration-200 group-hover/zone:opacity-100 group-focus-visible/zone:opacity-100',
+          hint === 'left' && 'lg:left-0 lg:translate-x-0',
+          hint === 'right' && 'lg:left-auto lg:right-0 lg:translate-x-0',
+        )}
+      >
         {tooltip}
       </span>
     </motion.div>
@@ -230,8 +238,8 @@ export default function TrustDiagram() {
           </h2>
         </div>
 
-        <div className="mx-auto mt-16 flex max-w-[1080px] flex-col items-stretch md:flex-row md:items-center">
-          <Zone label="Your devices" tooltip="phones · TVs · laptops - playback only, zero keys" delay={0}>
+        <div className="mx-auto mt-16 flex max-w-[560px] flex-col items-stretch lg:max-w-[1080px] lg:flex-row lg:items-center">
+          <Zone label="Your devices" tooltip="phones · TVs · laptops - playback only, zero keys" delay={0} hint="left">
             <Smartphone className="h-6 w-6 text-ink-2" strokeWidth={1.5} />
             <Tv className="h-6 w-6 text-ink-2" strokeWidth={1.5} />
             <Laptop className="h-6 w-6 text-ink-2" strokeWidth={1.5} />
@@ -254,7 +262,7 @@ export default function TrustDiagram() {
 
           <Connector label="server IP only" delay={0.9} blocked />
 
-          <Zone label="Providers" tooltip="Real-Debrid · AllDebrid · Premiumize · TorBox" delay={0.24}>
+          <Zone label="Providers" tooltip="Real-Debrid · AllDebrid · Premiumize · TorBox" delay={0.24} hint="right">
             {PROVIDERS.map((p) => (
               <span
                 key={p}

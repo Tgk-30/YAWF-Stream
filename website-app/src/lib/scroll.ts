@@ -16,6 +16,12 @@ export function scrollToTop() {
   else window.scrollTo(0, 0);
 }
 
+/** Ends a smooth scroll that is still running, where it is. */
+export function endScroll() {
+  lenis?.stop();
+  lenis?.start();
+}
+
 export function scrollToTarget(selector: string) {
   const el = document.querySelector(selector);
   if (!el) return;

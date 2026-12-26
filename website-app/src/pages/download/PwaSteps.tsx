@@ -1,9 +1,10 @@
-import { memo, useRef, useState } from 'react';
+import { memo, useRef } from 'react';
 import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { Apple, Check, Copy, Globe, Share, ShieldAlert, Smartphone } from 'lucide-react';
 import GlassCard from '@/components/GlassCard';
 import RingMark from '@/components/RingMark';
 import SectionHeading from '@/components/SectionHeading';
+import { useCopy } from '@/lib/clipboard';
 
 const EASE_EXPO = [0.16, 1, 0.3, 1] as [number, number, number, number];
 
@@ -173,17 +174,7 @@ function StaticScene({ kind }: { kind: 'ios' | 'android' | 'desktop' }) {
 
 /* ── Copy hint button ─────────────────────────────────────────────── */
 function CopyHint({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      /* clipboard unavailable */
-    }
-  };
+  const { copy, copied, note } = useCopy(text);
 
   return (
     <button
@@ -192,7 +183,7 @@ function CopyHint({ text }: { text: string }) {
       className="tap-area mt-auto inline-flex items-center gap-2 pt-5 font-mono text-[0.75rem] tracking-[0.04em] text-ink-3 transition-colors duration-150 hover:text-brand"
     >
       {copied ? <Check className="h-3.5 w-3.5 text-brand" /> : <Copy className="h-3.5 w-3.5" />}
-      {copied ? 'Copied ✓' : text}
+      {note ?? text}
     </button>
   );
 }

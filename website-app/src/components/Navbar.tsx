@@ -98,7 +98,8 @@ export default function Navbar() {
           className={cn(
             'flex w-full max-w-[1120px] items-center gap-3 rounded-chip border border-line backdrop-blur-[18px]',
             'transition-[padding,background-color,box-shadow] duration-300 ease-expo',
-            scrolled ? 'bg-[var(--surface-glass-2)] py-2 shadow-card' : 'bg-[var(--surface-glass)] py-3',
+            // Nearly solid: without graphics acceleration the browser may not blur what is behind.
+            scrolled ? 'bg-bg-2/95 py-2 shadow-card' : 'bg-[var(--surface-glass)] py-3',
             'px-5 max-[359px]:gap-2 max-[359px]:px-3',
           )}
           aria-label="Main navigation"
