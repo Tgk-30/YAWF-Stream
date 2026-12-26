@@ -5474,3 +5474,12 @@ says otherwise.
   missing picture was answered with the start page.
 - **Fix:** every icon the app can ask for is stored, and a missing picture stays missing.
 - **Verified:** by tests that read the app's own icon list.
+
+## 478. The desktop showed through the player before the first picture (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx` and `.css`, the desktop app's own player.
+- **What happened:** the page is see-through so that the film behind it can be seen. It already was
+  before there was a film: on Windows the desktop and other windows showed through while the next
+  episode was loading.
+- **Fix:** the player stays black until each file has its first picture.
+- **Verified:** by a test that fails without the fix.

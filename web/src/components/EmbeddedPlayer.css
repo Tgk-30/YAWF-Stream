@@ -56,6 +56,11 @@ html.mpv-active .embed-player * {
 .embed-player.is-casting {
   background: #07080e;
 }
+/* Before a file's first picture there is no video behind the page, and the
+   desktop would show through the window. */
+.embed-player.is-waiting {
+  background: #000;
+}
 /* The TV has the film, so its controls take the place of these. The children
    are named too: the rule above that shows the player over the hidden app sets
    every one of them visible. */

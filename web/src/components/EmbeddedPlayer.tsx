@@ -696,6 +696,7 @@ export function EmbeddedPlayer({
   const [paused, setPaused] = useState(false);
   const [dur, setDur] = useState(0);
   const [buffering, setBuffering] = useState(true);
+  const [hasPicture, setHasPicture] = useState(false);
   const [volume, setVolume] = useState(100);
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -1206,6 +1207,7 @@ export function EmbeddedPlayer({
     let jumpingTimer: number | undefined;
     setJumping(false);
     firstFrameRef.current = false; // new file: show the initial spinner again
+    setHasPicture(false);
     startedRef.current = false;
     lastReportRef.current = 0;
     endedRef.current = false;
@@ -1444,6 +1446,7 @@ export function EmbeddedPlayer({
                   const hadFirstFrame = firstFrameRef.current;
                   if (!hadFirstFrame) {
                     firstFrameRef.current = true;
+                    setHasPicture(true);
                     setBuffering(false);
                     window.clearTimeout(watchdog);
                     syncPostStartWatchdog({ started: true });
@@ -2537,7 +2540,7 @@ export function EmbeddedPlayer({
   // app overlays that would otherwise become its fixed-position containing block.
   return createPortal(
     <div
-      className={`embed-player${fullscreen ? " is-fullscreen" : ""}${castSuspended ? " is-casting" : ""}${
+      className={`embed-player${hasPicture ? "" : " is-waiting"}${fullscreen ? " is-fullscreen" : ""}${castSuspended ? " is-casting" : ""}${
         controlsShown ? " show-controls" : ""
       }`}
       onMouseMove={nudgeControls}
