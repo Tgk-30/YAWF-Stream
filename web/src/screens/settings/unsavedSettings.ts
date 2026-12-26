@@ -3,6 +3,7 @@
 // attribute and Settings.css, so that nothing here is loaded before Settings is.
 
 import type { AppSettings } from "../../data/settings";
+import { PROFILE_CHANGED_EVENT } from "../../lib/serverFetch";
 
 export interface UnsavedSettings {
   profileId: string;
@@ -13,13 +14,33 @@ export interface UnsavedSettings {
   tab: string;
 }
 
-let kept: UnsavedSettings | null = null;
+const kept = new Map<string, UnsavedSettings>();
+let shownProfile: string | null = null;
 
+function mark(profileId: string | null): void {
+  shownProfile = profileId;
+  document.documentElement.toggleAttribute(
+    "data-unsaved-settings",
+    profileId != null && kept.has(profileId),
+  );
+}
+
+/** Null forgets the changes of every profile. */
 export function keepUnsavedSettings(next: UnsavedSettings | null): void {
-  kept = next;
-  document.documentElement.toggleAttribute("data-unsaved-settings", next != null);
+  if (next == null) kept.clear();
+  else kept.set(next.profileId, next);
+  mark(next?.profileId ?? shownProfile);
+}
+
+export function forgetUnsavedSettings(profileId: string): void {
+  kept.delete(profileId);
+  mark(profileId);
 }
 
 export function unsavedSettingsOf(profileId: string): UnsavedSettings | null {
-  return kept?.profileId === profileId ? kept : null;
+  return kept.get(profileId) ?? null;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener(PROFILE_CHANGED_EVENT, (event) => mark((event as CustomEvent<string>).detail));
 }

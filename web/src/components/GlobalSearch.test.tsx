@@ -62,6 +62,13 @@ describe("GlobalSearch", () => {
 
 // This guards CSS source, not browser sticky geometry or native hit testing.
 describe("GlobalSearch responsive positioning contract", () => {
+  it("is solid at every width, since a bright picture may lie beneath it", () => {
+    const rules = [...globalSearchCss.matchAll(/\.global-search\.glass-raised\s*\{([^}]+)\}/g)];
+    expect(rules).toHaveLength(1);
+    expect(rules[0][1]).toMatch(/background:\s*var\(--bg-2\);/);
+    expect(globalSearchCss.indexOf(rules[0][0])).toBeLessThan(globalSearchCss.indexOf("@media"));
+  });
+
   it("preserves the local phone and short-landscape sticky gap inside the inset scrollport", () => {
     const mobileRule = globalSearchCss.match(
       /@media\s*\(max-width:\s*699px\),\s*\(max-width:\s*950px\)\s*and\s*\(max-height:\s*500px\)\s*\{\s*\.global-search\s*\{([^}]+)\}/,

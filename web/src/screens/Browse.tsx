@@ -106,7 +106,7 @@ function BrowseInner({
   // Browse yields to avoid Escape double-closing both back to the base screen.
   const rootRef = useModalA11y<HTMLDivElement>(
     onClose,
-    !filtersOpen && detailItem == null,
+    filtersOpen || detailItem != null ? "paused" : true,
     false,
     true,
   );

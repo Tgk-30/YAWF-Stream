@@ -1407,6 +1407,8 @@ describe("VideoPlayer shell", () => {
     [{ preferredSubId: "no" }, { defaultSubtitleBehavior: "preferred", defaultSubtitleLanguage: "de" }, { audioLanguage: null, subtitleLanguage: "de", subtitlesEnabled: false }],
     // Saved by an older version, without a language: the file's first subtitle.
     [{ preferredSubId: "Embedded subtitles" }, { defaultSubtitleLanguage: "de" }, { audioLanguage: null, subtitleLanguage: null, subtitlesEnabled: true }],
+    [{ preferredSubId: "3" }, { defaultSubtitleLanguage: "de" }, { audioLanguage: null, subtitleLanguage: "de", subtitlesEnabled: true }],
+    [{ preferredSubId: "3" }, {}, { audioLanguage: null, subtitleLanguage: null, subtitlesEnabled: true }],
     [{ preferredSubId: "en", preferredAudioLang: "fr" }, { rememberPerTitleTrackChoices: false, defaultAudioLanguage: "es" }, { audioLanguage: "es", subtitleLanguage: null, subtitlesEnabled: false }],
   ] as const)("starts the TV's player with the languages remembered for the title: %o", async (savedPrefs, playerPreferences, expected) => {
     const play = vi.fn();

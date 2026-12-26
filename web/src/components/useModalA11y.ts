@@ -41,7 +41,9 @@ export function useModalA11y<T extends HTMLElement>(
   // `active` lets a persistently-mounted dialog (visibility toggled by a prop,
   // e.g. FilterSlideover's `open`) drive focus/Escape on each open/close.
   // Mount-based dialogs leave it at the default (active the whole time mounted).
-  active = true,
+  // "paused" is for a dialog that stays open under another layer: it keeps the
+  // place focus returns to, while a closed one takes a new one when it reopens.
+  active: boolean | "paused" = true,
   // Nested portals can temporarily own the modal interaction without closing
   // the parent. Suspension keeps the parent's original focus-restore target
   // alive while disabling its Escape and Tab handlers.
@@ -50,7 +52,7 @@ export function useModalA11y<T extends HTMLElement>(
   // already close on Back.
   inPageHistory = false,
 ) {
-  useBackDismiss(onClose, active && !inPageHistory);
+  useBackDismiss(onClose, active === true && !inPageHistory);
   const ref = useRef<T | null>(null);
   // Keep the latest onClose without re-running the effect (and thus re-stealing
   // focus) every render when the caller passes an inline handler.
@@ -68,7 +70,13 @@ export function useModalA11y<T extends HTMLElement>(
   const triggerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!active) return;
+    if (active !== true) {
+      if (!active) {
+        pausedRef.current = false;
+        resumeRef.current = null;
+      }
+      return;
+    }
     if (!pausedRef.current) {
       triggerRef.current = document.activeElement as HTMLElement | null;
     }

@@ -520,6 +520,14 @@ describe("ServerTab member view", () => {
     expect(fetchCalls.some((c) => c.path === "/api/admin/usage/streams")).toBe(false);
   });
 
+  it("names only the pages a server profile has when it explains Simple", async () => {
+    renderSettings();
+    await userEvent.click(await screen.findByRole("button", { name: "About Experience tier" }));
+    const tip = await screen.findByRole("tooltip");
+    expect(tip).toHaveTextContent("Simple hides Calendar and Assistant while");
+    expect(tip).not.toHaveTextContent("Debrid");
+  });
+
   it("hides the credential-overrides panel for a restricted profile", async () => {
     seedRefresh("restricted");
     renderSettings({ profileId: "p1", username: "r", displayName: "R", role: "restricted", simpleMode: false });

@@ -84,6 +84,13 @@ describe("theme tokens", () => {
     const button = block(".btn-prominent {").replace(/\s+/g, " ");
     expect(button).toContain("color: var(--on-accent);");
     expect(button).toContain("background: var(--accent);");
+    for (const [path, selector] of [
+      ["src/components/MoodStrip.css", ".mood-curate {"],
+      ["src/screens/LibraryScreens.css", ".btn-danger {"],
+    ]) {
+      const other = readFileSync(path, "utf8").split(`\n${selector}`)[1].split("}")[0];
+      expect(other, selector).not.toMatch(/\n\s*color: (?!var\(--on-accent\))/);
+    }
 
     for (const theme of ["", "aurora", "light", "sunset"]) {
       const source = theme === "" ? base : block(`:root[data-theme="${theme}"] {`);
@@ -103,6 +110,8 @@ describe("theme tokens", () => {
         }),
       ];
       expect(contrast(value("--accent")), name).toBeGreaterThan(4.5);
+      // "Delete" paints the danger colour under the same text colour.
+      expect(contrast(value("--danger")), `danger on ${name}`).toBeGreaterThan(4.5);
       for (const { id, stops } of accents) {
         const path = [...stops, value("--accent-tertiary-rgb")];
         for (let step = 0; step <= 40; step += 1) {
@@ -130,6 +139,22 @@ describe("theme tokens", () => {
       for (const token of ["--text-primary", "--text-secondary", "--text-tertiary", "--glass-border"]) {
         expect(rule, `${selector} ${token}`).toMatch(new RegExp(`${token}: rgba\\(2[35]`));
       }
+    }
+    // The focus ring is mixed once on the root, so it stays the light theme's
+    // dark violet unless the surface sets it again.
+    for (const [path, selector] of [
+      ["src/components/VideoPlayer.css", ".player"],
+      ["src/components/EmbeddedPlayer.css", ".embed-player"],
+      ["src/components/TierOnboarding.css", ".tier-onboarding-card"],
+      ["src/components/ServerModeGate.css", ".server-gate"],
+    ]) {
+      const css = readFileSync(path, "utf8");
+      const from = css.indexOf(`:root[data-theme="light"] ${selector} {`);
+      expect(from, selector).toBeGreaterThanOrEqual(0);
+      const rule = css.slice(from, css.indexOf("}", from));
+      expect(rule, selector).toContain("--accent: rgb(140, 133, 250);");
+      expect(rule, selector).toContain("--focus-ring-color: rgba(140, 133, 250");
+      expect(rule, selector).toContain("--focus-ring: 0 0 0 2px rgba(140, 133, 250");
     }
     const tiles = readFileSync("src/components/GenreCatalogGrid.css", "utf8");
     expect(tiles).toMatch(/\.genre-tile\.has-art \.genre-tile-label \{\s*color: rgba\(255, 255, 255/);

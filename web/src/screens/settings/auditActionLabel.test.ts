@@ -22,5 +22,7 @@ describe("auditActionLabel", () => {
 
   it("spells out an action it does not know, without dots or underscores", () => {
     expect(auditActionLabel("backup_job.run")).toBe("Backup job run");
+    // It limits how much is streamed in a month, not how many streams run.
+    expect(auditActionLabel("account.profile.quota.set")).toBe("Monthly data cap set");
   });
 });

@@ -48,7 +48,7 @@ const TRENDING_MOVIES: FixtureSeed[] = [
   { tmdbId: 680, title: "Pulp Fiction", year: 1994, rating: 8.5, poster: "/d5iIlFn5s0ImszYzBPb8JPIfbXD.jpg", backdrop: "/suaEOtk1N1sgg2MTM7oZd2cfVp3.jpg" },
   { tmdbId: 550, title: "Fight Club", year: 1999, rating: 8.4, poster: "/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg", backdrop: "/hZkgoQYus5vegHoetLkCJzb17zJ.jpg" },
   { tmdbId: 13, title: "Forrest Gump", year: 1994, rating: 8.5, poster: "/arw2vcBveWOVZr6pxd9XTd1TdQa.jpg", backdrop: "/3h1JZGDhZ8nzxdgvkxha0qBqi05.jpg" },
-  { tmdbId: 49026, title: "The Dark Knight Rises", year: 2012, rating: 7.8, poster: "/85cWkCVftiVs0BVey6pxX8uNmLt.jpg", backdrop: "/aSgDPmHi6sQZ5kS3FXkahnVwbZv.jpg" },
+  { tmdbId: 49026, title: "The Dark Knight Rises", year: 2012, rating: 7.8, poster: "/85cWkCVftiVs0BVey6pxX8uNmLt.jpg", backdrop: "/y2DB71C4nyIdMrANijz8mzvQtk6.jpg" },
 ];
 
 const POPULAR_MOVIES: FixtureSeed[] = [
@@ -85,8 +85,8 @@ const NOW_PLAYING_MOVIES: FixtureSeed[] = [
 const UPCOMING_MOVIES: FixtureSeed[] = [
   { tmdbId: 519182, title: "Despicable Me 4", year: 2024, rating: 7.1, poster: "/wWba3TaojhK7NdycRhoQpsG0FaH.jpg" },
   { tmdbId: 573435, title: "Bad Boys: Ride or Die", year: 2024, rating: 7.6, poster: "/oGythE98MYleE6mZlGs5oBGkux1.jpg" },
-  { tmdbId: 718821, title: "Twisters", year: 2024, rating: 7.0, poster: "/pjnD08FlAvDpBFP4iZUdNUbvanZ.jpg" },
-  { tmdbId: 974576, title: "Conclave", year: 2024, rating: 7.3, poster: "/m1JzVHj8jCSttO1FmJoNTM39M5z.jpg" },
+  { tmdbId: 718821, title: "Twisters", year: 2024, rating: 7.0, poster: "/pjnD08FlMAIXsfOLKQbvmO0f0MD.jpg" },
+  { tmdbId: 974576, title: "Conclave", year: 2024, rating: 7.3, poster: "/m5x8D0bZ3eKqIVWZ5y7TnZ2oTVg.jpg" },
   { tmdbId: 1184918, title: "The Wild Robot", year: 2024, rating: 8.4, poster: "/wTnV3PCVW5O92JMrFvvrRcV39RU.jpg" },
   { tmdbId: 558449, title: "Gladiator II", year: 2024, rating: 6.8, poster: "/2cxhvwyEwRlysAmRH4iodkvo0z5.jpg" },
 ];
@@ -94,14 +94,14 @@ const UPCOMING_MOVIES: FixtureSeed[] = [
 // ---- TV --------------------------------------------------------------------
 
 const TRENDING_TV: FixtureSeed[] = [
-  { tmdbId: 1396, title: "Breaking Bad", year: 2008, rating: 8.9, poster: "/ggFHVNu6YYI5L9pCfOacjizRGt.jpg", backdrop: "/9faGSphHrZYQz5MtBT5l4Yqfa6P.jpg" },
+  { tmdbId: 1396, title: "Breaking Bad", year: 2008, rating: 8.9, poster: "/ggFHVNu6YYI5L9pCfOacjizRGt.jpg", backdrop: "/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg" },
   { tmdbId: 1399, title: "Game of Thrones", year: 2011, rating: 8.4, poster: "/1XS1oqL89opfnbLl8WnZY1O1uJx.jpg", backdrop: "/suopoADq0k8YZr4dQXcU6pToj6s.jpg" },
   { tmdbId: 66732, title: "Stranger Things", year: 2016, rating: 8.6, poster: "/49WJfeN0moxb9IPfGn8AIqMGskD.jpg", backdrop: "/56v2KjBlU4XaOv9rVYEQypROD7P.jpg" },
   { tmdbId: 94605, title: "Arcane", year: 2021, rating: 8.7, poster: "/fqldf2t8ztc9aiwn3k6mlX3tvRT.jpg", backdrop: "/rkB4LyZHo1NHXFEDHl9vSD9r1lI.jpg" },
-  { tmdbId: 60625, title: "Rick and Morty", year: 2013, rating: 8.7, poster: "/gdIrmf2DdY5mgN6ycVP0XlzKzbE.jpg", backdrop: "/8GJsy7w7frGquw1cMAvHTGNUZ7p.jpg" },
+  { tmdbId: 60625, title: "Rick and Morty", year: 2013, rating: 8.7, poster: "/gdIrmf2DdY5mgN6ycVP0XlzKzbE.jpg", backdrop: "/eV3XnUul4UfIivz3kxgeIozeo50.jpg" },
   { tmdbId: 1668, title: "Friends", year: 1994, rating: 8.5, poster: "/2koX1xLkpTQM4IZebYvKysFW1Nh.jpg", backdrop: "/l0qVZIpXtIo7km9u5Yqh0nKPOr5.jpg" },
   { tmdbId: 82856, title: "The Mandalorian", year: 2019, rating: 8.5, poster: "/eU1i6eHXlzMOlEq0ku1Rzq7Y4wA.jpg", backdrop: "/9ijMGlJKqcslswWUzTEwScm82Gs.jpg" },
-  { tmdbId: 1402, title: "The Walking Dead", year: 2010, rating: 8.1, poster: "/n8AebOJDqGucwheJh9XtkBVbtcv.jpg", backdrop: "/uro2Khv7JxlzXLNHmpkpcOLUTbT.jpg" },
+  { tmdbId: 1402, title: "The Walking Dead", year: 2010, rating: 8.1, poster: "/xf9wuDcqlUPWABZNeDKPbZUjWx0.jpg", backdrop: "/wvdWb5kTQipdMDqCclC6Y3zr4j3.jpg" },
 ];
 
 // ---- Public fixture catalog ------------------------------------------------

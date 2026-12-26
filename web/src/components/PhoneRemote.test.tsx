@@ -90,6 +90,22 @@ describe("PhoneRemote", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pause" })); });
     expect(screen.getByRole("status")).toHaveTextContent("That didn't reach the TV. Try again.");
     expect(send).toHaveBeenCalledTimes(1);
+    // The connection itself is fine, so the next poll must not wipe it away.
+    await wait(1_000);
+    expect(screen.getByRole("status")).toHaveTextContent("That didn't reach the TV. Try again.");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pause" })); });
+    expect(screen.getByRole("status")).toHaveTextContent("Connected");
+  });
+
+  it("greets a new pairing without the old failure", async () => {
+    await pairedPhone();
+    send.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pause" })); });
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect this phone" }));
+    fireEvent.change(screen.getByLabelText("Code shown on the TV"), { target: { value: "654321" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pair remote" })); });
+    await wait(0);
+    expect(screen.getByRole("status")).toHaveTextContent("Connected");
   });
 
   it("has nothing to press while the TV isn't playing", async () => {

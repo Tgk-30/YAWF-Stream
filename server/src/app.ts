@@ -4515,10 +4515,13 @@ function registerRoutes(
              WHEN excluded.queued_next = 1 THEN 1
              WHEN watch_history.queued_next = 1
                AND excluded.completed = 0
-               AND NOT (
+               -- Without a known length there is no resume point either, and
+               -- the comparison would be neither true nor false.
+               AND NOT COALESCE(
                  COALESCE(excluded.duration_seconds, watch_history.duration_seconds) > 0
                  AND excluded.progress_seconds
-                   / COALESCE(excluded.duration_seconds, watch_history.duration_seconds) > 0.02
+                   / COALESCE(excluded.duration_seconds, watch_history.duration_seconds) > 0.02,
+                 0
                )
              THEN 1
              ELSE 0

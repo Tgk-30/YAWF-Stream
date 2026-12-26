@@ -382,7 +382,11 @@ function androidTVLanguages(
   saved: PlaybackPrefs | null | undefined,
 ) {
   const remembered = preferences?.rememberPerTitleTrackChoices === false ? null : saved;
-  const subtitle = remembered?.preferredSubId?.trim() || null;
+  const chosen = remembered?.preferredSubId?.trim() || null;
+  // A bare track number from the desktop player says that subtitles are wanted,
+  // not which language.
+  const numbered = chosen != null && /^\d+$/.test(chosen);
+  const subtitle = numbered ? preferences?.defaultSubtitleLanguage || FIRST_SUBTITLE : chosen;
   const unnamed = subtitle != null && isFirstSubtitle(subtitle);
   return {
     audioLanguage: remembered?.preferredAudioLang ?? preferences?.defaultAudioLanguage ?? null,
@@ -1719,7 +1723,7 @@ export function VideoPlayer({
   }, [chromePinned]);
   const playerDialogRef = useModalA11y<HTMLDivElement>(
     onClose,
-    !useEmbedded,
+    useEmbedded ? "paused" : true,
     webviewChildMenuOpen || detailsSection != null,
     true,
   );
@@ -9601,7 +9605,7 @@ function WebviewPlayer({
                 : nativeExternalChooser
                 ? "Choose VLC or another installed video app"
                 : manualExternalUrl == null
-                ? "VLC, IINA, mpv, or your device player"
+                ? "VLC, mpv or another installed player"
                 : "Paste into VLC or another player"}
             </small>
           </span>

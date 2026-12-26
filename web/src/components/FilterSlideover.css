@@ -110,7 +110,7 @@
 
 /* Active chip - accent for selection only (matches Search/Settings chips). */
 .fs-chip-active {
-  color: var(--accent);
+  color: var(--text-primary);
   background: rgba(var(--accent-rgb), 0.16);
   border-color: rgba(var(--accent-rgb), 0.55);
 }

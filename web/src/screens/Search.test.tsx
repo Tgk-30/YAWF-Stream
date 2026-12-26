@@ -230,6 +230,21 @@ describe("Search - idle state", () => {
     expect(await screen.findByText("A New Film")).toBeInTheDocument();
   });
 
+  it("says so too when only the list of the chosen type didn't load", async () => {
+    loadBrowsePage.mockImplementation(async (...args: unknown[]) => {
+      if ((args.at(-2) as { type: string }).type === "movie") throw new Error("offline");
+      return trendingPage(...args);
+    });
+    render(<Search />);
+    expect(await screen.findByText("A New Series")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Movies" }));
+    expect(screen.getByRole("heading", { name: "Trending now" })).toBeInTheDocument();
+    loadBrowsePage.mockImplementation(trendingPage);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("A New Film")).toBeInTheDocument();
+  });
+
   it("loads the trending titles by itself when the server is back", async () => {
     loadBrowsePage.mockRejectedValue(new Error("offline"));
     render(<Search />);

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("overlay material regressions", () => {
@@ -118,5 +118,40 @@ describe("overlay material regressions", () => {
     const css = readFileSync("src/screens/Settings.css", "utf8");
     const rule = css.match(/^\.settings-key-card\s*\{([^}]*)\}/m)?.[1] ?? "";
     expect(rule).toMatch(/padding:\s*var\(--sp-md\);/);
+  });
+
+  it("leaves room for the tails of letters where tight lines are cut off", () => {
+    // Lines closer than about 1.15 are lower than the letters of most system
+    // fonts. A box that hides what sticks out then cuts p, y and accents.
+    const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".css"));
+    const tight = files.flatMap((name) => [...readFileSync(`src/${name}`, "utf8").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, , rule]) => Number(rule.match(/line-height:\s*([\d.]+);/)?.[1] ?? 2) < 1.15 && /overflow:\s*(hidden|clip)|line-clamp/.test(rule))
+      .map(([, selector, rule]) => ({ selector: selector.replace(/\/\*[^]*?\*\//g, "").trim(), room: /padding-block:\s*0\.06em 0\.1em;/.test(rule) })));
+    expect(tight.map((t) => t.selector)).toContain(".hero-title");
+    expect(tight.filter((t) => !t.room)).toEqual([]);
+  });
+
+  it("does not take the menu's room from the width of the large title", () => {
+    const css = readFileSync("src/screens/Discover.css", "utf8");
+    const rule = css.match(/\.discover > \.hero \.hero-content\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toMatch(/padding-left:\s*calc\(\s*var\(--nav-safe-left\)/);
+    expect(rule).toMatch(/max-width:\s*calc\([^;]*\+ var\(--nav-safe-left\)\);/);
+  });
+
+  it("shows that a small button cannot be pressed", () => {
+    const css = readFileSync("src/theme/theme.css", "utf8");
+    expect(css.match(/^\.chip:disabled\s*\{([^}]*)\}/m)?.[1] ?? "").toMatch(/opacity:\s*0\.62;/);
+    // After the hover rule, so the mouse does not light it up.
+    expect(css.indexOf(".chip:disabled:not(.is-active):hover {")).toBeGreaterThan(css.indexOf("\n.chip:hover {"));
+  });
+
+  it("puts the desktop player's times on the dark ground of its buttons", () => {
+    const css = readFileSync("src/components/EmbeddedPlayer.css", "utf8");
+    expect(css.match(/^\.embed-time\s*\{([^}]*)\}/m)?.[1] ?? "").toMatch(/background:\s*var\(--embed-ground\);/);
+  });
+
+  it("does not let the loading page slide sideways", () => {
+    const css = readFileSync("src/screens/Discover.css", "utf8");
+    expect(css.match(/^\.skel-cards\s*\{([^}]*)\}/m)?.[1] ?? "").toMatch(/overflow:\s*hidden;/);
   });
 });

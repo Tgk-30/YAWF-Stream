@@ -53,7 +53,7 @@ describe("appearance CSS controls", () => {
     ".settings-profile-remove:hover",
   ])("takes the text colour of %s from the style, so it stays readable on white", (selector) => {
     const rule = css.slice(css.indexOf(`\n${selector} {`)).split("}")[0];
-    expect(rule).toMatch(/\n\s*color: var\(--(?:success|warning|danger)\);/);
+    expect(rule).toMatch(/\n\s*color: var\(--(?:success|warning|danger(?:-text)?)\);/);
   });
 
   it("leaves out color-mix, which Android 11 drops together with the whole colour", () => {

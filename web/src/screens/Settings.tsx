@@ -106,6 +106,7 @@ import { hashPassword } from "../lib/passwordHash";
 import type { StoredIndexerType } from "../storage/models";
 import { StickyNotice } from "./settings/StickyNotice";
 import {
+  forgetUnsavedSettings,
   keepUnsavedSettings,
   unsavedSettingsOf,
   type UnsavedSettings,
@@ -120,6 +121,7 @@ import {
 } from "../data/profileAvatars";
 import { InfoTip } from "../components/InfoTip";
 import { copyText } from "../lib/copyText";
+import { isHomeHost } from "../lib/homeHost";
 import { useConfirm } from "../components/useConfirm";
 import { SAVED_AS, useSaveFile } from "../components/useSaveFile";
 import { AdvancedOnly } from "../components/AdvancedOnly";
@@ -443,17 +445,7 @@ function inferServerURL(value: string): string {
   if (trimmed.length === 0) throw new Error("Enter a server URL.");
   if (/^https?:\/\//i.test(trimmed)) return new URL(trimmed).toString().replace(/\/+$/, "");
 
-  const host = trimmed.split("/", 1)[0] ?? trimmed;
-  const local =
-    host === "localhost" ||
-    host.startsWith("localhost:") ||
-    host.startsWith("127.") ||
-    host.startsWith("10.") ||
-    host.startsWith("192.168.") ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-    host.endsWith(".local") ||
-    host.includes(".local:");
-  const scheme = local ? "http" : "https";
+  const scheme = isHomeHost(new URL(`https://${trimmed}`).hostname) ? "http" : "https";
   return new URL(`${scheme}://${trimmed}`).toString().replace(/\/+$/, "");
 }
 
@@ -612,6 +604,7 @@ export function Settings() {
     settings,
     services,
     updateSettings,
+    settingsUnstored,
     simpleMode,
     activeProfile,
     profiles,
@@ -661,8 +654,8 @@ export function Settings() {
   });
   const [saved, setSaved] = useState(false);
   /** The last save did not reach the store, so saving again has to stay possible
-   * although the draft and the screen agree. */
-  const [saveFailed, setSaveFailed] = useState(false);
+   * although the draft and the screen agree, also after leaving Settings. */
+  const [saveFailed, setSaveFailed] = useState(settingsUnstored === true);
   const appearanceSave = useRef(0);
   const [providerStatusRevision, setProviderStatusRevision] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -906,11 +899,18 @@ export function Settings() {
   // of the first paint after a Server Mode session switch.
   const draftProfileId = useRef(settingsProfileId);
   const draftProfileGeneration = useRef(0);
+  const draftBase = useRef(settings);
+  /** What would be lost if this screen, or this profile, were left now. */
+  const leaving = useRef<UnsavedSettings | null>(null);
   useLayoutEffect(() => {
     if (draftProfileId.current === settingsProfileId) return;
     draftProfileId.current = settingsProfileId;
     draftProfileGeneration.current += 1;
-    setDraft(settings);
+    if (leaving.current != null) keepUnsavedSettings(leaving.current);
+    const kept = unsavedSettingsOf(settingsProfileId);
+    forgetUnsavedSettings(settingsProfileId);
+    draftBase.current = settings;
+    setDraft(kept == null ? settings : rebaseDraft(kept.draft, kept.base, settings));
     setSaved(false);
     setSaveFailed(false);
     setSaveError(null);
@@ -921,7 +921,6 @@ export function Settings() {
   // styles. The draft has to follow them in every field that was not edited
   // here. Otherwise Settings offers "Save changes" for a change that is already
   // stored, and pressing it writes the old value back.
-  const draftBase = useRef(settings);
   useLayoutEffect(() => {
     const base = draftBase.current;
     if (base === settings) return;
@@ -938,6 +937,13 @@ export function Settings() {
       mounted = false;
     };
   }, []);
+
+  // A slow save can fail after Settings was left and opened again, and a save
+  // from somewhere else can store the lost change along with its own.
+  useEffect(() => {
+    setSaveFailed(settingsUnstored === true);
+    if (!settingsUnstored) setSaveError(null);
+  }, [settingsUnstored]);
 
   // The store saves a lost change by itself once the server is back.
   useEffect(() => {
@@ -1083,7 +1089,6 @@ export function Settings() {
     if (canSave) keepClearOfSaveBar(document.activeElement);
   }, [canSave, keepClearOfSaveBar]);
   // Leaving Settings used to throw away what was not saved, without a word.
-  const leaving = useRef<UnsavedSettings | null>(null);
   const changedOn = useRef({ draft, tab: unsavedSettingsOf(settingsProfileId)?.tab ?? tab });
   useLayoutEffect(() => {
     if (changedOn.current.draft !== draft) changedOn.current = { draft, tab };
@@ -1092,8 +1097,10 @@ export function Settings() {
       : null;
   });
   useEffect(() => {
-    keepUnsavedSettings(null);
-    return () => keepUnsavedSettings(leaving.current);
+    forgetUnsavedSettings(settingsProfileId);
+    return () => {
+      if (leaving.current != null) keepUnsavedSettings(leaving.current);
+    };
   }, []);
   // The header keeps its place and only says how things are. The buttons are in
   // the bar below, which stays in sight.
@@ -1249,7 +1256,9 @@ export function Settings() {
             { value: "advanced", label: "Advanced" },
           ]}
           onChange={(v) => setExperience(v === "simple")}
-          infoTip="Advanced is the default. Simple hides Calendar, Assistant, and Debrid while keeping the essential screens and settings."
+          infoTip={`Advanced is the default. Simple hides ${
+            serverMode ? "Calendar and Assistant" : "Calendar, Assistant, and Debrid"
+          } while keeping the essential screens and settings.`}
         />
       </div>
 
@@ -3567,10 +3576,16 @@ function ServerConnectionPanel() {
       <div className="settings-source-row">
         <input
           className="settings-server-url-input"
-          type="url"
+          // Not type="url": browsers would call "192.168.1.5:43110" wrong, and the app takes it.
+          type="text"
+          inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           aria-label="Server address"
           value={input}
           onChange={(event) => setInput(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Enter" && !busy) void connect(); }}
           placeholder="https://stream.example.com"
           disabled={envLocked}
         />

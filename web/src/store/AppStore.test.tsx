@@ -21,7 +21,7 @@ import {
 import { render, renderHook, act, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { MediaPreview } from "../models/media";
-import { LOST_SETTINGS_SAVED_EVENT, SERVER_RETURNED_EVENT } from "../lib/serverFetch";
+import { LOST_SETTINGS_SAVED_EVENT, PROFILE_CHANGED_EVENT, SERVER_RETURNED_EVENT } from "../lib/serverFetch";
 import type { AppServices, AppSettings } from "../data/settings";
 import type { CachedResolutionRecord } from "../storage/models";
 import { createProgressWriteQueue } from "./progressWriteQueue";
@@ -561,6 +561,10 @@ describe("Local profile switching", () => {
     const { result } = await renderStore();
     expect(swapLocalProfileStore).not.toHaveBeenCalled(); // booted on default
     getActiveProfileId.mockResolvedValue("abc");
+    // The mark for unsaved settings follows this.
+    const shown: string[] = [];
+    const onShown = (event: Event) => shown.push((event as CustomEvent<string>).detail);
+    window.addEventListener(PROFILE_CHANGED_EVENT, onShown);
 
     let res: { ok: boolean; reason?: string } | undefined;
     await act(async () => {
@@ -572,6 +576,8 @@ describe("Local profile switching", () => {
     expect(setActiveProfileId).toHaveBeenCalledWith("abc");
     expect(updateProfileRecord).toHaveBeenCalledWith("abc", expect.objectContaining({ lastUsedAt: expect.any(Number) }));
     expect(result.current.activeProfile?.id).toBe("abc");
+    expect(shown).toEqual(["local:abc"]);
+    window.removeEventListener(PROFILE_CHANGED_EVENT, onShown);
     registryProfiles.pop();
   });
 
@@ -1143,9 +1149,12 @@ describe("updateSettings", () => {
     saveSettingsToStore.mockRejectedValueOnce(new Error("The server could not be reached."));
 
     const lost = settings({ theme: "noir" });
+    expect(result.current.settingsUnstored).toBe(false);
     await act(async () => expect(await result.current.updateSettings(lost)).toEqual({ ok: false }));
+    expect(result.current.settingsUnstored).toBe(true);
     const next = settings({ theme: "noir", dataSaver: true });
     await act(async () => expect(await result.current.updateSettings(next)).toEqual({ ok: true }));
+    expect(result.current.settingsUnstored).toBe(false);
     expect(saveSettingsToStore).toHaveBeenLastCalledWith(next, { previous: settings() });
 
     // Stored now, so the one after that only sends its own change.
@@ -1424,6 +1433,7 @@ describe("recordResume", () => {
       progressSeconds: 95,
       durationSeconds: 100,
       completed: true,
+      lastWatched: expect.any(String),
       episodeId: null,
     }));
   });
@@ -1439,6 +1449,7 @@ describe("recordResume", () => {
       progressSeconds: 42,
       durationSeconds: 100,
       completed: false,
+      lastWatched: expect.any(String),
       episodeId: "s2e5",
     }));
   });
@@ -1453,6 +1464,7 @@ describe("recordResume", () => {
       progressSeconds: 40,
       durationSeconds: 100,
       completed: false,
+      lastWatched: expect.any(String),
       episodeId: null,
     }));
 
@@ -1464,6 +1476,7 @@ describe("recordResume", () => {
       progressSeconds: 10,
       durationSeconds: null,
       completed: false,
+      lastWatched: expect.any(String),
       episodeId: null,
     }));
 
@@ -1475,6 +1488,7 @@ describe("recordResume", () => {
       progressSeconds: 10,
       durationSeconds: 0,
       completed: false,
+      lastWatched: expect.any(String),
       episodeId: null,
     }));
   });

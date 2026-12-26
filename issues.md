@@ -4989,3 +4989,343 @@ Design observations rather than defects; each works as built.
   and "Enabled" are green. "owner" is level with "Sign out", and on phones the details of an
   entry start under its title.
 - **Verified:** looked at in Chrome at 1280 and 390.
+
+The entries 422 to 436 were found on 2026-12-25 by three independent reviewers who read the
+14 drafts and had not written them. Each fix has a test that fails without it, unless the entry
+says otherwise.
+
+## 422. A place saved late replaced a newer one, and undid "watched" (fixed)
+
+- **Where:** `web/src/store/progressWriteQueue.ts`. Came with 374.
+- **What happened:** a tablet lost its server at minute 20. The film was finished on the TV. When
+  the tablet was back, it sent minute 20: no longer watched, and back in Continue Watching.
+  "Mark watched" on the same tablet was undone the same way.
+- **Fix:** a place carries the time it was reached. Before a late one is sent, the app asks for
+  the stored one and lets the newer win. The late one is also dropped when the title was marked
+  watched by hand, which keeps the old time, or was taken out of the history meanwhile.
+
+## 423. The desktop player could take the real end of a film for a broken connection (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`. Came with 372.
+- **What happened:** the player waited to hear the exact place of a jump. At 2x or 3x that place
+  is often never reported. At the end of the film it then went back to the old jump instead of
+  finishing.
+- **Fix:** one second after a jump, the reported place is where the film really is.
+
+## 424. A film could start in the background on Android TV (fixed)
+
+- **Where:** `android-tv/app/src/main/java/com/yawf/stream/tv/MainActivity.java`.
+- **What happened:** jump outside the converted part, then press Home while "Going to ..." shows.
+  The wait was not paused, so the film started, with sound, behind the home screen.
+- **Fix:** leaving the app also pauses a film that waits for a jump.
+- **Verified:** on the Android TV emulator with the remote. Before, the film ran on for as long as
+  it was watched behind the home screen. Now it is silent and waits, paused, at the new place.
+
+## 425. A queued next episode left Continue Watching while its length was unknown (fixed)
+
+- **Where:** the history route in `server/src/app.ts`. 90 was only half fixed.
+- **What happened:** without a length the comparison in the database is neither true nor false,
+  and that counted as "past the first moments".
+- **Fix:** an unknown length keeps the episode queued.
+
+## 426. The question before Direct P2P opened behind the sources of a series (fixed)
+
+- **Where:** `web/src/components/Confirm.css`.
+- **What happened:** the sources of an episode are a page of their own that lies above
+  everything. The question opened below it: nothing visible happened, and playback never started.
+- **Fix:** questions lie above every page that can ask one.
+- **Verified:** a check of the layers in `scripts/check_app_responsive_contract.mjs`.
+
+## 427. After closing the sources, the highlight went to the wrong episode (fixed)
+
+- **Where:** `web/src/components/useModalA11y.ts`.
+- **What happened:** open episode 1, go back, open episode 5, go back: the highlight was on
+  episode 1. The same for the command palette, the menu, the filters and the reset question.
+- **Fix:** a dialog that was closed takes a new place to return to when it opens again. One that
+  only waits under the player keeps its place, as before.
+
+## 428. A subtitle chosen on the desktop could leave Android TV without subtitles (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** a subtitle without a language is remembered by its number. The TV looked for
+  a language called "3" and showed nothing.
+- **Fix:** a number means that subtitles are wanted, in your usual language.
+
+## 429. Pressing "Start hosting" twice could break both starts (fixed)
+
+- **Where:** `web/src-tauri/src/server_host.rs`.
+- **What happened:** the first start copies a program for a while, and nothing shows that yet. A
+  second press started another server, which ended the first one.
+- **Fix:** the second press waits for the first start.
+- **Verified:** in the Mac app, with the copying done again as on the first start: page left and
+  opened again meanwhile. The button says "Starting" and is locked, and one server runs. The
+  second press itself was only checked by reading.
+
+## 430. "Back" could stop working in the Android TV app after leaving it with "Back" (fixed)
+
+- **Where:** `MainActivity.java`, already so before this work.
+- **What happened:** Android may keep an app alive after "Back". It had been switched off to
+  leave, and nothing switched it on again.
+- **Fix:** it is switched on again right after leaving.
+- **Verified:** by a test of the source text. Android TV 16 itself closes the app completely, also
+  when it was opened from the home screen, so the fault could not be brought about there. "Back"
+  works before and after the change.
+
+## 431. Unsaved settings were forgotten when another profile opened Settings (fixed)
+
+- **Where:** `web/src/screens/settings/unsavedSettings.ts`.
+- **What happened:** the app kept one set of unsaved changes for everybody. The other profile saw
+  the mark at Settings, and opening Settings there threw the changes away.
+- **Fix:** each profile keeps its own, and the mark shows only for the profile it belongs to. That
+  also holds when the profile is switched while Settings is open. One rare gap stays: a change that
+  happens to be the same as what the other profile has stored is not kept then.
+
+## 432. After a failed save, reopening Settings said "Up to date" (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`, `web/src/store/AppStore.tsx`.
+- **What happened:** "Could not save" was remembered only as long as Settings stayed open. Opened
+  again, there was no way to save, and the change was lost at the next start.
+- **Fix:** Settings asks whether the last save arrived, and offers "Save again". It also notices a
+  slow save that fails after Settings was opened again.
+
+## 433. Search was empty when only the films or only the series did not load (fixed)
+
+- **Where:** `web/src/screens/Search.tsx`.
+- **What happened:** with "Movies" chosen there was no heading, no message and no "Try again".
+- **Fix:** the message and "Try again" appear for the type that did not load.
+
+## 434. The activity list called the monthly data cap a "Stream limit" (fixed)
+
+- **Where:** `web/src/screens/settings/auditActionLabel.ts`.
+- **Fix:** "Monthly data cap set" and "Monthly data cap removed".
+
+## 435. "That didn't reach the TV" disappeared after a second (fixed)
+
+- **Where:** `web/src/components/PhoneRemote.tsx`.
+- **What happened:** the phone asks the TV every second how it is, and the answer replaced the
+  message.
+- **Fix:** it stays until the next press, or until the phone is disconnected.
+
+## 436. Settings and the first setup treated a home address differently (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`; the shared rule is in `web/src/lib/homeHost.ts`.
+- **What happened:** `nas:43110` worked in the first setup. In Settings the app tried a secure
+  connection, which a server at home does not have.
+- **Fix:** both use the same rule.
+
+## 437. On Windows, the server gave up deleting a stream's files at the first try (fixed)
+
+- **Where:** `server/src/transcodeSession.ts`.
+- **What happened:** Windows can hold a file for a moment after the converter has ended. The
+  server then reported the old stream as not closed, or left its folder behind. Most likely the
+  cause of a test that failed on one of two equal Windows runs on GitHub.
+- **Fix:** it tries again for up to a second and a half.
+- **Test:** none of its own; the existing ones for closing a stream pass.
+
+## 443. In the desktop player, the list of speeds hid 2× and 3× (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.css`.
+- **What happened:** the lists for speed, sound, subtitles and settings were at most 46% of the
+  window high. In a normal window the speeds ended right after 1.75×, with nothing to show that
+  more follow. The settings ended in the same way.
+- **Fix:** the lists use the free height up to the buttons at the top. All nine speeds fit even
+  into the smallest window. A longer list has a light lower edge while more follows.
+
+## 454. Small text was too pale in many places (fixed)
+
+- **Where:** `web/src/theme/theme.css`, and the styles of Settings, Library, Calendar, filters and
+  categories.
+- **What happened:** all 13,000 texts of the app were measured against the picture behind them, in
+  three color styles, wide and on a phone. 346 were below the usual limit for readable text
+  (4.5 to 1). In the dark styles: small notes and the green "Ready" and "Online" on the Server
+  page, "Remove" in Library, chosen filters, the names of categories without a picture, and the
+  white text of "Curate" (Search) and of the red "Delete" in Library. Red error messages in
+  Midnight were just at the limit.
+- **Fix:** lighter green, grey and red for text, dark text on bright buttons. Lists inside a panel
+  are darker than the panel instead of lighter.
+- **Verified:** measured again. What is left is text that slides under the menu at the bottom of
+  a phone while scrolling.
+
+## 455. In the light style, parts of the dark windows were hard to read (fixed)
+
+- **Where:** `web/src/components/TierOnboarding.css`, `VideoPlayer.css`, `EmbeddedPlayer.css`,
+  `ServerModeGate.css`.
+- **What happened:** the first welcome window, the player and the sign-in page stay dark in the
+  light style, but took a few of its colors. "Get started" and "Back" were dark on dark,
+  "Search" for subtitles was white on pale violet, and the ring around the selected field was
+  dark violet on nearly black. On a TV the ring is the only sign of where you are.
+- **Fix:** these windows use the colors of the dark style.
+
+## 456. "Transcoding matrix" on the Server page stuck together (fixed)
+
+- **Where:** `web/src/screens/Settings.css`.
+- **What happened:** heading, list and note had no space between them.
+- **Fix:** the same spacing as the other blocks.
+
+## 457. With text at double size, two windows did not fit (fixed)
+
+- **Where:** `web/src/components/KeyboardShortcuts.css`, `WelcomeGuide.css`.
+- **What happened:** in the list of shortcuts, "⌘K / Ctrl K" covered its explanation. In the
+  tour, "7 / 7" broke into two lines and "Get started" went past the edge.
+- **Fix:** the column of keys grows with the text, and the buttons of the tour move to a new line.
+
+## 458. With large system text on Android, names in the phone menu were cut off (fixed)
+
+- **Where:** `web/src/components/NavRail.css`, `web/src/lib/systemTextSize.ts`,
+  `web/src/screens/LibraryScreens.css`, `web/src/components/VideoPlayer.css`.
+- **What happened:** Android enlarges the text of an app by the size set for the whole phone. At
+  double size, "Discover" and "Watchlist" in the menu at the bottom were cut off, "Import" on the
+  Watchlist page went past the edge, and "Forward 10" in the player stuck out of its button. In a
+  browser with a large text size the menu was cut off in the same way.
+- **Fix:** the names in the menu stop growing where they would no longer fit. "Import" moves below
+  the heading. The buttons in the player are as wide as their text, also at the normal size,
+  where "Forward 10" used to break into two lines.
+- **Verified:** in the Android app (emulator) at 1.3 times and at double size, all pages, the
+  player with its lists, the profile menu and the filters.
+
+## 459. The hint for "Simple" named a page a server profile does not have (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`.
+- **What happened:** "Simple hides Calendar, Assistant, and Debrid". Signed in to a server there
+  is no Debrid page, with or without Simple.
+- **Fix:** there the hint names Calendar and Assistant only.
+- **Verified:** in the Android TV app (emulator) with the remote, and by a test.
+
+## 460. The search field was hard to read on a bright picture (fixed)
+
+- **Where:** `web/src/components/GlobalSearch.css`.
+- **What happened:** on a wide window the field lies on the large picture of Discover and was
+  see-through. Over snow or a bright sky, the pale words "Search movies & shows" nearly vanished.
+  On phones and TVs it was solid already.
+- **Fix:** solid everywhere, like the round profile picture next to it.
+- **Verified:** seen on five pictures and in four color styles.
+
+## 461. Dark text on a dark grey button in the large picture (fixed)
+
+- **Where:** `web/src/components/HeroSpotlight.tsx`.
+- **What happened:** "More info" or "Play" takes its color from the picture. For greyish pictures
+  that was a dark grey, with dark text on it (3 to 1).
+- **Fix:** the color is lightened until the text reads well on it (5.5 to 1), in every style.
+- **Verified:** measured and seen on all five sample films.
+
+## 462. Seven pictures of the sample catalog no longer existed (fixed)
+
+- **Where:** `web/src/data/fixtures.ts`.
+- **What happened:** the posters of "Twisters", "Conclave" and "The Walking Dead", and the large
+  pictures of four titles, were gone at the source. The first series, "Breaking Bad", had
+  none behind its title.
+- **Fix:** pictures that exist. All 60 were viewed next to their titles.
+
+## 463. On a small Windows screen, the bottom of the window was behind the taskbar (fixed)
+
+- **Where:** `web/src-tauri/tauri.conf.json`.
+- **What happened:** the window opened 860 high, also where the screen has less room, as on a
+  laptop at 150% scale. "Settings" in the menu was cut off.
+- **Fix:** the window opens in the middle and never larger than the free part of the screen.
+- **Verified:** the installed Windows app on a screen of 1024x768 and one of 1920x1080, and the
+  Linux app on 1024x768. The whole window is visible.
+
+## 464. Once there is a Windows version, four texts are wrong (open)
+
+- **Where:** `web/src/screens/Settings.tsx` (three), `web/src/components/FirstRunWizard.tsx`.
+- **What happens:** they say "There is no Windows version yet", which is true today. The Windows app
+  says so as well, but only testers have it.
+- **To do:** take the sentence out when the Windows version is published.
+
+## 465. The app named a Mac player on Windows and Linux (fixed)
+
+- **Where:** `web/src/components/VideoPlayer.tsx`.
+- **What happened:** below "Open in external player" it said "VLC, IINA, mpv, or your device
+  player". IINA exists on Macs only.
+- **Fix:** "VLC, mpv or another installed player".
+
+## 466. On Windows, "Use Local Mode" ended in an empty window (fixed in draft #316)
+
+- **Where:** `web/src/main.tsx`, the service worker of the app's own pages.
+- **What happened:** after "Use Local Mode" on a server's sign-in page, the window was empty and
+  see-through. The app's own pages had saved a service worker, and on Windows its requests miss the
+  app and go to port 80 of the computer. The same cause can hit the second start of the app.
+- **Fix:** not in these parts. Draft #316 (Windows) stops the app's own pages from saving a worker
+  and removes a saved one.
+- **Verified:** a Windows installer of all parts with the seven Windows drafts goes back to its own
+  pages, and so do its second and third start.
+
+## 467. The large titles cut off the tails of p and y (fixed)
+
+- **Where:** `web/src/components/HeroSpotlight.css`, `web/src/components/player/PlayerPauseOverlay.css`.
+- **What happened:** in the large picture on Discover the bottom of the "p" in "Inception" was
+  missing: 5 pixels on Windows, 2 on a Mac and on Linux. Accents of capital letters lost their top.
+  The same was true for the title of a paused film in a small window of the desktop app.
+- **Cause:** the box hides what sticks out of it, and its lines are lower than the letters.
+- **Fix:** a little room inside the box, and lines slightly further apart. The title stays where it was.
+- **Verified:** measured in Chrome and Safari's engine with the letter heights of a Mac, Windows and
+  Linux. Every other text of the app was measured the same way: 19,206 texts, wide and on a phone.
+
+## 468. "Please enter a URL" on a server address that works (fixed)
+
+- **Where:** `web/src/screens/Settings.tsx`, "Connect to a server".
+- **What happened:** an address without `http://`, such as `192.168.1.5:43110`, connects. Still the
+  browser showed "Please enter a URL" next to it, because the field was of the type for full web
+  addresses. The Enter key did nothing there.
+- **Fix:** a text field with the keyboard for addresses, as in the first setup. Enter connects.
+
+## 469. "Stremio Addon" was cut off in the list of source types on Linux (fixed)
+
+- **Where:** `web/src/screens/Settings.css`, Settings > Sources.
+- **What happened:** the list had a fixed smallest width, too narrow for the wider font of Linux.
+- **Fix:** the list is as wide as its longest name.
+
+## 470. A long title in the large picture was cut although there was room (fixed)
+
+- **Where:** `web/src/screens/Discover.css`.
+- **What happened:** on a computer "The Lord of the Rings: The Fellowship of the Ring" ended after
+  "The Lord of the Rings: The...". The title may be 760 pixels wide, but the room for the menu on
+  the left was taken from that, so about 420 were left. The older versions have this too.
+- **Fix:** the menu's room comes on top, and the limit grows with a wide window.
+- **Verified:** seen at six widths from 768 to 2560, on all five sample pictures.
+
+## 471. The year next to "Featured" was hard to read on a bright picture (fixed)
+
+- **Where:** `web/src/components/HeroSpotlight.css`.
+- **What happened:** the year had no dark background like the rating next to it. On the flames of "The
+  Dark Knight" it almost disappeared. The shadow of the title ended in a visible hard edge.
+- **Fix:** the year is white with a dark outline, and the title's shadow is no longer cut off.
+- **Verified:** seen on flames, snow and skin tones, wide and on a phone.
+
+## 472. Small buttons that could not be pressed looked like ones that could (fixed)
+
+- **Where:** `web/src/theme/theme.css` and `web/src/screens/Settings.css`. Easiest to see in Settings >
+  Install & setup > "Host from this desktop".
+- **What happened:** before hosting starts, "Stop", "Open hosted app" and "Share" do nothing. They
+  looked ready and lit up under the mouse. They also sat lower than "Start hosting" beside them.
+- **Fix:** they fade like the large buttons, stay still under the mouse, and share one middle line.
+- **Verified:** seen in the Mac app.
+
+## 473. The remaining time could hardly be read on a bright film (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.css`, the player of the desktop apps.
+- **What happened:** the two times beside the seek bar are white and had only a thin shadow. On a white
+  part of the film, such as snow, "-4:45" almost disappeared.
+- **Fix:** they sit on the same dark ground as the buttons.
+- **Verified:** seen in the Mac app during a film. The browser's player was measured on a white
+  picture in six shapes: every label is readable there.
+
+## 474. The start page could slide sideways while it was loading (fixed)
+
+- **Where:** `web/src/screens/Discover.css`.
+- **What happened:** the row of grey placeholder cards is wider than the window. Until the real page
+  came, the Linux app showed a scroll bar at the bottom, and on a phone the page could be pushed
+  aside by 710 pixels.
+- **Fix:** the row is cut off at the edge, as the real rows are.
+- **Verified:** measured on every frame while six pages appear, at three window sizes.
+
+## 475. Subtitles sat left of the middle on a sideways Android phone (fixed)
+
+- **Where:** `web/src/lib/captionLayout.ts`.
+- **What happened:** sideways, a film is usually narrower than the phone. Chrome and Android's web
+  engine then move the subtitle to the left by a share of its own width: about 65 pixels on a
+  screen of 844. Entry 308 corrected the same rule for the height only. A zoomed film had it too.
+- **Fix:** in those engines the subtitle gets a box that ends up in the middle.
+- **Verified:** the rule was measured with seven different boxes. The subtitle is exactly in the
+  middle on two sideways phones, an upright phone and a tablet, with and without zoom. Five new
+  tests fail without the fix.

@@ -789,15 +789,16 @@ export function Detail() {
   // Each portal owns its own modal focus scope. Suspending the outer Detail
   // scope while the streams page is open prevents its Tab handler from pulling
   // focus back out of the body-level portal.
+  const underOtherLayer = player != null || trailerVisible || openingNext != null;
   const rootRef = useModalA11y<HTMLDivElement>(
     closeDetail,
-    player == null && !trailerVisible && openingNext == null,
+    underOtherLayer ? "paused" : true,
     streamsPageVisible,
     true,
   );
   const streamsPageRef = useModalA11y<HTMLDivElement>(
     closeDetailSources,
-    streamsPageVisible && player == null && !trailerVisible && openingNext == null,
+    streamsPageVisible && (underOtherLayer ? "paused" : true),
     false,
     true,
   );

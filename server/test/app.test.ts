@@ -1900,6 +1900,16 @@ describe("YAWF Stream server", () => {
     expect(await continuing()).toEqual([
       expect.objectContaining({ episodeId: "s1e3", queuedNext: true }),
     ]);
+    // The TV can play for a while before it learns the length.
+    expect((await put({ progressSeconds: 0, durationSeconds: null, queuedNext: true, episodeId: "s1e4" })).statusCode).toBe(200);
+    const unknownLength = json<{ item: { queuedNext: boolean } }>(
+      await put({ progressSeconds: 40, durationSeconds: null, episodeId: "s1e4" }),
+    );
+    expect(unknownLength.item.queuedNext).toBe(true);
+    expect(await continuing()).toEqual([
+      expect.objectContaining({ episodeId: "s1e4", queuedNext: true }),
+    ]);
+    expect((await put({ progressSeconds: 4, durationSeconds: 300, queuedNext: true })).statusCode).toBe(200);
     // Past the first 2%, it is an ordinary resume.
     const resumed = json<{ item: { queuedNext: boolean } }>(
       await put({ progressSeconds: 30, durationSeconds: 300 }),

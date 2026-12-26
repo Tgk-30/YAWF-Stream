@@ -148,8 +148,7 @@ public final class MainActivity extends ComponentActivity {
                         askPageToHandleBack(this);
                         return;
                     }
-                    setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
+                    leaveApp(this);
                 }
             }
         );
@@ -257,8 +256,15 @@ public final class MainActivity extends ComponentActivity {
             return;
         }
         if (webView != null && webView != view) return;
+        leaveApp(callback);
+    }
+
+    /** Android may keep the app alive here, and Back has to work in it again
+     *  when it is reopened. */
+    private void leaveApp(OnBackPressedCallback callback) {
         callback.setEnabled(false);
         getOnBackPressedDispatcher().onBackPressed();
+        callback.setEnabled(true);
     }
 
     private void createWebApp() {
@@ -1344,7 +1350,8 @@ public final class MainActivity extends ComponentActivity {
     protected void onPause() {
         super.onPause();
         mainHandler.removeCallbacks(progressReporter);
-        if (player != null) player.pause();
+        // The shown player also forgets that a jump was to go on playing.
+        if (player != null) shownPlayer().pause();
         if (webStartupGate.isReady()) CookieManager.getInstance().flush();
     }
 

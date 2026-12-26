@@ -43,6 +43,16 @@
 .lib-import-btn {
   flex: 0 0 auto;
 }
+/* With very large text the button goes below the heading, not past the edge. */
+.lib-head,
+.lib-head-row {
+  flex-wrap: wrap;
+}
+.lib-head > :first-child,
+.lib-head-row > :first-child {
+  flex: 1 1 0;
+  min-width: min-content;
+}
 
 .lib-folders {
   display: flex;
@@ -108,7 +118,7 @@
 }
 .lib-remove:hover {
   border-color: rgba(250, 115, 115, 0.6);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .lib-remove:focus-visible {
   outline: 2px solid rgb(var(--accent-rgb));
@@ -177,15 +187,16 @@
   gap: calc(6px * var(--density-scale));
 }
 .btn-danger {
-  background: var(--danger, #e5484d);
+  background: var(--danger);
   border-color: transparent;
-  color: #fff;
+  color: var(--on-accent);
 }
 .btn-danger:hover {
   filter: brightness(1.08);
 }
 .btn-danger-ghost {
-  color: var(--danger, #e5484d);
+  background: rgba(var(--danger-rgb), 0.08);
+  color: var(--danger-text);
   border-color: rgba(var(--danger-rgb), 0.4);
 }
 .btn-danger-ghost:hover {

@@ -185,11 +185,6 @@ html[data-tv-mode="true"] .app-content > .global-search {
   margin: var(--sp-lg) 0 var(--sp-md) var(--sp-xl);
 }
 
-html[data-tv-mode="true"] .app-content > .global-search.glass-raised {
-  background: var(--bg-2);
-  backdrop-filter: none;
-}
-
 html[data-tv-mode="true"] .app-content > .profile-menu {
   grid-area: tv-profile;
   position: relative;

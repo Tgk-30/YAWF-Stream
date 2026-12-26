@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 const phaseStarted = performance.now();
@@ -12,6 +12,9 @@ phase("module");
 const lockPath = process.argv[2];
 if (lockPath == null) throw new Error("Database lease path is required.");
 
+// Sixteen pages are enough to overflow the four-page cache. Two megabytes took
+// up to ten seconds of synchronous writes on a slow Windows disk.
+const PAYLOAD_BYTES = 65_536;
 const sqlite = new DatabaseSync(lockPath);
 phase("open");
 sqlite.exec(`
@@ -19,15 +22,21 @@ sqlite.exec(`
   PRAGMA synchronous = FULL;
   PRAGMA cache_size = 4;
   CREATE TABLE unrelated (id INTEGER PRIMARY KEY, payload BLOB NOT NULL);
-  INSERT INTO unrelated (payload) VALUES (zeroblob(2097152));
+  INSERT INTO unrelated (payload) VALUES (zeroblob(${PAYLOAD_BYTES}));
 `);
 phase("seed-commit");
 sqlite.exec("BEGIN IMMEDIATE;");
 phase("begin");
-sqlite.exec("UPDATE unrelated SET payload = randomblob(2097152) WHERE id = 1;");
+sqlite.exec(`UPDATE unrelated SET payload = randomblob(${PAYLOAD_BYTES}) WHERE id = 1;`);
 phase("update");
 const journalPath = `${lockPath}-journal`;
-if (!existsSync(journalPath) || statSync(journalPath).size <= 512) {
+const journal = existsSync(journalPath) ? readFileSync(journalPath) : Buffer.alloc(0);
+// The magic number and at least one saved page: SQLite would roll this back.
+if (
+  journal.length <= 512 ||
+  journal.toString("hex", 0, 8) !== "d9d505f920a163d7" ||
+  journal.readUInt32BE(8) === 0
+) {
   throw new Error("Fixture did not create a hot rollback journal.");
 }
 phase("journal-validated-ready");

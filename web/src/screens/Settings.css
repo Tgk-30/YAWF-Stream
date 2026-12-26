@@ -886,7 +886,7 @@
 
 .settings-segmented button.is-active {
   color: var(--text-primary);
-  background: rgba(var(--accent-rgb), 0.36);
+  background: rgba(var(--accent-rgb), 0.28);
   box-shadow:
     inset 0 0 0 2px rgba(var(--accent-rgb), 0.78),
     0 0 0 1px rgba(255, 255, 255, 0.12);
@@ -1126,6 +1126,13 @@
   min-height: 44px;
 }
 
+/* A row that starts with a large button holds only buttons: one middle line. */
+@media (min-width: 561px) {
+  .settings-source-row > .btn:first-child ~ .chip {
+    align-self: center;
+  }
+}
+
 .settings-source-row > input,
 .settings-source-row > select {
   flex: 1 1 190px;
@@ -1207,7 +1214,7 @@
   gap: var(--sp-sm);
   padding: var(--sp-sm);
   border-radius: var(--r-sm);
-  background: var(--glass-tint-control);
+  background: var(--inset-tint);
 }
 .settings-invite-link code {
   flex: 1 1 auto;
@@ -1226,10 +1233,15 @@
   gap: calc(2px * var(--density-scale));
   padding: var(--sp-sm);
   border-radius: var(--r-sm);
-  background: var(--glass-tint-control);
+  background: var(--inset-tint);
 }
 .settings-usage-grid strong {
   font-size: 1rem;
+}
+.settings-transcode-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-sm);
 }
 .settings-usage-list {
   display: flex;
@@ -1250,7 +1262,7 @@
   justify-content: space-between;
   gap: var(--sp-md);
   padding: var(--sp-sm);
-  background: var(--glass-tint-control);
+  background: var(--inset-tint);
   font-size: 0.8125rem;
   content-visibility: auto;
   contain-intrinsic-size: 44px;
@@ -1317,7 +1329,8 @@
 }
 .settings-source-main {
   display: grid;
-  grid-template-columns: minmax(136px, 0.4fr) minmax(0, 1fr);
+  /* The list is as wide as its longest name, also in a wider system font. */
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
   gap: var(--sp-sm);
   flex: 1 1 420px;
   min-width: 0;
@@ -1377,7 +1390,7 @@
   padding: 0 calc(9px * var(--density-scale));
   border: 0.75px solid var(--glass-border);
   border-radius: var(--r-pill);
-  background: var(--glass-tint-control);
+  background: var(--inset-tint);
   font-size: 0.75rem;
   color: var(--text-secondary);
   cursor: pointer;
@@ -1398,7 +1411,7 @@
   cursor: pointer;
 }
 .settings-source-remove:hover {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .settings-source-remove:disabled {
   cursor: not-allowed;
@@ -1453,7 +1466,7 @@
   color: var(--accent);
 }
 .settings-status.is-error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* The result of an action on a long page. Stays in view while the page
@@ -1557,7 +1570,7 @@
   color: var(--success);
 }
 .settings-provider-result.is-error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .settings-diagnostics {
@@ -1606,7 +1619,7 @@
 }
 
 .settings-diagnostic-results .is-error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .settings-version {
@@ -2705,7 +2718,7 @@
   transition: color 0.14s, background 0.14s, border-color 0.14s;
 }
 .settings-profile-remove:hover {
-  color: var(--danger);
+  color: var(--danger-text);
   background: rgba(248, 113, 113, 0.1);
   border-color: rgba(248, 113, 113, 0.32);
 }

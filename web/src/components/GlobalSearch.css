@@ -9,7 +9,13 @@
   border-radius: var(--r-pill);
   width: 320px;
   min-height: 44px;
-  background: var(--glass-tint-raised);
+}
+
+/* Solid: on Discover the field lies on a picture of any brightness, and content
+   scrolls beneath it. The compound selector wins over the shared glass. */
+.global-search.glass-raised {
+  background: var(--bg-2);
+  backdrop-filter: none;
 }
 
 .global-search input {
@@ -70,12 +76,6 @@
       calc(max(var(--sp-lg), var(--safe-area-right)) + calc(44px * var(--density-scale)) + var(--sp-sm))
       0
       max(var(--sp-lg), var(--safe-area-left));
-  }
-
-  /* Keep content legible as it scrolls beneath the sticky search field. */
-  .global-search.glass-raised {
-    background: var(--bg-2);
-    backdrop-filter: none;
   }
 }
 

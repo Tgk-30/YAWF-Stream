@@ -973,6 +973,23 @@ describe("Settings · ServerConnectionPanel connect", () => {
     await waitFor(() => expect(reload).toHaveBeenCalled());
   });
 
+  it.each([
+    ["nas:43110", "http://nas:43110"],
+    ["server.lan:43110", "http://server.lan:43110"],
+    ["100.101.1.2:43110", "http://100.101.1.2:43110"],
+    ["stream.example.com", "https://stream.example.com"],
+  ])("opens %s the way the first-run setup does", async (typed, opened) => {
+    global.fetch = vi.fn(async () => ({ ok: false, status: 502, text: async () => "" })) as unknown as typeof fetch;
+    renderAt("install");
+    fireEvent.click(await screen.findByRole("button", { name: /Connect to server/ }));
+    const field = screen.getByPlaceholderText<HTMLInputElement>("https://stream.example.com");
+    fireEvent.change(field, { target: { value: typed } });
+    // The browser must not say "Please enter a URL" about an address that works.
+    expect(field.validity.valid).toBe(true);
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(`${opened}/api/health`, expect.anything()));
+  });
+
   it("shows the owner-setup message when the server reports setupRequired", async () => {
     const reload = stubReload();
     global.fetch = vi.fn(async () => ({
