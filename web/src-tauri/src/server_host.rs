@@ -166,9 +166,26 @@ fn repo_root() -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// Tauri gives the app's own folder as `\\?\C:\...` on Windows. The server
+/// checks that its folder is the one Windows reports, which has no such prefix,
+/// and stops at once when the two differ.
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let Some(rest) = path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) else {
+        return path;
+    };
+    if let Some(share) = rest.strip_prefix(r"UNC\") {
+        return PathBuf::from(format!(r"\\{share}"));
+    }
+    match rest.as_bytes() {
+        [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic() => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 fn resource_server_dirs<R: Runtime>(app: &AppHandle<R>) -> Vec<PathBuf> {
     app.path()
         .resource_dir()
+        .map(without_verbatim_prefix)
         .map(|resource_dir| {
             vec![
                 resource_dir.join("server"),
@@ -886,7 +903,24 @@ pub fn desktop_server_stop<R: Runtime>(
 
 #[cfg(test)]
 mod desktop_env_tests {
-    use super::{desktop_env_from, search_path_with};
+    use super::{desktop_env_from, search_path_with, without_verbatim_prefix};
+
+    #[test]
+    fn the_server_gets_its_folder_the_way_windows_reports_it() {
+        for (given, wanted) in [
+            (r"\\?\C:\Users\me\YAWF Stream", r"C:\Users\me\YAWF Stream"),
+            (r"\\?\UNC\nas\apps\YAWF", r"\\nas\apps\YAWF"),
+            // Nothing shorter names these, so they stay as they are.
+            (r"\\?\Volume{1}\YAWF", r"\\?\Volume{1}\YAWF"),
+            (r"C:\YAWF", r"C:\YAWF"),
+            ("/usr/lib/yawf", "/usr/lib/yawf"),
+        ] {
+            assert_eq!(
+                without_verbatim_prefix(given.into()),
+                std::path::PathBuf::from(wanted)
+            );
+        }
+    }
 
     #[test]
     fn the_hosted_server_finds_the_packaged_tools_before_any_others() {
