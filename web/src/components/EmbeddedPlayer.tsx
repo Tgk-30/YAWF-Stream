@@ -282,6 +282,8 @@ const VIDEO_MARGIN_BOTTOM = 0;
  *  timer is re-armed whenever demuxer data is still flowing, so this only ever
  *  fires for genuinely dead streams. */
 const FIRST_FRAME_WATCHDOG_MS = 25_000;
+/** By then the video window of a film that opens paused is there. */
+const PAUSED_PICTURE_MS = 4000;
 /** How long a jump may take before the player says that it is loading. */
 const JUMP_NOTICE_MS = 500;
 /** This long after a jump, the reported place is where the film really is. */
@@ -696,6 +698,7 @@ export function EmbeddedPlayer({
   const [paused, setPaused] = useState(false);
   const [dur, setDur] = useState(0);
   const [buffering, setBuffering] = useState(true);
+  const [hasPicture, setHasPicture] = useState(false);
   const [volume, setVolume] = useState(100);
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -864,6 +867,8 @@ export function EmbeddedPlayer({
   const menuOpenRef = useRef(false);
   const nativeSubtitleIdsRef = useRef<Map<string, number>>(new Map());
   const nativeCustomSubtitleActiveRef = useRef(false);
+  /** The last choice among Off and the film's own subtitles. */
+  const chosenSidRef = useRef<string | null>(null);
   const wasCastSuspendedRef = useRef(false);
   const castSuspendedRef = useRef(castSuspended);
   const pausedBeforeCastRef = useRef(false);
@@ -1103,6 +1108,7 @@ export function EmbeddedPlayer({
   useEffect(() => {
     nativeSubtitleIdsRef.current.clear();
     nativeCustomSubtitleActiveRef.current = false;
+    chosenSidRef.current = null;
     setSubtitleAttachError(null);
   }, [url]);
 
@@ -1125,6 +1131,7 @@ export function EmbeddedPlayer({
         cancelled = true;
       };
     }
+    chosenSidRef.current = null;
     void (async () => {
       try {
         let nativeId = nativeSubtitleIdsRef.current.get(active.id);
@@ -1137,7 +1144,15 @@ export function EmbeddedPlayer({
           nativeSubtitleIdsRef.current.set(active.id, nativeId);
           await refreshTracks();
         }
-        if (cancelled) return;
+        if (cancelled) {
+          // mpv shows a subtitle as soon as it is added. Off, or another one,
+          // may have been chosen while this one was still loading.
+          if (chosenSidRef.current != null) {
+            setActiveSid(chosenSidRef.current);
+            void setProperty("sid", chosenSidRef.current);
+          }
+          return;
+        }
         nativeCustomSubtitleActiveRef.current = true;
         setSubtitleAttachError(null);
         setActiveSid(String(nativeId));
@@ -1194,6 +1209,9 @@ export function EmbeddedPlayer({
     let jumpingTimer: number | undefined;
     setJumping(false);
     firstFrameRef.current = false; // new file: show the initial spinner again
+    let shownPosition = Number.NaN;
+    let pictureTimer: number | undefined;
+    setHasPicture(false);
     startedRef.current = false;
     lastReportRef.current = 0;
     endedRef.current = false;
@@ -1442,6 +1460,10 @@ export function EmbeddedPlayer({
                       });
                     }
                   }
+                  // Position and size are known a moment before the video window
+                  // is there. Only a film that moves on is really on screen.
+                  if (!seeking && ev.data > shownPosition && ev.data < shownPosition + 2) setHasPicture(true);
+                  shownPosition = ev.data;
                   const lastWatchdogPosition = watchdogPositionRef.current;
                   if (!eligible) watchdogPositionRef.current = Number.NaN;
                   else if (!hadFirstFrame || !Number.isFinite(lastWatchdogPosition) || ev.data < lastWatchdogPosition) watchdogPositionRef.current = ev.data;
@@ -1612,6 +1634,11 @@ export function EmbeddedPlayer({
                 if (typeof ev.data === "number") setSourceH(ev.data);
                 break;
               case "dwidth":
+                // A film that opens paused does not move on.
+                if (typeof ev.data === "number" && ev.data > 0) {
+                  window.clearTimeout(pictureTimer);
+                  pictureTimer = window.setTimeout(() => setHasPicture(true), PAUSED_PICTURE_MS);
+                }
                 if (typeof ev.data === "number") setVideoW(ev.data);
                 break;
               case "dheight":
@@ -1804,6 +1831,7 @@ export function EmbeddedPlayer({
       window.clearTimeout(watchdog);
       window.clearTimeout(retryTimer);
       window.clearTimeout(trackRefreshTimer);
+      window.clearTimeout(pictureTimer);
       window.clearTimeout(jumpingTimer);
       unlisten?.();
       void destroy().catch(() => {});
@@ -1962,6 +1990,7 @@ export function EmbeddedPlayer({
   }, []);
   const selectSub = useCallback((id: string) => {
     nativeCustomSubtitleActiveRef.current = false;
+    chosenSidRef.current = id;
     subtitleSearch.setActiveTrack(null);
     setActiveSid(id);
     void setProperty("sid", id);
@@ -2524,7 +2553,7 @@ export function EmbeddedPlayer({
   // app overlays that would otherwise become its fixed-position containing block.
   return createPortal(
     <div
-      className={`embed-player${fullscreen ? " is-fullscreen" : ""}${castSuspended ? " is-casting" : ""}${
+      className={`embed-player${hasPicture ? "" : " is-waiting"}${fullscreen ? " is-fullscreen" : ""}${castSuspended ? " is-casting" : ""}${
         controlsShown ? " show-controls" : ""
       }`}
       onMouseMove={nudgeControls}

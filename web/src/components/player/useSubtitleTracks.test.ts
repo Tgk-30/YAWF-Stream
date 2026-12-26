@@ -400,6 +400,22 @@ describe("translateTrack", () => {
   });
 });
 
+describe("choosing Off while a file is on its way", () => {
+  it("keeps Off, and offers the file once it is there", async () => {
+    let arrive!: (srt: string) => void;
+    const client = makeClient({ download: vi.fn(() => new Promise<string>((resolve) => { arrive = resolve; })) });
+    const { result } = renderHook(() => useSubtitleTracks(client, null));
+    let loading!: Promise<void>;
+    act(() => { loading = result.current.loadResult(makeResult({ fileId: "f" })); });
+    act(() => result.current.setActiveTrack(null));
+    await act(async () => { arrive(SAMPLE_SRT); await loading; });
+    expect(result.current.tracks).toHaveLength(1);
+    expect(result.current.activeTrackId).toBeNull();
+    await act(async () => { await result.current.loadResult(makeResult({ fileId: "f" })); });
+    expect(result.current.activeTrackId).toBe("os-f");
+  });
+});
+
 describe("URL cleanup on unmount", () => {
   it("revokes every created object URL when the hook unmounts", async () => {
     const client = makeClient();

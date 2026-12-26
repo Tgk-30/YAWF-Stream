@@ -46,6 +46,11 @@
         ]
       }
     },
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/installer-hooks.nsh"
+      }
+    },
     "category": "public.app-category.entertainment",
     "copyright": "Copyright \u00a9 2026 YAWF Group. All rights reserved.",
     "shortDescription": "Stream debrid media on your desktop.",

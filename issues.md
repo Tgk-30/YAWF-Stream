@@ -5456,3 +5456,31 @@ says otherwise.
 - **Verified:** the rule was measured with seven different boxes. The subtitle is exactly in the
   middle on two sideways phones, an upright phone and a tablet, with and without zoom. Five new
   tests fail without the fix.
+
+## 476. Subtitles came back after "Off" while a downloaded file was still loading (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx`, `web/src/components/player/useSubtitleTracks.ts`.
+- **What happened:** pick a subtitle from the search, then press "Off" before it is there. When the
+  file arrived, it was shown all the same. The desktop player also shows any subtitle by itself
+  the moment it is added.
+- **Fix:** the last choice counts. The file is kept in the list and can be picked again.
+- **Verified:** by two tests that fail without the fix. The older fault, "Off" not kept for the next
+  start of the same film, was looked for as well: it is fixed and has two tests.
+
+## 477. The round icon was missing without a network (fixed)
+
+- **Where:** `web/public/sw.js`, new with the v6 icon.
+- **What happened:** the installed web app did not store the new round version of its icon, and a
+  missing picture was answered with the start page.
+- **Fix:** every icon the app can ask for is stored, and a missing picture stays missing.
+- **Verified:** by tests that read the app's own icon list.
+
+## 478. The desktop showed through the player before the first picture (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.tsx` and `.css`, the desktop app's own player.
+- **What happened:** the page is see-through so that the film behind it can be seen. It already was
+  before there was a film: on Windows the desktop and other windows showed through while the next
+  episode was loading.
+- **Fix:** the player stays black until each file really plays. Its first position and its size are
+  both known up to a second before the picture, so they are not used for this.
+- **Verified:** by two tests, and in the installed Windows app with a film that starts slowly.
