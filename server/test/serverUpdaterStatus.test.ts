@@ -22,8 +22,11 @@ describe("server updater status adapter", () => {
   it("reports unsupported for missing, malformed, or symlinked state", () => {
     mkdirSync(root, { recursive: true });
     expect(readServerUpdaterStatus(join(root, "missing"))).toMatchObject({ supported: false, state: "unregistered" });
-    const target = join(root, "target"); writeFileSync(target, "{}"); symlinkSync(target, join(root, "link"));
-    expect(readServerUpdaterStatus(join(root, "link"))).toMatchObject({ supported: false });
+    const target = join(root, "target"); const link = join(root, "link");
+    // Linking to a file needs extra rights on Windows. A folder junction does not.
+    if (process.platform === "win32") { mkdirSync(target); symlinkSync(target, link, "junction"); }
+    else { writeFileSync(target, "{}"); symlinkSync(target, link); }
+    expect(readServerUpdaterStatus(link)).toMatchObject({ supported: false });
     expect(parseServerUpdaterStatus({ schemaVersion: 1, supported: true, installType: "docker-compose", enabled: true,
       state: "failed", currentVersion: null, candidateVersion: null, lastCheckedAt: null, lastChangedAt: null,
       detail: "secret=do-not-render" })).toBeNull();
