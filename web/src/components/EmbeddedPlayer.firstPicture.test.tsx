@@ -23,31 +23,41 @@ import { EmbeddedPlayer } from "./EmbeddedPlayer";
 
 const waiting = () => document.querySelector(".embed-player")!.classList.contains("is-waiting");
 const send = async (name: string, data: unknown) => {
-  await waitFor(() => expect(mpv.report).not.toBeNull());
+  if (!mpv.report) await waitFor(() => expect(mpv.report).not.toBeNull());
   await act(async () => { mpv.report!({ name, data }); });
 };
 
-it("covers the desktop until each file has a picture", async () => {
+it("covers the desktop until each file is really playing", async () => {
   const view = render(<EmbeddedPlayer url="https://example.test/1.mkv" title="One" onClose={() => {}} />);
   expect(waiting()).toBe(true);
-  // On Windows the position comes up to a second before the video window.
-  await send("time-pos", 0);
-  expect(waiting()).toBe(true);
+  // On Windows both come up to a second before the video window.
+  await send("time-pos", 40);
   await send("dwidth", 854);
+  await send("time-pos", 40);
+  expect(waiting()).toBe(true);
+  await send("time-pos", 40.2);
   expect(waiting()).toBe(false);
 
   mpv.report = null;
   view.rerender(<EmbeddedPlayer url="https://example.test/2.mkv" title="Two" onClose={() => {}} />);
   expect(waiting()).toBe(true);
-  await send("dwidth", 854);
+  await send("time-pos", 0);
+  // The jump to the saved place is not playback.
+  await send("time-pos", 60);
+  expect(waiting()).toBe(true);
+  await send("time-pos", 60.2);
   expect(waiting()).toBe(false);
 });
 
-it("does not stay black for a file that never reports a picture size", async () => {
+it("shows a film that opens paused", async () => {
   mpv.report = null;
   render(<EmbeddedPlayer url="https://example.test/3.mkv" title="Three" onClose={() => {}} />);
+  await waitFor(() => expect(mpv.report).not.toBeNull());
+  vi.useFakeTimers();
   await send("time-pos", 40);
+  await send("dwidth", 854);
   expect(waiting()).toBe(true);
-  await send("time-pos", 40.6);
+  await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
   expect(waiting()).toBe(false);
+  vi.useRealTimers();
 });

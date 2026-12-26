@@ -282,6 +282,8 @@ const VIDEO_MARGIN_BOTTOM = 0;
  *  timer is re-armed whenever demuxer data is still flowing, so this only ever
  *  fires for genuinely dead streams. */
 const FIRST_FRAME_WATCHDOG_MS = 25_000;
+/** By then the video window of a film that opens paused is there. */
+const PAUSED_PICTURE_MS = 4000;
 /** How long a jump may take before the player says that it is loading. */
 const JUMP_NOTICE_MS = 500;
 /** This long after a jump, the reported place is where the film really is. */
@@ -1207,7 +1209,8 @@ export function EmbeddedPlayer({
     let jumpingTimer: number | undefined;
     setJumping(false);
     firstFrameRef.current = false; // new file: show the initial spinner again
-    let firstPosition = Number.POSITIVE_INFINITY;
+    let shownPosition = Number.NaN;
+    let pictureTimer: number | undefined;
     setHasPicture(false);
     startedRef.current = false;
     lastReportRef.current = 0;
@@ -1447,7 +1450,6 @@ export function EmbeddedPlayer({
                   const hadFirstFrame = firstFrameRef.current;
                   if (!hadFirstFrame) {
                     firstFrameRef.current = true;
-                    firstPosition = ev.data;
                     setBuffering(false);
                     window.clearTimeout(watchdog);
                     syncPostStartWatchdog({ started: true });
@@ -1458,9 +1460,10 @@ export function EmbeddedPlayer({
                       });
                     }
                   }
-                  // The position is known a moment before the video window is
-                  // there. A film without a picture has no size, but it moves on.
-                  if (ev.data > firstPosition + 0.5) setHasPicture(true);
+                  // Position and size are known a moment before the video window
+                  // is there. Only a film that moves on is really on screen.
+                  if (!seeking && ev.data > shownPosition && ev.data < shownPosition + 2) setHasPicture(true);
+                  shownPosition = ev.data;
                   const lastWatchdogPosition = watchdogPositionRef.current;
                   if (!eligible) watchdogPositionRef.current = Number.NaN;
                   else if (!hadFirstFrame || !Number.isFinite(lastWatchdogPosition) || ev.data < lastWatchdogPosition) watchdogPositionRef.current = ev.data;
@@ -1631,7 +1634,11 @@ export function EmbeddedPlayer({
                 if (typeof ev.data === "number") setSourceH(ev.data);
                 break;
               case "dwidth":
-                if (typeof ev.data === "number" && ev.data > 0) setHasPicture(true);
+                // A film that opens paused does not move on.
+                if (typeof ev.data === "number" && ev.data > 0) {
+                  window.clearTimeout(pictureTimer);
+                  pictureTimer = window.setTimeout(() => setHasPicture(true), PAUSED_PICTURE_MS);
+                }
                 if (typeof ev.data === "number") setVideoW(ev.data);
                 break;
               case "dheight":
@@ -1824,6 +1831,7 @@ export function EmbeddedPlayer({
       window.clearTimeout(watchdog);
       window.clearTimeout(retryTimer);
       window.clearTimeout(trackRefreshTimer);
+      window.clearTimeout(pictureTimer);
       window.clearTimeout(jumpingTimer);
       unlisten?.();
       void destroy().catch(() => {});

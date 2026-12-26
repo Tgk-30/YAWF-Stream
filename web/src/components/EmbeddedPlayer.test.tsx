@@ -1156,8 +1156,8 @@ describe("EmbeddedPlayer playback controls", () => {
     emitProperty("duration", 100);
     // First position also drops the initial spinner. Settle that one parent
     // render, then assert the rapid steady-state events do not recreate icons.
+    emitProperty("time-pos", 0.8);
     emitProperty("time-pos", 1);
-    emitProperty("dwidth", 854);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(200);
     });
