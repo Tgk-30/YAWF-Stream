@@ -1207,6 +1207,7 @@ export function EmbeddedPlayer({
     let jumpingTimer: number | undefined;
     setJumping(false);
     firstFrameRef.current = false; // new file: show the initial spinner again
+    let firstPosition = Number.POSITIVE_INFINITY;
     setHasPicture(false);
     startedRef.current = false;
     lastReportRef.current = 0;
@@ -1446,7 +1447,7 @@ export function EmbeddedPlayer({
                   const hadFirstFrame = firstFrameRef.current;
                   if (!hadFirstFrame) {
                     firstFrameRef.current = true;
-                    setHasPicture(true);
+                    firstPosition = ev.data;
                     setBuffering(false);
                     window.clearTimeout(watchdog);
                     syncPostStartWatchdog({ started: true });
@@ -1457,6 +1458,9 @@ export function EmbeddedPlayer({
                       });
                     }
                   }
+                  // The position is known a moment before the video window is
+                  // there. A film without a picture has no size, but it moves on.
+                  if (ev.data > firstPosition + 0.5) setHasPicture(true);
                   const lastWatchdogPosition = watchdogPositionRef.current;
                   if (!eligible) watchdogPositionRef.current = Number.NaN;
                   else if (!hadFirstFrame || !Number.isFinite(lastWatchdogPosition) || ev.data < lastWatchdogPosition) watchdogPositionRef.current = ev.data;
@@ -1627,6 +1631,7 @@ export function EmbeddedPlayer({
                 if (typeof ev.data === "number") setSourceH(ev.data);
                 break;
               case "dwidth":
+                if (typeof ev.data === "number" && ev.data > 0) setHasPicture(true);
                 if (typeof ev.data === "number") setVideoW(ev.data);
                 break;
               case "dheight":

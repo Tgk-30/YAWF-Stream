@@ -5481,5 +5481,6 @@ says otherwise.
 - **What happened:** the page is see-through so that the film behind it can be seen. It already was
   before there was a film: on Windows the desktop and other windows showed through while the next
   episode was loading.
-- **Fix:** the player stays black until each file has its first picture.
-- **Verified:** by a test that fails without the fix.
+- **Fix:** the player stays black until each file's video window is there. The first position is
+  reported up to a second earlier, so it is not used for this.
+- **Verified:** by two tests, and in the installed Windows app with a film that starts slowly.
