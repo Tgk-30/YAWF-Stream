@@ -65,6 +65,28 @@ describe("captionLayout", () => {
     const upper = drawnTop(captionLayout({ ...phone, transport: null, position: 10 })!.line);
     expect(upper).toBeCloseTo(39.3, 0);
   });
+  // Chromium draws the left edge x of a box of width w at x * (1 - w).
+  it.each([
+    ["a film narrower than a sideways phone", { left: 0, top: 0, width: 844, height: 390 }, { left: 0, top: 0, width: 844, height: 390 }],
+    ["a phone held upright", { left: 0, top: 0, width: 390, height: 844 }, { left: 0, top: 0, width: 390, height: 844 }],
+    ["a zoomed film", { left: -211, top: -97, width: 1266, height: 585 }, { left: 0, top: 0, width: 844, height: 390 }],
+    ["a zoomed film moved to the right", { left: -100, top: -97, width: 1266, height: 585 }, { left: 0, top: 0, width: 844, height: 390 }],
+    ["a zoomed film moved to the left", { left: -330, top: -97, width: 1266, height: 585 }, { left: 0, top: 0, width: 844, height: 390 }],
+  ])("keeps the cue in the middle in Chromium with %s", (_name, video, viewport) => {
+    const shared = { video, viewport, mediaWidth: 854, mediaHeight: 480, controls: null, text: "Hello" };
+    const plain = captionLayout(input(shared))!;
+    const chromium = captionLayout(input({ ...shared, ignoresLineAlign: true }))!;
+    // The size limit of a centred cue: twice the distance to the nearer edge.
+    expect(chromium.size).toBeLessThanOrEqual(2 * Math.min(chromium.position, 100 - chromium.position) + 0.001);
+    const x = chromium.position - chromium.size / 2;
+    const drawn = x * (1 - chromium.size / 100) + chromium.size / 2;
+    expect(Math.abs(drawn - plain.position) / 100 * video.width).toBeLessThan(1);
+    // And it stays inside the part of the film that can be seen.
+    const left = video.left + (drawn - chromium.size / 2) / 100 * video.width;
+    expect(left).toBeGreaterThanOrEqual(viewport.left - 0.5);
+    expect(left + chromium.size / 100 * video.width).toBeLessThanOrEqual(viewport.left + viewport.width + 0.5);
+  });
+
   it("keeps a compact cue above the center transport when its lower gap is too short", () => {
     const viewport = { left: 0, top: 0, width: 320, height: 568 };
     const controls = { left: 0, top: 337, width: 320, height: 231 };

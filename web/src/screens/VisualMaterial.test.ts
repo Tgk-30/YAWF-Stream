@@ -144,4 +144,14 @@ describe("overlay material regressions", () => {
     // After the hover rule, so the mouse does not light it up.
     expect(css.indexOf(".chip:disabled:not(.is-active):hover {")).toBeGreaterThan(css.indexOf("\n.chip:hover {"));
   });
+
+  it("puts the desktop player's times on the dark ground of its buttons", () => {
+    const css = readFileSync("src/components/EmbeddedPlayer.css", "utf8");
+    expect(css.match(/^\.embed-time\s*\{([^}]*)\}/m)?.[1] ?? "").toMatch(/background:\s*var\(--embed-ground\);/);
+  });
+
+  it("does not let the loading page slide sideways", () => {
+    const css = readFileSync("src/screens/Discover.css", "utf8");
+    expect(css.match(/^\.skel-cards\s*\{([^}]*)\}/m)?.[1] ?? "").toMatch(/overflow:\s*hidden;/);
+  });
 });

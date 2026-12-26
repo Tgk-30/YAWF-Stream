@@ -134,6 +134,8 @@
 .skel-cards {
   display: flex;
   gap: var(--sp-lg);
+  /* More cards than fit: the page must not slide sideways while it loads. */
+  overflow: hidden;
 }
 .skel-card {
   width: var(--poster-card-width, 168px);

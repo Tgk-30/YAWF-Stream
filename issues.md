@@ -5299,3 +5299,33 @@ says otherwise.
 - **What happened:** before hosting starts, "Stop", "Open hosted app" and "Share" do nothing. They
   looked ready and lit up under the mouse. They also sat lower than "Start hosting" beside them.
 - **Fix:** they fade like the large buttons, stay still under the mouse, and share one middle line.
+- **Verified:** seen in the Mac app.
+
+## 473. The remaining time could hardly be read on a bright film (fixed)
+
+- **Where:** `web/src/components/EmbeddedPlayer.css`, the player of the desktop apps.
+- **What happened:** the two times beside the seek bar are white and had only a thin shadow. On a white
+  part of the film, such as snow, "-4:45" almost disappeared.
+- **Fix:** they sit on the same dark ground as the buttons.
+- **Verified:** seen in the Mac app during a film. The browser's player was measured on a white
+  picture in six shapes: every label is readable there.
+
+## 474. The start page could slide sideways while it was loading (fixed)
+
+- **Where:** `web/src/screens/Discover.css`.
+- **What happened:** the row of grey placeholder cards is wider than the window. Until the real page
+  came, the Linux app showed a scroll bar at the bottom, and on a phone the page could be pushed
+  aside by 710 pixels.
+- **Fix:** the row is cut off at the edge, as the real rows are.
+- **Verified:** measured on every frame while six pages appear, at three window sizes.
+
+## 475. Subtitles sat left of the middle on a sideways Android phone (fixed)
+
+- **Where:** `web/src/lib/captionLayout.ts`.
+- **What happened:** sideways, a film is usually narrower than the phone. Chrome and Android's web
+  engine then move the subtitle to the left by a share of its own width: about 65 pixels on a
+  screen of 844. Entry 308 corrected the same rule for the height only. A zoomed film had it too.
+- **Fix:** in those engines the subtitle gets a box that ends up in the middle.
+- **Verified:** the rule was measured with seven different boxes. The subtitle is exactly in the
+  middle on two sideways phones, an upright phone and a tablet, with and without zoom. Five new
+  tests fail without the fix.
