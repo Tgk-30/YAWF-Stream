@@ -717,8 +717,15 @@ pub(crate) fn bundled_tools_dir<R: Runtime>(app: &AppHandle<R>) -> Option<PathBu
     ffmpeg.parent().map(Path::to_path_buf)
 }
 
+/// An FFmpeg tool that opens no terminal window on Windows.
+fn tool_command(tool: &Path) -> Command {
+    let mut command = Command::new(tool);
+    crate::without_console_window(command.as_std_mut());
+    command
+}
+
 fn executable_on_path(tool: &str) -> bool {
-    StdCommand::new(tool)
+    crate::without_console_window(&mut StdCommand::new(tool))
         .arg("-version")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -854,7 +861,7 @@ fn tool_failure(tool: &str, detail: &str) -> String {
 }
 
 async fn probe_input(ffprobe: &Path, input: &str) -> Result<ProbeOutput, String> {
-    let output = Command::new(ffprobe)
+    let output = tool_command(ffprobe)
         .arg("-v")
         .arg("error")
         .arg("-show_entries")
@@ -967,7 +974,7 @@ fn h265_video_args(encoders: &str, probe: &ProbeOutput) -> Result<Vec<OsString>,
 }
 
 async fn list_encoders(ffmpeg: &Path) -> Result<String, String> {
-    let output = Command::new(ffmpeg)
+    let output = tool_command(ffmpeg)
         .args(["-hide_banner", "-encoders"])
         .kill_on_drop(true)
         .output()
@@ -1266,7 +1273,7 @@ async fn run_transcode<R: Runtime>(
         generation,
         transcode_progress(&args.job_id, "optimizing", 0),
     );
-    let mut child = Command::new(ffmpeg)
+    let mut child = tool_command(&ffmpeg)
         .args(ffmpeg_args(args, &probe, h265_video))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -95,9 +95,23 @@ fn macos_app_installed(app: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Windows opens a terminal window for each console program (Node, FFmpeg,
+/// cloudflared) this app starts, because the app has no console to share. The
+/// window covers the app and takes the keyboard, so run them without one.
+#[cfg(desktop)]
+pub(crate) fn without_console_window(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 #[cfg(desktop)]
 fn cli_on_path(bin: &str) -> bool {
-    Command::new(bin)
+    without_console_window(&mut Command::new(bin))
         .arg("--version")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -406,7 +420,7 @@ const TUNNEL_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 /// Run a small local CLI probe without allowing an unhealthy executable to
 /// stall the Tauri command indefinitely. A missing executable is normal.
 fn probe_command(command: &str, args: &[&str]) -> Option<Output> {
-    let mut child = Command::new(command)
+    let mut child = without_console_window(&mut Command::new(command))
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
