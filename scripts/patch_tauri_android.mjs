@@ -1444,6 +1444,20 @@ ${items}
   });
 }
 
+/** The project template brings Tauri's own launcher icon. Ours lives in
+ *  scripts/android/icons and replaces it file by file. */
+function launcherIconWrites(resRoot) {
+  const iconRoot = fileURLToPath(new URL("./android/icons", import.meta.url));
+  return readdirSync(iconRoot, { withFileTypes: true })
+    .filter((directory) => directory.isDirectory())
+    .flatMap(({ name }) =>
+      readdirSync(join(iconRoot, name))
+        .filter((file) => /^ic_launcher\w*\.(png|xml)$/.test(file))
+        .map((file) => [join(resRoot, name, file), readFileSync(join(iconRoot, name, file))]),
+    )
+    .filter(([path, icon]) => !existsSync(path) || !readFileSync(path).equals(icon));
+}
+
 export function patchTauriAndroidProject({ root = repositoryRoot } = {}) {
   const androidRoot = join(root, generatedAndroidRelativePath);
   const appRoot = join(androidRoot, "app");
@@ -1630,6 +1644,7 @@ export function patchTauriAndroidProject({ root = repositoryRoot } = {}) {
   const finalGradle = hasFullscreenHook ? patchedGradleWithWebkit : patchedGradleWithWebkit + hook;
 
   const themeWrites = launchThemeWrites(join(appRoot, "src/main/res"), manifest);
+  const iconWrites = launcherIconWrites(join(appRoot, "src/main/res"));
 
   // Validate every generated template before the first write. A drifted
   // MainActivity or manifest must not leave a half-patched Gradle file behind.
@@ -1641,6 +1656,10 @@ export function patchTauriAndroidProject({ root = repositoryRoot } = {}) {
   if (activityChanged) writeFileSync(mainActivityPath, replacementActivity);
   if (manifestChanged) writeFileSync(manifestPath, patchedManifest);
   for (const [path, source] of themeWrites) writeFileSync(path, source);
+  for (const [path, icon] of iconWrites) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, icon);
+  }
   if (updaterChanged) {
     mkdirSync(dirname(pathsPath), { recursive: true });
     writeFileSync(updaterPath, updaterSource);
@@ -1649,7 +1668,7 @@ export function patchTauriAndroidProject({ root = repositoryRoot } = {}) {
 
   return {
     androidRoot,
-    changed: gradleChanged || activityChanged || manifestChanged || updaterChanged || fullscreenChanged || imeChanged || saverChanged || themeWrites.length > 0,
+    changed: gradleChanged || activityChanged || manifestChanged || updaterChanged || fullscreenChanged || imeChanged || saverChanged || themeWrites.length > 0 || iconWrites.length > 0,
     gradleChanged,
     activityChanged,
     manifestChanged,

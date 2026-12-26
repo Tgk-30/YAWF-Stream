@@ -706,6 +706,24 @@ test("opens on the app's dark background instead of the Material white and purpl
   });
 });
 
+test("replaces the template's launcher icon with the YAWF Stream icon in every size", () => {
+  withFixture(({ root, app }) => {
+    const res = join(app, "src/main/res");
+    mkdirSync(join(res, "mipmap-hdpi"), { recursive: true });
+    writeFileSync(join(res, "mipmap-hdpi/ic_launcher.png"), "template icon");
+    patchTauriAndroidProject({ root });
+    for (const [density, launcher, layer] of [["mdpi", 48, 108], ["hdpi", 72, 162], ["xhdpi", 96, 216], ["xxhdpi", 144, 324], ["xxxhdpi", 192, 432]]) {
+      for (const [name, size] of [["", launcher], ["_round", launcher], ["_foreground", layer], ["_background", layer]]) {
+        const png = readFileSync(join(res, `mipmap-${density}/ic_launcher${name}.png`));
+        assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [size, size], `${density}${name}`);
+      }
+    }
+    const adaptive = readFileSync(join(res, "mipmap-anydpi-v26/ic_launcher.xml"), "utf8");
+    assert.match(adaptive, /@mipmap\/ic_launcher_background[\s\S]*@mipmap\/ic_launcher_foreground/);
+    assert.equal(patchTauriAndroidProject({ root }).changed, false);
+  });
+});
+
 test("refuses an unknown generated theme before writing anything", () => {
   withFixture(({ root, app, mainActivity }) => {
     const night = join(app, "src/main/res/values-night/themes.xml");
