@@ -64,13 +64,13 @@ function loadWorker({ cachedPaths = [], fetchFailurePaths = [], fetchStatus = 20
   return { handlers, operations };
 }
 
-async function dispatchFetch(worker, path) {
+async function dispatchFetch(worker, path, destination = "") {
   let handled;
   worker.handlers.get("fetch")({
     request: {
       method: "GET",
       mode: "no-cors",
-      destination: "",
+      destination,
       headers: new Headers(),
       url: `https://app.example${path}`,
     },
@@ -139,6 +139,17 @@ test("stores the start page and its server file while installing", async () => {
   });
   const stored = worker.operations.find(([kind]) => kind === "cache-add-all");
   assert.ok(stored.includes("/") && stored.includes("/server-mode.js"));
+  // Every icon the installed app can ask for is there without a network too.
+  const manifest = JSON.parse(await readFile(new URL("../web/public/manifest.webmanifest", import.meta.url), "utf8"));
+  for (const { src } of manifest.icons) assert.ok(stored.includes(src), src);
+});
+
+test("never answers a missing picture with the start page", async () => {
+  const path = "/icons/icon-new.png";
+  const offline = loadWorker({ cachedPaths: ["/"], fetchFailurePaths: [path] });
+  assert.equal(await dispatchFetch(offline, path, "image"), undefined);
+  const broken = loadWorker({ cachedPaths: ["/"], fetchStatus: 502 });
+  assert.equal((await dispatchFetch(broken, path, "image")).status, 502);
 });
 
 test("activating v4 deletes the older shell caches, including those named before the rename", async () => {

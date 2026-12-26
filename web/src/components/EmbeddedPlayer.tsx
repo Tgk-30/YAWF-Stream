@@ -864,6 +864,8 @@ export function EmbeddedPlayer({
   const menuOpenRef = useRef(false);
   const nativeSubtitleIdsRef = useRef<Map<string, number>>(new Map());
   const nativeCustomSubtitleActiveRef = useRef(false);
+  /** The last choice among Off and the film's own subtitles. */
+  const chosenSidRef = useRef<string | null>(null);
   const wasCastSuspendedRef = useRef(false);
   const castSuspendedRef = useRef(castSuspended);
   const pausedBeforeCastRef = useRef(false);
@@ -1103,6 +1105,7 @@ export function EmbeddedPlayer({
   useEffect(() => {
     nativeSubtitleIdsRef.current.clear();
     nativeCustomSubtitleActiveRef.current = false;
+    chosenSidRef.current = null;
     setSubtitleAttachError(null);
   }, [url]);
 
@@ -1125,6 +1128,7 @@ export function EmbeddedPlayer({
         cancelled = true;
       };
     }
+    chosenSidRef.current = null;
     void (async () => {
       try {
         let nativeId = nativeSubtitleIdsRef.current.get(active.id);
@@ -1137,7 +1141,15 @@ export function EmbeddedPlayer({
           nativeSubtitleIdsRef.current.set(active.id, nativeId);
           await refreshTracks();
         }
-        if (cancelled) return;
+        if (cancelled) {
+          // mpv shows a subtitle as soon as it is added. Off, or another one,
+          // may have been chosen while this one was still loading.
+          if (chosenSidRef.current != null) {
+            setActiveSid(chosenSidRef.current);
+            void setProperty("sid", chosenSidRef.current);
+          }
+          return;
+        }
         nativeCustomSubtitleActiveRef.current = true;
         setSubtitleAttachError(null);
         setActiveSid(String(nativeId));
@@ -1962,6 +1974,7 @@ export function EmbeddedPlayer({
   }, []);
   const selectSub = useCallback((id: string) => {
     nativeCustomSubtitleActiveRef.current = false;
+    chosenSidRef.current = id;
     subtitleSearch.setActiveTrack(null);
     setActiveSid(id);
     void setProperty("sid", id);

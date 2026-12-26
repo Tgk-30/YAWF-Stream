@@ -19,6 +19,7 @@ const SHELL_ASSETS = [
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/icon-180.png",
+  "/icons/icon-maskable-512.png",
 ];
 
 self.addEventListener("install", (event) => {
@@ -102,7 +103,9 @@ self.addEventListener("fetch", (event) => {
   }
 
   // The server is just as unreachable when a proxy in front of it says so.
-  const stored = () => caches.match(request).then((cached) => cached ?? caches.match("/"));
+  // A missing picture must not be answered with the start page.
+  const stored = () => caches.match(request).then((cached) =>
+    cached ?? (request.destination === "image" ? undefined : caches.match("/")));
   event.respondWith(
     fetch(request, { cache: "no-cache" }).then((response) => {
       if (response.status >= 500) return stored().then((cached) => cached ?? response);

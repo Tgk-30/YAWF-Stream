@@ -91,6 +91,12 @@ export function useSubtitleTracks(
   const tracksRef = useRef(tracks);
   tracksRef.current = tracks;
   const [activeTrackId, setActiveTrackId] = useState<string | null>(null);
+  // Off, or another subtitle, may be chosen while a file is still on its way.
+  const choiceRef = useRef(0);
+  const setActiveTrack = useCallback((id: string | null) => {
+    choiceRef.current += 1;
+    setActiveTrackId(id);
+  }, []);
   const [results, setResults] = useState<SubtitleSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -150,12 +156,13 @@ export function useSubtitleTracks(
     (
       partial: Omit<SubtitleTrack, "vttUrl" | "delayMs"> &
         Partial<Pick<SubtitleTrack, "delayMs">>,
+      show = true,
     ): SubtitleTrack => {
       const delayMs = partial.delayMs ?? 0;
       const vttUrl = register(makeVttUrl(partial.cues, delayMs));
       const track: SubtitleTrack = { ...partial, delayMs, vttUrl };
       setTracks((t) => [...t, track]);
-      setActiveTrackId(track.id);
+      if (show) setActiveTrackId(track.id);
       return track;
     },
     [register],
@@ -168,10 +175,11 @@ export function useSubtitleTracks(
       // Choosing the same file again shows it. A second copy would be of no use.
       if (tracksRef.current.some((track) => track.id === id)) {
         setSearchError(null);
-        setActiveTrackId(id);
+        setActiveTrack(id);
         return;
       }
       setLoadingFileId(result.fileId);
+      const choice = (choiceRef.current += 1);
       try {
         const raw = await client.download(result.fileId, lastSearchImdbIdRef.current);
         const cues = parseSubtitles(raw);
@@ -185,14 +193,14 @@ export function useSubtitleTracks(
           language: result.language,
           cues,
           translated: false,
-        });
+        }, choiceRef.current === choice);
       } catch (err) {
         setSearchError(err instanceof Error ? err.message : "Download failed.");
       } finally {
         setLoadingFileId(null);
       }
     },
-    [client, addTrack],
+    [client, addTrack, setActiveTrack],
   );
 
   const setDelay = useCallback(
@@ -248,7 +256,7 @@ export function useSubtitleTracks(
   return {
     tracks,
     activeTrackId,
-    setActiveTrack: setActiveTrackId,
+    setActiveTrack,
     results,
     searching,
     searchError,
